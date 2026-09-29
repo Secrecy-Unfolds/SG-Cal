@@ -1,3 +1,4 @@
+import { del } from "@vercel/blob";
 import { query } from "@/lib/db";
 import { listEmployeesWithDetails } from "@/lib/hr";
 import type { UserRole } from "@/lib/users";
@@ -6,6 +7,7 @@ import { getExchangeRateSnapshot } from "@/lib/exchangeRates";
 import { convertToBaseForDate } from "@/lib/currencyDisplay";
 import { EXPENSE_APPROVAL_THRESHOLD } from "@/lib/accountingDisplay";
 import { isDateInClosedPeriod } from "@/lib/periodClosing";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 // Single source of truth lives in accountingDisplay.ts (client-safe — no
 // server-only imports), so client components can use it directly without
@@ -68,6 +70,25 @@ const TRANSACTION_SELECT = `
 export async function listTransactions(): Promise<AccountingTransactionRow[]> {
   const res = await query<AccountingTransactionRow>(`${TRANSACTION_SELECT} ORDER BY t.date DESC, t.id DESC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Ledger's UI table (via its API
+// route). Dashboard stats, financial statements, and payroll all need the
+// complete unpaginated list, so they keep calling listTransactions() above.
+export async function listTransactionsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<AccountingTransactionRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = TRANSACTION_SELECT.replace(
+    "FROM accounting_transactions",
+    ", COUNT(*) OVER() AS total_count FROM accounting_transactions"
+  );
+  const res = await query<AccountingTransactionRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY t.date DESC, t.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 // Organization structure Phase 4: a department "accounting" viewer (not
@@ -186,6 +207,9 @@ export async function deleteTransaction(id: number): Promise<void> {
   const existing = await getTransactionById(id);
   if (existing && (await isDateInClosedPeriod(existing.date))) throw new Error("PERIOD_CLOSED");
   await query(`DELETE FROM accounting_transactions WHERE id = $1`, [id]);
+  if (existing?.attachment_url) {
+    await del(existing.attachment_url).catch(() => {});
+  }
 }
 
 export type PayrollRunRow = {
@@ -205,6 +229,26 @@ const PAYROLL_RUN_SELECT = `
 export async function listPayrollRuns(): Promise<PayrollRunRow[]> {
   const res = await query<PayrollRunRow>(`${PAYROLL_RUN_SELECT} ORDER BY r.run_month DESC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Payroll tab's UI table (via its API
+// route). runPayroll()'s post-insert `.find(r => r.id === runId)` lookup
+// below needs the complete unpaginated list, so it keeps calling
+// listPayrollRuns() above.
+export async function listPayrollRunsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<PayrollRunRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = PAYROLL_RUN_SELECT.replace(
+    "FROM payroll_runs r",
+    ", COUNT(*) OVER() AS total_count FROM payroll_runs r"
+  );
+  const res = await query<PayrollRunRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY r.run_month DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export type RunPayrollResult =

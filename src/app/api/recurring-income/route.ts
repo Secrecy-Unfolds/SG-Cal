@@ -3,19 +3,23 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createRecurringIncome, listRecurringIncome } from "@/lib/recurringIncome";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { isRecurringExpenseFrequency } from "@/lib/accountingDisplay";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const recurring = await listRecurringIncome();
-  return NextResponse.json({ recurring });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listRecurringIncome(page, pageSize);
+  return NextResponse.json({ recurring: rows, total });
 }
 
 export async function POST(req: NextRequest) {

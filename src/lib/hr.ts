@@ -14,6 +14,7 @@ import { resolveEmployeeOrgAssignment } from "@/lib/org";
 import { getSubordinateIds, loadOrgSnapshot } from "@/lib/orgHierarchy";
 import type { StructuralKey } from "@/lib/orgDisplay";
 import { isAdminLevel, type UserRole } from "@/lib/users";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 // Single source of truth lives in hrDisplay.ts (client-safe — no server-only
 // imports), so client components can use it directly without pulling in `pg`.
@@ -295,6 +296,27 @@ export async function listSubordinatesWithDetails(viewerId: number): Promise<Emp
   return res.rows.map(redactForHierarchicalView);
 }
 
+// New — used only by GET /api/hr/subordinates, backing MyTeamCard's
+// paginated "My Team" table on the Profile page. listSubordinatesWithDetails
+// above stays unchanged in case anything else ever needs the complete set.
+export async function listSubordinatesWithDetailsPage(
+  viewerId: number,
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<EmployeeDetails>> {
+  const snapshot = await loadOrgSnapshot();
+  const ids = getSubordinateIds(snapshot, viewerId);
+  if (ids.length === 0) return { rows: [], total: 0 };
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = EMPLOYEE_SELECT.replace("FROM users u", ", COUNT(*) OVER() AS total_count FROM users u");
+  const res = await query<EmployeeDetails & { total_count: string }>(
+    `${selectWithCount} WHERE u.id = ANY($1::int[]) ORDER BY u.username ASC LIMIT $2 OFFSET $3`,
+    [ids, limit, offset]
+  );
+  const { rows, total } = fromWindowedRows(res.rows);
+  return { rows: rows.map(redactForHierarchicalView), total };
+}
+
 // ---- Documents (0.2.17) ----
 // One logical "slot" per (user_id, doc_type); a re-upload adds a new
 // version rather than overwriting (confirmed 2026-09-18) — "current" is
@@ -468,6 +490,27 @@ export async function listAllLeaveRequests(): Promise<LeaveRequestRow[]> {
   return res.rows;
 }
 
+// Paginated sibling — used only by the /hr Leave Requests tab's admin table
+// (via its API route, scope=all&page=...). The Dashboard's pending-leave
+// count and getLeaveBalancesForAll()'s per-employee balance math both need
+// the complete unpaginated list, so they keep calling listAllLeaveRequests()
+// above.
+export async function listAllLeaveRequestsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<LeaveRequestRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = LEAVE_SELECT.replace(
+    "FROM leave_requests",
+    ", COUNT(*) OVER() AS total_count FROM leave_requests"
+  );
+  const res = await query<LeaveRequestRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY lr.created_at DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
+}
+
 export async function decideLeaveRequest(
   id: number,
   input: { status: "approved" | "rejected"; decidedBy: number }
@@ -490,6 +533,27 @@ export async function listPublicHolidays(): Promise<PublicHoliday[]> {
     `SELECT id, holiday_date, name FROM public_holidays ORDER BY holiday_date ASC`
   );
   return res.rows;
+}
+
+// Paginated sibling — used only by the /hr Public Holidays tab's own admin
+// table (via its API route). getLeaveBalance()/getLeaveBalancesForAll()'s
+// date arithmetic, the leave-requests/leave-balance routes' day-count math,
+// and the Leave Requests tab's own day-count display (holidays prop threaded
+// through HRTabs, unrelated to this table) all need the complete unpaginated
+// calendar, so they keep calling listPublicHolidays() above.
+export async function listPublicHolidaysPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<PublicHoliday>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const res = await query<PublicHoliday & { total_count: string }>(
+    `SELECT id, holiday_date, name, COUNT(*) OVER() AS total_count
+     FROM public_holidays
+     ORDER BY holiday_date ASC
+     LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 // Adds one row per day in [fromDate, toDate] (inclusive) sharing `name` — a
@@ -629,6 +693,26 @@ export async function listAttendanceForUser(userId: number): Promise<AttendanceR
 export async function listAllAttendance(): Promise<AttendanceRecordRow[]> {
   const res = await query<AttendanceRecordRow>(`${ATTENDANCE_SELECT} ORDER BY a.work_date DESC, u.username ASC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the /hr Attendance tab's admin table (via
+// its API route, scope=all&page=...). The sidebar's present-count badge
+// (layout.tsx) and the Dashboard's checked-in-today stat both need the
+// complete unpaginated list, so they keep calling listAllAttendance() above.
+export async function listAllAttendancePage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<AttendanceRecordRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = ATTENDANCE_SELECT.replace(
+    "FROM attendance_records",
+    ", COUNT(*) OVER() AS total_count FROM attendance_records"
+  );
+  const res = await query<AttendanceRecordRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY a.work_date DESC, u.username ASC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 // ---- Admin-side attendance management (0.2.12) ----

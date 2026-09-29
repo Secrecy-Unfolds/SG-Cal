@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel, listUsersBasic } from "@/lib/users";
-import { listDepartments, listJobTitles } from "@/lib/org";
+import { listDepartmentsPage, listJobTitles } from "@/lib/org";
 import { buildOrgChart, loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { listProjects, listTeams } from "@/lib/projects";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import OrganizationTabs from "@/components/organization/OrganizationTabs";
 
 export default async function OrganizationPage() {
@@ -11,8 +12,12 @@ export default async function OrganizationPage() {
   if (!session) redirect("/login");
   if (!isAdminLevel(session.role)) redirect("/");
 
-  const [departments, titles, users, snapshot, teams, projects] = await Promise.all([
-    listDepartments(),
+  // `departments` only ever flows into DepartmentsClient's admin table here
+  // (OrganizationTabs doesn't thread it anywhere else) — safe to fetch just
+  // the first page directly, unlike layout.tsx's switcher / the project
+  // forms, which need listDepartments()'s complete, unchanged list.
+  const [departmentsPage, titles, users, snapshot, teams, projects] = await Promise.all([
+    listDepartmentsPage(1, DEFAULT_PAGE_SIZE),
     listJobTitles(),
     listUsersBasic(),
     loadOrgSnapshot(),
@@ -23,7 +28,7 @@ export default async function OrganizationPage() {
 
   return (
     <OrganizationTabs
-      departments={departments}
+      departmentsInitial={departmentsPage}
       titles={titles}
       users={users}
       teams={teams}

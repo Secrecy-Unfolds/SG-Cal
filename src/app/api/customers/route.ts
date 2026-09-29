@@ -2,19 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { createCustomer, listCustomers } from "@/lib/customers";
+import { createCustomer, listCustomersPage } from "@/lib/customers";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const customers = await listCustomers();
-  return NextResponse.json({ customers });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listCustomersPage(page, pageSize);
+  return NextResponse.json({ customers: rows, total });
 }
 
 export async function POST(req: NextRequest) {

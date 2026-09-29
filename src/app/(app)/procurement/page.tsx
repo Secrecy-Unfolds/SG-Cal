@@ -2,9 +2,10 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { listProducts, listVendors } from "@/lib/procurement";
-import { listPurchaseOrders } from "@/lib/purchaseOrders";
+import { listProductsPage, listVendors } from "@/lib/procurement";
+import { listPurchaseOrdersPage } from "@/lib/purchaseOrders";
 import { listRequisitions } from "@/lib/purchaseRequisitions";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import ProcurementTabs from "@/components/procurement/ProcurementTabs";
 
 export default async function ProcurementPage() {
@@ -17,10 +18,10 @@ export default async function ProcurementPage() {
   if (!isAdmin && !(await canAccessModule(session, "procurement"))) redirect("/");
 
   const [products, vendors, purchaseOrders, requisitions] = await Promise.all([
-    listProducts(),
-    listVendors(),
-    listPurchaseOrders(),
-    listRequisitions(),
+    listProductsPage(1, DEFAULT_PAGE_SIZE),
+    listVendors(1, DEFAULT_PAGE_SIZE),
+    listPurchaseOrdersPage(1, DEFAULT_PAGE_SIZE),
+    listRequisitions(1, DEFAULT_PAGE_SIZE),
   ]);
 
   return (

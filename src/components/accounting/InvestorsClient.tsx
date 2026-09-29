@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import InvestorFormModal from "@/components/accounting/InvestorFormModal";
 import InvestmentFormModal from "@/components/accounting/InvestmentFormModal";
 import PayoutFormModal from "@/components/accounting/PayoutFormModal";
 import type { InvestmentPayoutRow, InvestmentRow, InvestorRow } from "@/lib/investors";
+import type { PaginatedResult } from "@/lib/pagination";
 import {
   INVESTMENT_STATUSES_BY_TYPE,
   INVESTMENT_STATUS_BADGE_CLASS,
@@ -15,15 +16,15 @@ import {
 } from "@/lib/investorsDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function InvestorsClient({
-  investors,
+  initial,
   investments,
   payouts,
   isAdmin,
 }: {
-  investors: InvestorRow[];
+  initial: PaginatedResult<InvestorRow>;
   investments: InvestmentRow[];
   payouts: InvestmentPayoutRow[];
   isAdmin: boolean;
@@ -89,11 +90,27 @@ export default function InvestorsClient({
     router.refresh();
   }
 
-  const { pageItems, page, setPage, totalPages } = usePagination(investors);
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/investors?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.investors as InvestorRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       {isAdmin && (
         <div className="flex justify-end mb-4">
@@ -105,7 +122,7 @@ export default function InvestorsClient({
         </div>
       )}
 
-      {investors.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No investors yet.</p>
       ) : (
         <div className="space-y-3">
@@ -250,7 +267,7 @@ export default function InvestorsClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreateInvestor && (
         <InvestorFormModal

@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { postCapitalEntry } from "@/lib/capital";
 import type { InvestmentStatus, InvestmentType } from "@/lib/investorsDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type InvestorRow = {
   id: number;
@@ -10,9 +11,20 @@ export type InvestorRow = {
   created_at: Date;
 };
 
-export async function listInvestors(): Promise<InvestorRow[]> {
-  const res = await query<InvestorRow>(`SELECT id, name, contact, entity_type, created_at FROM investors ORDER BY name`);
-  return res.rows;
+// No other call site needs the full list (verified by grep — listInvestments
+// and listAllPayouts below are separate functions financialStatements.ts
+// actually calls) — converts in place, no `...Page` sibling needed.
+export async function listInvestors(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<InvestorRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const res = await query<InvestorRow & { total_count: string }>(
+    `SELECT id, name, contact, entity_type, created_at, COUNT(*) OVER() AS total_count
+     FROM investors ORDER BY name LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getInvestorById(id: number): Promise<InvestorRow | null> {

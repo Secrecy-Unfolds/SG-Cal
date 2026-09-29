@@ -9,6 +9,7 @@ import {
   validateStructuralRoleHolder,
 } from "@/lib/org";
 import type { PersonRef, ProjectDetail, ProjectRow, ProjectStatus, TeamRow } from "@/lib/projectDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type { ProjectDetail, ProjectRow, TeamRow } from "@/lib/projectDisplay";
 
@@ -29,9 +30,38 @@ const PROJECT_SELECT = `
   LEFT JOIN users hu ON hu.id = p.project_head_id
 `;
 
-export async function listProjects(): Promise<ProjectRow[]> {
-  const res = await query<ProjectRow>(`${PROJECT_SELECT} ORDER BY p.created_at DESC`);
+export async function listProjects(departmentId?: number): Promise<ProjectRow[]> {
+  const res = departmentId
+    ? await query<ProjectRow>(`${PROJECT_SELECT} WHERE p.department_id = $1 ORDER BY p.created_at DESC`, [departmentId])
+    : await query<ProjectRow>(`${PROJECT_SELECT} ORDER BY p.created_at DESC`);
   return res.rows;
+}
+
+// Paginated sibling with an optional status filter (matching
+// ProjectsListClient's own status-tab filter, which moves server-side with
+// this migration) — used only by GET /api/projects when called with a
+// `page` param. Every other consumer (department dashboards' card grid,
+// the org chart's team picker, the department sidebar's project tree, and
+// the two dropdown-picker uses of plain GET /api/projects) needs the
+// complete list, filtered or not, so they keep calling listProjects()
+// above.
+export async function listProjectsPage(
+  status?: ProjectStatus,
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<ProjectRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = PROJECT_SELECT.replace("FROM projects p", ", COUNT(*) OVER() AS total_count FROM projects p");
+  const res = status
+    ? await query<ProjectRow & { total_count: string }>(
+        `${selectWithCount} WHERE p.status = $1 ORDER BY p.created_at DESC LIMIT $2 OFFSET $3`,
+        [status, limit, offset]
+      )
+    : await query<ProjectRow & { total_count: string }>(
+        `${selectWithCount} ORDER BY p.created_at DESC LIMIT $1 OFFSET $2`,
+        [limit, offset]
+      );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getProjectById(id: number): Promise<ProjectRow | null> {

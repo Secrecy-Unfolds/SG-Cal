@@ -3,20 +3,26 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createRequisition, listRequisitions } from "@/lib/purchaseRequisitions";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { requisitionSubmittedEmail } from "@/lib/procurementEmailTemplates";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+// No hidden picker consumer found (grep confirmed) — always paginated now,
+// same as GET /api/accounting/transactions.
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "procurement"))) {
     return NextResponse.json({ error: "Only Admin-level accounts can view requisitions" }, { status: 403 });
   }
 
-  const requisitions = await listRequisitions();
-  return NextResponse.json({ requisitions });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listRequisitions(page, pageSize);
+  return NextResponse.json({ requisitions: rows, total });
 }
 
 export async function POST(req: NextRequest) {

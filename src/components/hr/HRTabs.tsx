@@ -8,6 +8,7 @@ import PublicHolidaysClient from "@/components/hr/PublicHolidaysClient";
 import type { EmployeeDetails, LeaveRequestRow, AttendanceRecordRow } from "@/lib/hr";
 import type { UserRole, UserSummary } from "@/lib/users";
 import type { LeaveBalance, PublicHoliday } from "@/lib/hrDisplay";
+import type { PaginatedResult } from "@/lib/pagination";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
 
@@ -15,20 +16,27 @@ type Tab = "users" | "leave" | "attendance" | "holidays";
 
 export default function HRTabs({
   users,
+  usersPage,
   employees,
-  leaveRequests,
-  attendance,
+  leaveRequestsPage,
+  attendancePage,
   holidays,
+  holidaysPage,
   balances,
   actorRole,
   actorUid,
   isAdmin,
 }: {
   users: UserSummary[];
+  usersPage: PaginatedResult<UserSummary>;
   employees: EmployeeDetails[];
-  leaveRequests: LeaveRequestRow[];
-  attendance: AttendanceRecordRow[];
+  leaveRequestsPage: PaginatedResult<LeaveRequestRow>;
+  attendancePage: PaginatedResult<AttendanceRecordRow>;
+  // Full, unpaginated — LeaveRequestsAdminClient's own day-count math needs
+  // every holiday date, not just one page (see hr/page.tsx's comment).
   holidays: PublicHoliday[];
+  // Paginated — feeds only PublicHolidaysClient's own row list.
+  holidaysPage: PaginatedResult<PublicHoliday>;
   balances: Record<number, LeaveBalance>;
   actorRole: UserRole;
   actorUid: number;
@@ -59,11 +67,11 @@ export default function HRTabs({
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === "users" && isAdmin && (
-        <UsersListClient users={users} employees={employees} actorRole={actorRole as "admin" | "super_admin"} actorUid={actorUid} />
+        <UsersListClient initial={usersPage} employees={employees} actorRole={actorRole as "admin" | "super_admin"} actorUid={actorUid} />
       )}
       {tab === "leave" && (
         <LeaveRequestsAdminClient
-          requests={leaveRequests}
+          initial={leaveRequestsPage}
           balances={balances}
           holidays={holidays.map((h) => h.holiday_date)}
           readOnly={!isAdmin}
@@ -71,12 +79,12 @@ export default function HRTabs({
       )}
       {tab === "attendance" && (
         <AttendanceAdminClient
-          records={attendance}
+          initial={attendancePage}
           employees={users.map((u) => ({ id: u.id, username: u.username }))}
           readOnly={!isAdmin}
         />
       )}
-      {tab === "holidays" && <PublicHolidaysClient holidays={holidays} readOnly={!isAdmin} />}
+      {tab === "holidays" && <PublicHolidaysClient initial={holidaysPage} readOnly={!isAdmin} />}
     </div>
   );
 }

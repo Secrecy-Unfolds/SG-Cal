@@ -4,18 +4,22 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createInvoice, listInvoices } from "@/lib/invoices";
 import type { LineItemInput } from "@/lib/invoices";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const invoices = await listInvoices();
-  return NextResponse.json({ invoices });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listInvoices(page, pageSize);
+  return NextResponse.json({ invoices: rows, total });
 }
 
 function parseLineItems(value: unknown): LineItemInput[] | null {

@@ -7,6 +7,7 @@ import {
   type StructuralKey,
 } from "@/lib/orgDisplay";
 import { MODULE_KEYS, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type { DepartmentRow, JobTitleRow } from "@/lib/orgDisplay";
 
@@ -268,9 +269,64 @@ export async function listDepartments(): Promise<DepartmentRow[]> {
   return res.rows;
 }
 
+// New — used only by GET /api/org/departments when called with a `page`
+// param, backing organization/page.tsx's admin Departments table. Every
+// other consumer (layout.tsx's department switcher, both project-form
+// department <select>s, EmployeeDetailsModal's department picker) needs the
+// complete list, so they keep calling listDepartments() above, untouched.
+export async function listDepartmentsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<DepartmentRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = DEPARTMENT_SELECT.replace(
+    "FROM departments d",
+    ", COUNT(*) OVER() AS total_count FROM departments d"
+  );
+  const res = await query<DepartmentRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY d.name ASC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
+}
+
 export async function getDepartmentById(id: number): Promise<DepartmentRow | null> {
   const res = await query<DepartmentRow>(`${DEPARTMENT_SELECT} WHERE d.id = $1`, [id]);
   return res.rows[0] ?? null;
+}
+
+// The Department a user belongs to, via employee_details — null if they have
+// no employee_details row or no Department set. Used by the per-Department
+// navigation/dashboards to scope a plain user to their own Department.
+export async function getMyDepartmentId(userId: number): Promise<number | null> {
+  const res = await query<{ department_id: number | null }>(
+    `SELECT department_id FROM employee_details WHERE user_id = $1`,
+    [userId]
+  );
+  return res.rows[0]?.department_id ?? null;
+}
+
+// Whether `userId` may view department `departmentId`'s dashboard: it's
+// their own Department, or they Direct it (Directors aren't placed in a
+// Department — same gap as orgModules.ts's getModuleKeysForUser, fixed the
+// same way).
+export async function canViewDepartmentDashboard(userId: number, departmentId: number): Promise<boolean> {
+  const res = await query<{ ok: boolean }>(
+    `SELECT EXISTS(
+       SELECT 1 FROM employee_details WHERE user_id = $1 AND department_id = $2
+       UNION
+       SELECT 1 FROM departments WHERE id = $2 AND director_id = $1
+     ) AS ok`,
+    [userId, departmentId]
+  );
+  return res.rows[0]?.ok ?? false;
+}
+
+// Departments this person Directs — used to add them to the Department
+// switcher's candidate list alongside their own Department, if any.
+export async function listDepartmentsDirectedBy(userId: number): Promise<DepartmentRow[]> {
+  const res = await query<DepartmentRow>(`${DEPARTMENT_SELECT} WHERE d.director_id = $1 ORDER BY d.name ASC`, [userId]);
+  return res.rows;
 }
 
 // Naming a Manager places them in that Department and gives them the Manager

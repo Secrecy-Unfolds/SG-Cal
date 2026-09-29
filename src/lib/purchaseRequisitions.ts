@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { createProduct } from "@/lib/procurement";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type { RequisitionStatus } from "@/lib/purchaseRequisitionsDisplay";
 export { isRequisitionStatus } from "@/lib/purchaseRequisitionsDisplay";
@@ -31,9 +32,23 @@ const SELECT = `
   LEFT JOIN users du ON du.id = r.decided_by
 `;
 
-export async function listRequisitions(): Promise<PurchaseRequisitionRow[]> {
-  const res = await query<PurchaseRequisitionRow>(`${SELECT} ORDER BY r.created_at DESC`);
-  return res.rows;
+// No hidden non-UI consumer found (grep confirmed only the Procurement
+// page's own Requisitions table calls this) — converted in place, no
+// `...Page` sibling needed.
+export async function listRequisitions(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<PurchaseRequisitionRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = SELECT.replace(
+    "FROM purchase_requisitions r",
+    ", COUNT(*) OVER() AS total_count FROM purchase_requisitions r"
+  );
+  const res = await query<PurchaseRequisitionRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY r.created_at DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getRequisitionById(id: number): Promise<PurchaseRequisitionRow | null> {

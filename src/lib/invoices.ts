@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { query } from "@/lib/db";
 import { getCustomerById } from "@/lib/customers";
 import type { InvoiceStatus } from "@/lib/invoicesDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type IssuedInvoiceRow = {
   id: number;
@@ -32,9 +33,22 @@ const INVOICE_SELECT = `
   LEFT JOIN users u ON u.id = i.created_by
 `;
 
-export async function listInvoices(): Promise<IssuedInvoiceRow[]> {
-  const res = await query<IssuedInvoiceRow>(`${INVOICE_SELECT} ORDER BY i.date DESC, i.id DESC`);
-  return res.rows;
+// No other call site needs the full list (verified by grep) — converts in
+// place, no `...Page` sibling needed.
+export async function listInvoices(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<IssuedInvoiceRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = INVOICE_SELECT.replace(
+    "FROM issued_invoices i",
+    ", COUNT(*) OVER() AS total_count FROM issued_invoices i"
+  );
+  const res = await query<IssuedInvoiceRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY i.date DESC, i.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getInvoiceById(id: number): Promise<IssuedInvoiceRow | null> {

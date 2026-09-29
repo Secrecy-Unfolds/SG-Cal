@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ProductFormModal, { ProductData } from "@/components/procurement/ProductFormModal";
@@ -11,18 +11,28 @@ import {
   PROCUREMENT_STATUS_BADGE_CLASS,
   PROCUREMENT_STATUS_LABELS,
 } from "@/lib/procurementDisplay";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 export default function ProcurementListClient({
-  products,
+  initial,
   isAdmin,
 }: {
-  products: ProductData[];
+  initial: PaginatedResult<ProductData>;
   isAdmin: boolean;
 }) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
-  const { pageItems, page, setPage, totalPages } = usePagination(products);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/procurement/products?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.products as ProductData[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, totalCount, loading, error } = useServerPagination(initial, fetchPage);
 
   return (
     <div>
@@ -39,7 +49,9 @@ export default function ProcurementListClient({
         </div>
       )}
 
-      {products.length === 0 ? (
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No products yet — add the first one.</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -93,7 +105,7 @@ export default function ProcurementListClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <ProductFormModal

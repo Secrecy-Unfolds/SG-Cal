@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { LeaveRequestRow } from "@/lib/hr";
@@ -14,17 +14,18 @@ import {
 } from "@/lib/hrDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 type PendingDecision = { request: LeaveRequestRow; status: "approved" | "rejected" };
 
 export default function LeaveRequestsAdminClient({
-  requests,
+  initial,
   balances,
   holidays,
   readOnly = false,
 }: {
-  requests: LeaveRequestRow[];
+  initial: PaginatedResult<LeaveRequestRow>;
   balances: Record<number, LeaveBalance>;
   holidays: string[];
   // Organization structure Phase 4: a department-module viewer sees the
@@ -35,7 +36,24 @@ export default function LeaveRequestsAdminClient({
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { pageItems, page, setPage, totalPages } = usePagination(requests);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ scope: "all", page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/hr/leave-requests?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.requests as LeaveRequestRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
 
   async function decide() {
     if (!pending) return;
@@ -62,8 +80,9 @@ export default function LeaveRequestsAdminClient({
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{fetchError}</p>}
 
-      {requests.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No leave requests yet.</p>
       ) : (
         <div className="space-y-2">
@@ -146,7 +165,7 @@ export default function LeaveRequestsAdminClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {pending && (
         <ConfirmModal

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { createPlan, listPlans } from "@/lib/plans";
+import { createPlan, listPlans, listPlansPage } from "@/lib/plans";
 import { isPlanType } from "@/lib/planDisplay";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { planCreatedEmail } from "@/lib/planEmailTemplates";
@@ -18,8 +18,15 @@ export async function GET(req: NextRequest) {
   const typeParam = req.nextUrl.searchParams.get("type");
   const planType = typeParam && isPlanType(typeParam) ? typeParam : undefined;
 
-  const plans = await listPlans(planType);
-  return NextResponse.json({ plans });
+  const pageParam = req.nextUrl.searchParams.get("page");
+  if (pageParam === null) {
+    const plans = await listPlans(planType);
+    return NextResponse.json({ plans });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(req.nextUrl.searchParams.get("pageSize")) || undefined;
+  const { rows, total } = await listPlansPage(planType, page, pageSize);
+  return NextResponse.json({ plans: rows, total });
 }
 
 export async function POST(req: NextRequest) {

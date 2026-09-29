@@ -6,6 +6,7 @@ import {
   createLeaveRequest,
   getLeaveBalance,
   listAllLeaveRequests,
+  listAllLeaveRequestsPage,
   listLeaveRequestsForUser,
   listPublicHolidays,
 } from "@/lib/hr";
@@ -17,19 +18,29 @@ export const runtime = "nodejs";
 
 // Own requests by default (used by the self-service Profile card, for
 // anyone regardless of role — an Admin has their own leave requests too);
-// ?scope=all (Admin-level only) returns everyone's, for the /hr management
-// page. Same shape as GET /api/hr/attendance.
+// ?scope=all (Admin-level, or HR-module viewer) returns everyone's, for the
+// /hr management page. Same shape as GET /api/hr/attendance: within
+// scope=all, no `page` param returns the full list (unchanged); with
+// `page`/`pageSize` it's the /hr Leave Requests tab's server-paginated table.
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const scope = new URL(req.url).searchParams.get("scope");
+  const { searchParams } = new URL(req.url);
+  const scope = searchParams.get("scope");
   if (scope === "all") {
     if (!isAdminLevel(session.role) && !(await canAccessModule(session, "hr"))) {
       return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
     }
-    const requests = await listAllLeaveRequests();
-    return NextResponse.json({ requests });
+    const pageParam = searchParams.get("page");
+    if (pageParam === null) {
+      const requests = await listAllLeaveRequests();
+      return NextResponse.json({ requests });
+    }
+    const page = Number(pageParam) || 1;
+    const pageSize = Number(searchParams.get("pageSize")) || undefined;
+    const { rows, total } = await listAllLeaveRequestsPage(page, pageSize);
+    return NextResponse.json({ requests: rows, total });
   }
 
   const requests = await listLeaveRequestsForUser(session.uid);

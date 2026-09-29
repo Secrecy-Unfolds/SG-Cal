@@ -1,9 +1,11 @@
+import { del } from "@vercel/blob";
 import { query, withTransaction } from "@/lib/db";
 import type { PoolClient } from "pg";
 import type { PlanType } from "@/lib/planDisplay";
 import { getMilestoneById, validateStagePrerequisite } from "@/lib/planMilestones";
 import { earliestStartUnderPlan, getFloorForPlanStart, getFloorForStage } from "@/lib/planStartRules";
 import { daysBetweenDates, startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type PlanRow = {
   id: number;
@@ -55,6 +57,34 @@ export async function listPlans(planType?: PlanType): Promise<PlanRow[]> {
     params
   );
   return res.rows;
+}
+
+// New — used only by GET /api/plans when called with a `page` param,
+// backing plans/page.tsx's admin Plans table (PlansListClient, for an
+// Admin-level viewer). Dashboard's plans.length stat tile and a non-admin
+// viewer's "shared with me" filtering both need the complete, unfiltered
+// list, so they keep calling listPlans() above, untouched.
+export async function listPlansPage(
+  planType?: PlanType,
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<PlanRow>> {
+  const conditions = ["p.parent_milestone_id IS NULL"];
+  const params: unknown[] = [];
+  if (planType) {
+    params.push(planType);
+    conditions.push(`p.plan_type = $${params.length}`);
+  }
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  params.push(limit, offset);
+  const limitIdx = params.length - 1;
+  const offsetIdx = params.length;
+  const selectWithCount = PLAN_SELECT.replace("FROM plans p", ", COUNT(*) OVER() AS total_count FROM plans p");
+  const res = await query<PlanRow & { total_count: string }>(
+    `${selectWithCount} WHERE ${conditions.join(" AND ")} ORDER BY p.created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+    params
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getPlanById(id: number): Promise<PlanRow | null> {
@@ -148,6 +178,7 @@ export async function updatePlan(
 // either, so this collects every affected plan (the plan itself, plus any
 // Stage plans under it if it's a Strategy) before cleaning up.
 export async function deletePlan(id: number): Promise<void> {
+  let blobUrls: string[] = [];
   await withTransaction(async (client) => {
     const affectedPlans = await client.query<{ id: number }>(
       `SELECT p.id FROM plans p WHERE p.id = $1
@@ -158,6 +189,19 @@ export async function deletePlan(id: number): Promise<void> {
       [id]
     );
     const planIds = affectedPlans.rows.map((r) => r.id);
+
+    // Deliverable files cascade-delete with their steps below — collect
+    // their Blob URLs first, since the rows disappear once the DELETEs run.
+    const files = await client.query<{ blob_url: string }>(
+      `SELECT sdf.blob_url
+       FROM step_deliverable_files sdf
+       JOIN step_deliverable_defs sdd ON sdd.id = sdf.deliverable_def_id
+       JOIN steps s ON s.id = sdd.step_id
+       WHERE s.plan_id = ANY($1::int[])`,
+      [planIds]
+    );
+    blobUrls = files.rows.map((r) => r.blob_url);
+
     const stepEvents = await client.query<{ event_id: number }>(
       `SELECT event_id FROM steps WHERE plan_id = ANY($1::int[])`,
       [planIds]
@@ -168,6 +212,7 @@ export async function deletePlan(id: number): Promise<void> {
     }
     await client.query(`DELETE FROM plans WHERE id = $1`, [id]);
   });
+  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
 }
 
 // Deep-clones every step under `sourcePlanId` into `targetPlanId` — each

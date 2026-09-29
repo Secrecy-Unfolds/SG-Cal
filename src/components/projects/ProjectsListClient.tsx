@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/hud/PageHeader";
 import ProjectFormModal from "@/components/projects/ProjectFormModal";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 import {
   PROJECT_STATUSES,
   PROJECT_STATUS_BADGE_CLASS,
@@ -17,22 +18,30 @@ import type { DepartmentRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 
 export default function ProjectsListClient({
-  projects,
+  initial,
   departments,
   users,
 }: {
-  projects: ProjectRow[];
+  initial: PaginatedResult<ProjectRow>;
   departments: Pick<DepartmentRow, "id" | "name">[];
   users: { id: number; username: string }[];
 }) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | "all">("all");
-  const filtered = useMemo(
-    () => (statusFilter === "all" ? projects : projects.filter((p) => p.status === statusFilter)),
-    [projects, statusFilter]
-  );
-  const { pageItems, page, setPage, totalPages } = usePagination(filtered);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    const res = await fetch(`/api/projects?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.projects as ProjectRow[], total: data.total as number };
+  }, [statusFilter]);
+
+  const { pageItems, page, setPage, totalPages, totalCount, loading, error } = useServerPagination(initial, fetchPage, {
+    resetKey: statusFilter,
+  });
 
   return (
     <div>
@@ -65,9 +74,11 @@ export default function ProjectsListClient({
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+
+      {pageItems.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
-          {projects.length === 0 ? "No projects yet — create the first one." : "No projects with that status."}
+          {statusFilter === "all" && totalCount === 0 ? "No projects yet — create the first one." : "No projects with that status."}
         </p>
       ) : (
         <>
@@ -116,7 +127,7 @@ export default function ProjectsListClient({
               </tbody>
             </table>
           </div>
-          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
         </>
       )}
 

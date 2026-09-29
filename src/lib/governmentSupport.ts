@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { postCapitalEntry } from "@/lib/capital";
 import type { SupporterType } from "@/lib/governmentSupportDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type GovernmentSupporterRow = {
   id: number;
@@ -10,11 +11,19 @@ export type GovernmentSupporterRow = {
   created_at: Date;
 };
 
-export async function listGovernmentSupporters(): Promise<GovernmentSupporterRow[]> {
-  const res = await query<GovernmentSupporterRow>(
-    `SELECT id, name, supporter_type, contact, created_at FROM government_supporters ORDER BY name`
+// No other call site needs the full list (verified by grep) — converts in
+// place, no `...Page` sibling needed.
+export async function listGovernmentSupporters(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<GovernmentSupporterRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const res = await query<GovernmentSupporterRow & { total_count: string }>(
+    `SELECT id, name, supporter_type, contact, created_at, COUNT(*) OVER() AS total_count
+     FROM government_supporters ORDER BY name LIMIT $1 OFFSET $2`,
+    [limit, offset]
   );
-  return res.rows;
+  return fromWindowedRows(res.rows);
 }
 
 export async function getGovernmentSupporterById(id: number): Promise<GovernmentSupporterRow | null> {

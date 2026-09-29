@@ -5,15 +5,16 @@ import { canAccessModule } from "@/lib/orgModules";
 import {
   createTransaction,
   isTransactionType,
-  listTransactions,
+  listTransactionsPage,
   redactPayrollTransactionsForViewer,
 } from "@/lib/accounting";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, getSuperAdminRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { expenseApprovalNeededEmail, transactionCreatedEmail } from "@/lib/accountingEmailTemplates";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const isAdmin = isAdminLevel(session.role);
@@ -21,8 +22,11 @@ export async function GET() {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const transactions = await listTransactions();
-  return NextResponse.json({ transactions: redactPayrollTransactionsForViewer(transactions, isAdmin) });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listTransactionsPage(page, pageSize);
+  return NextResponse.json({ transactions: redactPayrollTransactionsForViewer(rows, isAdmin), total });
 }
 
 export async function POST(req: NextRequest) {

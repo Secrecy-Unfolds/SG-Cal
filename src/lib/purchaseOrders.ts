@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { getProductById, listVendorsForProduct } from "@/lib/procurement";
 import type { POStatus } from "@/lib/purchaseOrdersDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type { POStatus } from "@/lib/purchaseOrdersDisplay";
 export { PO_STATUSES, PO_STATUS_LABELS, isPOStatus } from "@/lib/purchaseOrdersDisplay";
@@ -49,6 +50,26 @@ const PO_SELECT = `
 export async function listPurchaseOrders(): Promise<PurchaseOrderRow[]> {
   const res = await query<PurchaseOrderRow>(`${PO_SELECT} ORDER BY po.created_at DESC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Procurement page's Purchase Orders
+// table (via its API route). The Dashboard's open-PO stat tile and
+// procurementReports.ts's computeProcurementReport() both need the
+// complete unpaginated list, so they keep calling listPurchaseOrders() above.
+export async function listPurchaseOrdersPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<PurchaseOrderRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = PO_SELECT.replace(
+    "FROM purchase_orders po",
+    ", COUNT(*) OVER() AS total_count FROM purchase_orders po"
+  );
+  const res = await query<PurchaseOrderRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY po.created_at DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getPurchaseOrderById(id: number): Promise<PurchaseOrderRow | null> {

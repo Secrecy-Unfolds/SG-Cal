@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type CapitalBudgetRow = {
   id: number;
@@ -41,6 +42,28 @@ const BUDGET_SELECT = `
 export async function listCapitalBudgets(): Promise<CapitalBudgetRow[]> {
   const res = await query<CapitalBudgetRow>(`${BUDGET_SELECT} ORDER BY b.period_start DESC, b.id DESC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Budgets sub-tab's UI row list (via
+// its API route). CapitalBudgetsClient's own totalsByCurrency/blended
+// aggregate tiles are computed over the *complete* unpaginated list (same
+// hidden-consumer shape as TransactionsListClient's totals), so it keeps
+// receiving whatever page.tsx gets from listCapitalBudgets() above,
+// threaded alongside this paginated slice.
+export async function listCapitalBudgetsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<CapitalBudgetRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = BUDGET_SELECT.replace(
+    "FROM capital_budgets b",
+    ", COUNT(*) OVER() AS total_count FROM capital_budgets b"
+  );
+  const res = await query<CapitalBudgetRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY b.period_start DESC, b.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getCapitalBudgetById(id: number): Promise<CapitalBudgetRow | null> {

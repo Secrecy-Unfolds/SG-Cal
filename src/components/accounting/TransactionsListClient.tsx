@@ -1,27 +1,34 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import TransactionFormModal from "@/components/accounting/TransactionFormModal";
 import type { AccountingTransactionRow } from "@/lib/accounting";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { UserRole } from "@/lib/users";
 import { TRANSACTION_STATUS_BADGE_CLASS, TRANSACTION_STATUS_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function TransactionsListClient({
   transactions,
+  initialPage,
   financialAccounts,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
   isAdmin,
 }: {
+  // Full, unpaginated list — every total/aggregate below (totalsByCurrency,
+  // blendedNet, pendingCount) is computed from this, not from whatever's
+  // currently on-page.
   transactions: AccountingTransactionRow[];
+  // Server-paginated slice backing the row list itself.
+  initialPage: PaginatedResult<AccountingTransactionRow>;
   financialAccounts: FinancialAccountRow[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
@@ -118,14 +125,19 @@ export default function TransactionsListClient({
 
   const deletingTransaction = transactions.find((t) => t.id === deletingId) ?? null;
 
-  // Pagination is over the raw row list only — every total/aggregate above
-  // (totalsByCurrency, blendedNet, pendingCount) stays computed from the
-  // full `transactions` array, not just what's currently on-page.
-  const { pageItems, page, setPage, totalPages } = usePagination(transactions);
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/accounting/transactions?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.transactions as AccountingTransactionRow[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, loading, error: pageError } = useServerPagination(initialPage, fetchPage);
 
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div className="flex flex-wrap gap-4">
@@ -255,7 +267,7 @@ export default function TransactionsListClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <TransactionFormModal

@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { listPlans } from "@/lib/plans";
+import { listPlans, listPlansPage, type PlanRow } from "@/lib/plans";
 import { getPlanProgressForPlans, getStrategyProgressForPlans } from "@/lib/planProgress";
 import { listSharedPlanIdsForUser } from "@/lib/planShares";
 import { isPlanType } from "@/lib/planDisplay";
+import { DEFAULT_PAGE_SIZE, type PaginatedResult } from "@/lib/pagination";
 import PlansListClient from "@/components/plans/PlansListClient";
 
 export default async function PlansPage({
@@ -35,7 +36,26 @@ export default async function PlansPage({
   const progressByPlan = { ...stepProgress, ...strategyProgress };
   const initialType = isPlanType(searchParams.type) ? searchParams.type : "process";
 
+  // The real paginated UI is the Admin table — fetch its first page from
+  // the DB directly. A non-admin's "shared with me" view is small (bounded
+  // by however much has been shared with them) and GET /api/plans is
+  // Admin-level-only, so it's paginated client-side from `plans` (already
+  // permission-filtered above) instead of hitting that route — see
+  // PlansListClient's fetchPage.
+  const initialPage: PaginatedResult<PlanRow> = isAdmin
+    ? await listPlansPage(initialType, 1, DEFAULT_PAGE_SIZE)
+    : (() => {
+        const filteredForType = plans.filter((p) => p.plan_type === initialType);
+        return { rows: filteredForType.slice(0, DEFAULT_PAGE_SIZE), total: filteredForType.length };
+      })();
+
   return (
-    <PlansListClient plans={plans} progressByPlan={progressByPlan} initialType={initialType} isAdmin={isAdmin} />
+    <PlansListClient
+      plans={plans}
+      initial={initialPage}
+      progressByPlan={progressByPlan}
+      initialType={initialType}
+      isAdmin={isAdmin}
+    />
   );
 }

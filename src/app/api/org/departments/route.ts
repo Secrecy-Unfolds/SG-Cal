@@ -1,18 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { createDepartment, listDepartments } from "@/lib/org";
+import { createDepartment, listDepartments, listDepartmentsPage } from "@/lib/org";
 import { isModuleKey, type ModuleKey } from "@/lib/orgModulesDisplay";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+// Two callers share this route: EmployeeDetailsModal's department picker
+// fetches it with no `page` param and needs every department (unchanged,
+// full list); organization/page.tsx's admin Departments table passes
+// `page`/`pageSize` for its server-paginated view.
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
-  return NextResponse.json({ departments: await listDepartments() });
+
+  const { searchParams } = new URL(req.url);
+  const pageParam = searchParams.get("page");
+  if (pageParam === null) {
+    return NextResponse.json({ departments: await listDepartments() });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || undefined;
+  const { rows, total } = await listDepartmentsPage(page, pageSize);
+  return NextResponse.json({ departments: rows, total });
 }
 
 function parseDepartmentBody(body: any) {

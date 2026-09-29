@@ -10,6 +10,7 @@ import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
 import type { InvestmentPayoutRow, InvestmentRow, InvestorRow } from "@/lib/investors";
 import type { GovernmentSupportRow, GovernmentSupporterRow } from "@/lib/governmentSupport";
 import type { ProductRow } from "@/lib/procurement";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
 
@@ -17,7 +18,9 @@ type SubTab = "entries" | "budgets" | "investors" | "government";
 
 export default function CapitalPanel({
   capitalEntries,
+  capitalEntriesPage,
   capitalBudgets,
+  capitalBudgetsPage,
   products,
   investors,
   investments,
@@ -28,13 +31,19 @@ export default function CapitalPanel({
   exchangeRateSnapshot,
   isAdmin,
 }: {
+  // Full, unpaginated list — CapitalLedgerClient's own totals/blended
+  // aggregate tiles need every entry, not just the current page.
   capitalEntries: CapitalEntryRow[];
+  capitalEntriesPage: PaginatedResult<CapitalEntryRow>;
+  // Full, unpaginated list — CapitalBudgetsClient's own totals/blended
+  // aggregate tiles need every budget, not just the current page.
   capitalBudgets: CapitalBudgetRow[];
+  capitalBudgetsPage: PaginatedResult<CapitalBudgetRow>;
   products: ProductRow[];
-  investors: InvestorRow[];
+  investors: PaginatedResult<InvestorRow>;
   investments: InvestmentRow[];
   payouts: InvestmentPayoutRow[];
-  governmentSupporters: GovernmentSupporterRow[];
+  governmentSupporters: PaginatedResult<GovernmentSupporterRow>;
   governmentSupport: GovernmentSupportRow[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
@@ -58,6 +67,7 @@ export default function CapitalPanel({
       {subTab === "entries" && (
         <CapitalLedgerClient
           entries={capitalEntries}
+          initialPage={capitalEntriesPage}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           isAdmin={isAdmin}
@@ -66,6 +76,7 @@ export default function CapitalPanel({
       {subTab === "budgets" && (
         <CapitalBudgetsClient
           budgets={capitalBudgets}
+          initialPage={capitalBudgetsPage}
           products={products}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
@@ -73,10 +84,10 @@ export default function CapitalPanel({
         />
       )}
       {subTab === "investors" && (
-        <InvestorsClient investors={investors} investments={investments} payouts={payouts} isAdmin={isAdmin} />
+        <InvestorsClient initial={investors} investments={investments} payouts={payouts} isAdmin={isAdmin} />
       )}
       {subTab === "government" && (
-        <GovernmentSupportClient supporters={governmentSupporters} records={governmentSupport} isAdmin={isAdmin} />
+        <GovernmentSupportClient initial={governmentSupporters} records={governmentSupport} isAdmin={isAdmin} />
       )}
     </div>
   );

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import EmployeeDocumentsPanel from "@/components/hr/EmployeeDocumentsPanel";
 import type { EmployeeDetails } from "@/lib/hr";
+import type { PaginatedResult } from "@/lib/pagination";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -98,9 +99,20 @@ function TeamMemberRow({ member }: { member: EmployeeDetails }) {
 // the server (lib/hr.ts's listSubordinatesWithDetails); the sensitive
 // fields only load on demand, per person, via GET
 // /api/hr/employees/[userId] — the same route Admin-level and self use,
-// authorized here because the viewer is a strict superior.
-export default function MyTeamCard({ members }: { members: EmployeeDetails[] }) {
-  const { pageItems, page, setPage, totalPages } = usePagination(members);
+// authorized here because the viewer is a strict superior. `initial` is the
+// server component's own listSubordinatesWithDetailsPage(viewerId, 1, ...)
+// result; further pages come from GET /api/hr/subordinates, which derives
+// the viewer from the session rather than trusting a query param.
+export default function MyTeamCard({ initial }: { initial: PaginatedResult<EmployeeDetails> }) {
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/hr/subordinates?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.members as EmployeeDetails[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, loading, error } = useServerPagination(initial, fetchPage);
 
   return (
     <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6 space-y-3">
@@ -109,12 +121,13 @@ export default function MyTeamCard({ members }: { members: EmployeeDetails[] }) 
         Everyone who reports up to you, directly or through someone else. Salary and leave balance stay Admin-level
         only.
       </p>
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       <div className="space-y-2">
         {pageItems.map((m) => (
           <TeamMemberRow key={m.user_id} member={m} />
         ))}
       </div>
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
     </HudFrame>
   );
 }

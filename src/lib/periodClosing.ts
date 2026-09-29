@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type ClosedPeriodRow = {
   id: number;
@@ -22,9 +23,23 @@ const PERIOD_SELECT = `
   LEFT JOIN users ru ON ru.id = p.reopened_by
 `;
 
-export async function listClosedPeriods(): Promise<ClosedPeriodRow[]> {
-  const res = await query<ClosedPeriodRow>(`${PERIOD_SELECT} ORDER BY p.period_start DESC, p.id DESC`);
-  return res.rows;
+// No other call site needs the full list (verified by grep —
+// isDateInClosedPeriod below runs its own targeted query directly) —
+// converts in place, no `...Page` sibling needed.
+export async function listClosedPeriods(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<ClosedPeriodRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = PERIOD_SELECT.replace(
+    "FROM closed_periods p",
+    ", COUNT(*) OVER() AS total_count FROM closed_periods p"
+  );
+  const res = await query<ClosedPeriodRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY p.period_start DESC, p.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getClosedPeriodById(id: number): Promise<ClosedPeriodRow | null> {

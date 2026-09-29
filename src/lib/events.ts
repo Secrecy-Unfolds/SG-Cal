@@ -61,17 +61,21 @@ export async function listEventsBetween(start: Date, end: Date): Promise<EventRo
   return res.rows;
 }
 
-// Fixed events are "upcoming" while their start is still ahead; tentative
-// ones stay upcoming until the whole range has passed.
-export async function listUpcomingEvents(from: Date): Promise<EventRow[]> {
-  const res = await query<EventRow>(
-    `${SELECT_BASE}
-     WHERE (e.is_tentative = false AND e.start_at >= $1)
-        OR (e.is_tentative = true AND e.end_at >= $1)
-     ORDER BY e.start_at ASC`,
-    [from]
-  );
-  return res.rows;
+// Hierarchical visibility for a plain (non-admin-level) viewer: they see an
+// event if they're its assignee (task) or an attendee (meeting), or if the
+// assignee/an attendee is one of their subordinates. No creator carve-out —
+// matches listEventsForRecipient's existing precedent. Admin-level bypasses
+// this entirely; the caller (GET /api/events) checks that, not this function.
+export function isEventVisibleToViewer(
+  event: Pick<EventRow, "type" | "assignee_id" | "attendees">,
+  viewerId: number,
+  subordinateIds: ReadonlySet<number>
+): boolean {
+  const isSelfOrSubordinate = (id: number) => id === viewerId || subordinateIds.has(id);
+  if (event.type === "meeting") {
+    return event.attendees.some((a) => isSelfOrSubordinate(a.id));
+  }
+  return event.assignee_id !== null && isSelfOrSubordinate(event.assignee_id);
 }
 
 // Shared validation for POST (create) and PUT (update): only meetings can be
@@ -324,7 +328,7 @@ export async function setAttendees(
   return { added, removed };
 }
 
-// Same window as listEventsBetween/listUpcomingEvents, but scoped to one
+// Same window as listEventsBetween, but scoped to one
 // recipient: meetings only count if they're an attendee; tasks count if
 // they're the assignee, or always for admin-level (mirrors the elevated
 // task visibility/permissions admin-level already has via resolveTaskAssignment/

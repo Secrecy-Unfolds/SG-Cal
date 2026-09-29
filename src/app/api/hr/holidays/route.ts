@@ -1,18 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { addPublicHolidays, listPublicHolidays } from "@/lib/hr";
+import { addPublicHolidays, listPublicHolidays, listPublicHolidaysPage } from "@/lib/hr";
 
 export const runtime = "nodejs";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Any signed-in user can read the list — the leave-request form needs it to
-// preview how many working days a range counts.
-export async function GET() {
+// Any signed-in user can read the list. No `page` param returns the full
+// list (unchanged) — the leave-request form needs it to preview how many
+// working days a range counts. With `page`/`pageSize`, it's the /hr Public
+// Holidays tab's server-paginated table.
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return NextResponse.json({ holidays: await listPublicHolidays() });
+
+  const { searchParams } = new URL(req.url);
+  const pageParam = searchParams.get("page");
+  if (pageParam === null) {
+    return NextResponse.json({ holidays: await listPublicHolidays() });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || undefined;
+  const { rows, total } = await listPublicHolidaysPage(page, pageSize);
+  return NextResponse.json({ holidays: rows, total });
 }
 
 // Admin-level only. `toDate` is optional (a single day); a range adds one

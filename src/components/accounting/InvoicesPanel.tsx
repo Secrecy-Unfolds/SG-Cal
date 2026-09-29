@@ -5,6 +5,7 @@ import InvoicesClient from "@/components/accounting/InvoicesClient";
 import CustomersClient from "@/components/accounting/CustomersClient";
 import type { CustomerRow } from "@/lib/customers";
 import type { IssuedInvoiceRow } from "@/lib/invoices";
+import type { PaginatedResult } from "@/lib/pagination";
 import FolderTabs from "@/components/hud/FolderTabs";
 
 type SubTab = "invoices" | "customers";
@@ -12,10 +13,15 @@ type SubTab = "invoices" | "customers";
 export default function InvoicesPanel({
   invoices,
   customers,
+  customersPage,
   isAdmin,
 }: {
-  invoices: IssuedInvoiceRow[];
+  invoices: PaginatedResult<IssuedInvoiceRow>;
+  // Full, unpaginated list — InvoicesClient's customer picker and its "add a
+  // customer first" empty-state check need every customer, not just the
+  // current page of the Customers sub-tab.
   customers: CustomerRow[];
+  customersPage: PaginatedResult<CustomerRow>;
   isAdmin: boolean;
 }) {
   const [subTab, setSubTab] = useState<SubTab>("invoices");
@@ -31,8 +37,8 @@ export default function InvoicesPanel({
         onChange={setSubTab}
       />
 
-      {subTab === "invoices" && <InvoicesClient invoices={invoices} customers={customers} isAdmin={isAdmin} />}
-      {subTab === "customers" && <CustomersClient customers={customers} isAdmin={isAdmin} />}
+      {subTab === "invoices" && <InvoicesClient initial={invoices} customers={customers} isAdmin={isAdmin} />}
+      {subTab === "customers" && <CustomersClient initial={customersPage} isAdmin={isAdmin} />}
     </div>
   );
 }

@@ -1,22 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import GovernmentSupporterFormModal from "@/components/accounting/GovernmentSupporterFormModal";
 import GovernmentSupportFormModal from "@/components/accounting/GovernmentSupportFormModal";
 import type { GovernmentSupportRow, GovernmentSupporterRow } from "@/lib/governmentSupport";
+import type { PaginatedResult } from "@/lib/pagination";
 import { SUPPORTER_TYPE_LABELS } from "@/lib/governmentSupportDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function GovernmentSupportClient({
-  supporters,
+  initial,
   records,
   isAdmin,
 }: {
-  supporters: GovernmentSupporterRow[];
+  initial: PaginatedResult<GovernmentSupporterRow>;
   records: GovernmentSupportRow[];
   isAdmin: boolean;
 }) {
@@ -28,6 +29,23 @@ export default function GovernmentSupportClient({
   const [deletingRecordId, setDeletingRecordId] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/government-supporters?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.supporters as GovernmentSupporterRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleDeleteSupporter() {
     if (!deletingSupporter) return;
@@ -65,11 +83,10 @@ export default function GovernmentSupportClient({
     }
   }
 
-  const { pageItems, page, setPage, totalPages } = usePagination(supporters);
-
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       {isAdmin && (
         <div className="flex justify-end mb-4">
@@ -81,7 +98,7 @@ export default function GovernmentSupportClient({
         </div>
       )}
 
-      {supporters.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No government/Royal supporters yet.</p>
       ) : (
         <div className="space-y-3">
@@ -180,7 +197,7 @@ export default function GovernmentSupportClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreateSupporter && (
         <GovernmentSupporterFormModal

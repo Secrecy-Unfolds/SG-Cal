@@ -1,27 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import AttendanceRecordModal from "@/components/hr/AttendanceRecordModal";
 import type { AttendanceRecordRow } from "@/lib/hr";
 import { formatMuscatDateTime } from "@/lib/time";
 import { formatDateOnly } from "@/lib/procurementDisplay";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 // Employees' attendance, with Admin-level add / edit / remove. A day with no
 // record is an absence, so "Remove" is how someone is marked absent.
 export default function AttendanceAdminClient({
-  records,
+  initial,
   employees,
   readOnly = false,
 }: {
-  records: AttendanceRecordRow[];
+  initial: PaginatedResult<AttendanceRecordRow>;
   employees: { id: number; username: string }[];
   readOnly?: boolean;
 }) {
   const router = useRouter();
-  const { pageItems, page, setPage, totalPages } = usePagination(records);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ scope: "all", page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/hr/attendance?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.records as AttendanceRecordRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<AttendanceRecordRow | null>(null);
   const [removing, setRemoving] = useState<AttendanceRecordRow | null>(null);
@@ -70,8 +88,9 @@ export default function AttendanceAdminClient({
         </div>
       )}
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{fetchError}</p>}
 
-      {records.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No attendance recorded yet.</p>
       ) : (
         <>
@@ -130,7 +149,7 @@ export default function AttendanceAdminClient({
               </tbody>
             </table>
           </div>
-          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
         </>
       )}
 

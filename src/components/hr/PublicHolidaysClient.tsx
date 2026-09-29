@@ -1,22 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { PublicHoliday } from "@/lib/hrDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 const inputClass =
   "rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent dark:[color-scheme:dark]";
 
 // Admin-maintained public holidays. They don't count as leave days (along
-// with Fri/Sat). A multi-day holiday is entered once as a range.
+// with Fri/Sat). A multi-day holiday is entered once as a range. Note: this
+// is the ONE row list that's actually paginated here — other consumers of
+// the full holiday calendar (leave-balance math, the Leave Requests tab's
+// day-count display) keep receiving the complete, unpaginated list via
+// listPublicHolidays() (see hr.ts/hr/page.tsx's comments).
 export default function PublicHolidaysClient({
-  holidays,
+  initial,
   readOnly = false,
 }: {
-  holidays: PublicHoliday[];
+  initial: PaginatedResult<PublicHoliday>;
   readOnly?: boolean;
 }) {
   const router = useRouter();
@@ -27,7 +32,24 @@ export default function PublicHolidaysClient({
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<PublicHoliday | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const { pageItems, page, setPage, totalPages } = usePagination(holidays);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/hr/holidays?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.holidays as PublicHoliday[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -119,8 +141,9 @@ export default function PublicHolidaysClient({
       </form>
       )}
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400">{fetchError}</p>}
 
-      {holidays.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No public holidays added yet.</p>
       ) : (
         <div>
@@ -143,7 +166,7 @@ export default function PublicHolidaysClient({
               </li>
             ))}
           </ul>
-          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
         </div>
       )}
 

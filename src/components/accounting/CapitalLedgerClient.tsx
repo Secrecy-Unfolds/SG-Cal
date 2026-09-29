@@ -1,23 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import CapitalEntryFormModal from "@/components/accounting/CapitalEntryFormModal";
 import type { CapitalEntryRow } from "@/lib/capital";
+import type { PaginatedResult } from "@/lib/pagination";
 import { CAPITAL_SOURCE_BADGE_CLASS, CAPITAL_SOURCE_LABELS } from "@/lib/capitalDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function CapitalLedgerClient({
   entries,
+  initialPage,
   baseCurrency,
   exchangeRateSnapshot,
   isAdmin,
 }: {
+  // Full, unpaginated list — totalsByCurrency/blendedTotal below are
+  // computed from this, not from whatever's currently on-page.
   entries: CapitalEntryRow[];
+  // Server-paginated slice backing the row list itself.
+  initialPage: PaginatedResult<CapitalEntryRow>;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
@@ -60,10 +66,19 @@ export default function CapitalLedgerClient({
   }
 
   const deletingEntry = entries.find((e) => e.id === deletingId) ?? null;
-  const { pageItems, page, setPage, totalPages } = usePagination(entries);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/capital?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.entries as CapitalEntryRow[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, loading, error: pageError } = useServerPagination(initialPage, fetchPage);
 
   return (
     <div>
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div className="flex flex-wrap gap-4">
           {totalsByCurrency.map(([currency, total]) => (
@@ -133,7 +148,7 @@ export default function CapitalLedgerClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <CapitalEntryFormModal

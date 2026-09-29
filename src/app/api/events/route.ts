@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { isAdminLevel } from "@/lib/users";
+import { getSubordinateIds, loadOrgSnapshot } from "@/lib/orgHierarchy";
 import {
   createEvent,
   getEventById,
   isEventType,
+  isEventVisibleToViewer,
   isTaskStatus,
   listEventsBetween,
   resolveTaskAssignment,
@@ -17,6 +20,9 @@ import { eventCreatedEmail } from "@/lib/emailTemplates";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { searchParams } = new URL(req.url);
   const fromParam = searchParams.get("from");
   const toParam = searchParams.get("to");
@@ -31,7 +37,17 @@ export async function GET(req: NextRequest) {
   }
 
   const events = await listEventsBetween(from, to);
-  return NextResponse.json({ events });
+
+  if (isAdminLevel(session.role)) {
+    return NextResponse.json({ events });
+  }
+
+  // Hierarchical visibility (v4): a plain viewer sees their own events plus
+  // their subordinates' — see isEventVisibleToViewer's own comment.
+  const snapshot = await loadOrgSnapshot();
+  const subordinateIds = new Set(getSubordinateIds(snapshot, session.uid));
+  const visible = events.filter((e) => isEventVisibleToViewer(e, session.uid, subordinateIds));
+  return NextResponse.json({ events: visible });
 }
 
 export async function POST(req: NextRequest) {

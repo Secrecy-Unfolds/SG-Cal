@@ -1,20 +1,43 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ClosePeriodFormModal from "@/components/accounting/ClosePeriodFormModal";
 import type { ClosedPeriodRow } from "@/lib/periodClosing";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { UserRole } from "@/lib/users";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
-export default function ClosedPeriodsClient({ periods, actorRole }: { periods: ClosedPeriodRow[]; actorRole: UserRole }) {
+export default function ClosedPeriodsClient({
+  initial,
+  actorRole,
+}: {
+  initial: PaginatedResult<ClosedPeriodRow>;
+  actorRole: UserRole;
+}) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [reopeningId, setReopeningId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isSuperAdmin = actorRole === "super_admin";
-  const { pageItems, page, setPage, totalPages } = usePagination(periods);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/closed-periods?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.periods as ClosedPeriodRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleReopen(id: number) {
     setReopeningId(id);
@@ -35,6 +58,7 @@ export default function ClosedPeriodsClient({ periods, actorRole }: { periods: C
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       {!isSuperAdmin && (
         <p className="text-xs text-black/50 dark:text-white/50 mb-4">Only a Super Admin can close or reopen a period.</p>
@@ -50,7 +74,7 @@ export default function ClosedPeriodsClient({ periods, actorRole }: { periods: C
         </div>
       )}
 
-      {periods.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No periods closed yet.</p>
       ) : (
         <div className="space-y-2">
@@ -94,7 +118,7 @@ export default function ClosedPeriodsClient({ periods, actorRole }: { periods: C
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {showCreate && (
         <ClosePeriodFormModal

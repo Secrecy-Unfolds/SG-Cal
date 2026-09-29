@@ -8,6 +8,7 @@ import RecurringIncomeClient from "@/components/accounting/RecurringIncomeClient
 import FinancialAccountsClient from "@/components/accounting/FinancialAccountsClient";
 import ClosedPeriodsClient from "@/components/accounting/ClosedPeriodsClient";
 import type { AccountingTransactionRow } from "@/lib/accounting";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
 import type { RecurringIncomeRow } from "@/lib/recurringIncome";
@@ -21,10 +22,13 @@ type SubTab = "transactions" | "budgets" | "recurringExpenses" | "recurringIncom
 
 export default function LedgerPanel({
   transactions,
+  transactionsPage,
   expenseBudgets,
+  expenseBudgetsPage,
   recurringExpenses,
   recurringIncome,
   financialAccounts,
+  financialAccountsPage,
   closedPeriods,
   baseCurrency,
   exchangeRateSnapshot,
@@ -32,11 +36,18 @@ export default function LedgerPanel({
   isAdmin,
 }: {
   transactions: AccountingTransactionRow[];
+  transactionsPage: PaginatedResult<AccountingTransactionRow>;
+  // Full, unpaginated list — ExpenseBudgetsClient's own totals/blended
+  // aggregate tiles need every budget, not just the current page.
   expenseBudgets: ExpenseBudgetRow[];
-  recurringExpenses: RecurringExpenseRow[];
-  recurringIncome: RecurringIncomeRow[];
+  expenseBudgetsPage: PaginatedResult<ExpenseBudgetRow>;
+  recurringExpenses: PaginatedResult<RecurringExpenseRow>;
+  recurringIncome: PaginatedResult<RecurringIncomeRow>;
+  // Full, unpaginated list — needed by TransactionsListClient's Add
+  // Transaction / ExpenseBudgetFormModal-style account dropdowns.
   financialAccounts: FinancialAccountRow[];
-  closedPeriods: ClosedPeriodRow[];
+  financialAccountsPage: PaginatedResult<FinancialAccountRow>;
+  closedPeriods: PaginatedResult<ClosedPeriodRow>;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -62,6 +73,7 @@ export default function LedgerPanel({
       {subTab === "transactions" && (
         <TransactionsListClient
           transactions={transactions}
+          initialPage={transactionsPage}
           financialAccounts={financialAccounts}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
@@ -72,15 +84,16 @@ export default function LedgerPanel({
       {subTab === "budgets" && (
         <ExpenseBudgetsClient
           budgets={expenseBudgets}
+          initialPage={expenseBudgetsPage}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           isAdmin={isAdmin}
         />
       )}
-      {subTab === "recurringExpenses" && <RecurringExpensesClient recurring={recurringExpenses} isAdmin={isAdmin} />}
-      {subTab === "recurringIncome" && <RecurringIncomeClient recurring={recurringIncome} isAdmin={isAdmin} />}
-      {subTab === "accounts" && <FinancialAccountsClient accounts={financialAccounts} isAdmin={isAdmin} />}
-      {subTab === "closedPeriods" && <ClosedPeriodsClient periods={closedPeriods} actorRole={actorRole} />}
+      {subTab === "recurringExpenses" && <RecurringExpensesClient initial={recurringExpenses} isAdmin={isAdmin} />}
+      {subTab === "recurringIncome" && <RecurringIncomeClient initial={recurringIncome} isAdmin={isAdmin} />}
+      {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} isAdmin={isAdmin} />}
+      {subTab === "closedPeriods" && <ClosedPeriodsClient initial={closedPeriods} actorRole={actorRole} />}
     </div>
   );
 }

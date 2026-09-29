@@ -2,21 +2,33 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { createInventoryItem, isAssetType, listInventoryItems } from "@/lib/inventory";
+import { createInventoryItem, isAssetType, listInventoryItems, listInventoryItemsPage } from "@/lib/inventory";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { inventoryItemCreatedEmail } from "@/lib/inventoryEmailTemplates";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+// Dual-purpose, mirroring GET /api/projects: no `page` param (today no
+// known caller, but kept future-proof/consistent with the other Group A
+// list routes) returns the full unpaginated array; `page`/`pageSize`
+// backs the Inventory page's paginated table.
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "inventory"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const items = await listInventoryItems();
-  return NextResponse.json({ items });
+  const { searchParams } = new URL(req.url);
+  const pageParam = searchParams.get("page");
+  if (pageParam === null) {
+    return NextResponse.json({ items: await listInventoryItems() });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listInventoryItemsPage(page, pageSize);
+  return NextResponse.json({ items: rows, total });
 }
 
 export async function POST(req: NextRequest) {

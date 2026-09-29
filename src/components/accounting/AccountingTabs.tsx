@@ -7,6 +7,7 @@ import CapitalPanel from "@/components/accounting/CapitalPanel";
 import StatementsClient from "@/components/accounting/StatementsClient";
 import InvoicesPanel from "@/components/accounting/InvoicesPanel";
 import type { AccountingTransactionRow, PayrollRunRow } from "@/lib/accounting";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { CustomerRow } from "@/lib/customers";
 import type { IssuedInvoiceRow } from "@/lib/invoices";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
@@ -28,14 +29,19 @@ type Tab = "ledger" | "payroll" | "capital" | "statements" | "invoices";
 
 export default function AccountingTabs({
   transactions,
+  transactionsPage,
   expenseBudgets,
+  expenseBudgetsPage,
   recurringExpenses,
   recurringIncome,
   financialAccounts,
+  financialAccountsPage,
   closedPeriods,
   payrollRuns,
   capitalEntries,
+  capitalEntriesPage,
   capitalBudgets,
+  capitalBudgetsPage,
   products,
   investors,
   investments,
@@ -44,28 +50,35 @@ export default function AccountingTabs({
   governmentSupport,
   invoices,
   customers,
+  customersPage,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
   isAdmin,
 }: {
   transactions: AccountingTransactionRow[];
+  transactionsPage: PaginatedResult<AccountingTransactionRow>;
   expenseBudgets: ExpenseBudgetRow[];
-  recurringExpenses: RecurringExpenseRow[];
-  recurringIncome: RecurringIncomeRow[];
+  expenseBudgetsPage: PaginatedResult<ExpenseBudgetRow>;
+  recurringExpenses: PaginatedResult<RecurringExpenseRow>;
+  recurringIncome: PaginatedResult<RecurringIncomeRow>;
   financialAccounts: FinancialAccountRow[];
-  closedPeriods: ClosedPeriodRow[];
-  payrollRuns: PayrollRunRow[];
+  financialAccountsPage: PaginatedResult<FinancialAccountRow>;
+  closedPeriods: PaginatedResult<ClosedPeriodRow>;
+  payrollRuns: PaginatedResult<PayrollRunRow>;
   capitalEntries: CapitalEntryRow[];
+  capitalEntriesPage: PaginatedResult<CapitalEntryRow>;
   capitalBudgets: CapitalBudgetRow[];
+  capitalBudgetsPage: PaginatedResult<CapitalBudgetRow>;
   products: ProductRow[];
-  investors: InvestorRow[];
+  investors: PaginatedResult<InvestorRow>;
   investments: InvestmentRow[];
   payouts: InvestmentPayoutRow[];
-  governmentSupporters: GovernmentSupporterRow[];
+  governmentSupporters: PaginatedResult<GovernmentSupporterRow>;
   governmentSupport: GovernmentSupportRow[];
-  invoices: IssuedInvoiceRow[];
+  invoices: PaginatedResult<IssuedInvoiceRow>;
   customers: CustomerRow[];
+  customersPage: PaginatedResult<CustomerRow>;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -94,10 +107,13 @@ export default function AccountingTabs({
       {tab === "ledger" && (
         <LedgerPanel
           transactions={transactions}
+          transactionsPage={transactionsPage}
           expenseBudgets={expenseBudgets}
+          expenseBudgetsPage={expenseBudgetsPage}
           recurringExpenses={recurringExpenses}
           recurringIncome={recurringIncome}
           financialAccounts={financialAccounts}
+          financialAccountsPage={financialAccountsPage}
           closedPeriods={closedPeriods}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
@@ -105,11 +121,13 @@ export default function AccountingTabs({
           isAdmin={isAdmin}
         />
       )}
-      {tab === "payroll" && <PayrollRunsClient runs={payrollRuns} isAdmin={isAdmin} />}
+      {tab === "payroll" && <PayrollRunsClient initial={payrollRuns} isAdmin={isAdmin} />}
       {tab === "capital" && (
         <CapitalPanel
           capitalEntries={capitalEntries}
+          capitalEntriesPage={capitalEntriesPage}
           capitalBudgets={capitalBudgets}
+          capitalBudgetsPage={capitalBudgetsPage}
           products={products}
           investors={investors}
           investments={investments}
@@ -124,7 +142,9 @@ export default function AccountingTabs({
       {tab === "statements" && (
         <StatementsClient baseCurrency={baseCurrency} exchangeRateSnapshot={exchangeRateSnapshot} />
       )}
-      {tab === "invoices" && <InvoicesPanel invoices={invoices} customers={customers} isAdmin={isAdmin} />}
+      {tab === "invoices" && (
+        <InvoicesPanel invoices={invoices} customers={customers} customersPage={customersPage} isAdmin={isAdmin} />
+      )}
     </div>
   );
 }

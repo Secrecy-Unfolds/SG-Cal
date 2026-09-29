@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
@@ -8,7 +8,8 @@ import { PO_STATUSES, PO_STATUS_BADGE_CLASS, PO_STATUS_LABELS, type POStatus } f
 import { computeCapitalNeeded, formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import DeliveryDetailsModal from "@/components/procurement/DeliveryDetailsModal";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 function firstOfMonth(): string {
   const now = new Date();
@@ -16,10 +17,10 @@ function firstOfMonth(): string {
 }
 
 export default function PurchaseOrdersListClient({
-  orders,
+  initial,
   isAdmin,
 }: {
-  orders: PurchaseOrderRow[];
+  initial: PaginatedResult<PurchaseOrderRow>;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -28,7 +29,24 @@ export default function PurchaseOrdersListClient({
   const [editingDelivery, setEditingDelivery] = useState<PurchaseOrderRow | null>(null);
   const [reportStart, setReportStart] = useState(firstOfMonth());
   const [reportEnd, setReportEnd] = useState(new Date().toISOString().slice(0, 10));
-  const { pageItems, page, setPage, totalPages } = usePagination(orders);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/purchase-orders?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.orders as PurchaseOrderRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
 
   async function changeStatus(id: number, status: POStatus) {
     setUpdatingId(id);
@@ -85,8 +103,9 @@ export default function PurchaseOrdersListClient({
       </HudFrame>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{fetchError}</p>}
 
-      {orders.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
           No purchase orders yet — send a Planning product to Procurement from its detail page.
         </p>
@@ -176,7 +195,7 @@ export default function PurchaseOrdersListClient({
         ))}
       </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && editingDelivery && (
         <DeliveryDetailsModal

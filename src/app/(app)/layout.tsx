@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { getUserById, isAdminLevel } from "@/lib/users";
 import { listAllAttendance } from "@/lib/hr";
 import { getModuleKeysForUser } from "@/lib/orgModules";
+import { getDepartmentById, getMyDepartmentId, listDepartments, listDepartmentsDirectedBy } from "@/lib/org";
 import { toMuscatDateInput } from "@/lib/time";
 import AppShell from "@/components/AppShell";
 import packageJson from "../../../package.json";
@@ -36,6 +37,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // via NAV_ITEMS' own isAdmin bypass), so skip the query for them.
   const moduleKeys = isAdminLevel(session.role) ? [] : await getModuleKeysForUser(session.uid);
 
+  // v4 Department-scoped navigation: the Department switcher's candidate
+  // list. Admin-level gets every Department (a real switcher). A plain user
+  // gets their own Department (if any) plus every Department they Direct —
+  // a Director isn't placed in a Department themselves, so without the
+  // second half a Director's directed Departments would never appear here
+  // even after the dashboard/module access fixes let them reach it by URL.
+  // AppShell renders this as a fixed label only when there's exactly one.
+  const departments = isAdminLevel(session.role)
+    ? await listDepartments()
+    : await (async () => {
+        const [myDepartmentId, directed] = await Promise.all([
+          getMyDepartmentId(session.uid),
+          listDepartmentsDirectedBy(session.uid),
+        ]);
+        const own = myDepartmentId !== null ? await getDepartmentById(myDepartmentId) : null;
+        const all = own ? [own, ...directed] : directed;
+        const seen = new Set<number>();
+        return all.filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)));
+      })();
+
   return (
     <AppShell
       session={session}
@@ -43,6 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       presentCount={presentCount}
       appVersion={packageJson.version}
       moduleKeys={moduleKeys}
+      departments={departments}
     >
       {children}
     </AppShell>

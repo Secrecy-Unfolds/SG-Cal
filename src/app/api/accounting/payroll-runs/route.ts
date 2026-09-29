@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getEmailsByIds, isAdminLevel } from "@/lib/users";
-import { listPayrollRuns, runPayroll } from "@/lib/accounting";
+import { listPayrollRunsPage, runPayroll } from "@/lib/accounting";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { payrollRunEmail } from "@/lib/accountingEmailTemplates";
 import { getDepartmentIdsForUsers, getDepartmentLeadershipEmails } from "@/lib/orgNotify";
@@ -12,15 +13,18 @@ export const runtime = "nodejs";
 // Organization structure Phase 4: a department-module "accounting" viewer
 // can see the run list too (no per-employee salary in this row shape) — but
 // running payroll (POST, below) stays Admin-level-only, untouched.
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
-  const runs = await listPayrollRuns();
-  return NextResponse.json({ runs });
+  const { searchParams } = new URL(req.url);
+  const page = Number(searchParams.get("page")) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listPayrollRunsPage(page, pageSize);
+  return NextResponse.json({ runs: rows, total });
 }
 
 export async function POST(req: NextRequest) {

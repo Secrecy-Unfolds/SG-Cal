@@ -2,6 +2,7 @@ import { query } from "@/lib/db";
 import { getTransactionById } from "@/lib/accounting";
 import type { RecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type RecurringExpenseRow = {
   id: number;
@@ -25,9 +26,23 @@ const RECURRING_SELECT = `
   LEFT JOIN users u ON u.id = r.created_by
 `;
 
-export async function listRecurringExpenses(): Promise<RecurringExpenseRow[]> {
-  const res = await query<RecurringExpenseRow>(`${RECURRING_SELECT} ORDER BY r.next_run_date ASC, r.id DESC`);
-  return res.rows;
+// No other call site needs the full list (verified by grep —
+// processRecurringExpenses below runs its own due-rows query directly) —
+// converts in place, no `...Page` sibling needed.
+export async function listRecurringExpenses(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<RecurringExpenseRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = RECURRING_SELECT.replace(
+    "FROM recurring_expenses r",
+    ", COUNT(*) OVER() AS total_count FROM recurring_expenses r"
+  );
+  const res = await query<RecurringExpenseRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY r.next_run_date ASC, r.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getRecurringExpenseById(id: number): Promise<RecurringExpenseRow | null> {

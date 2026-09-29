@@ -1,23 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import InvoiceFormModal from "@/components/accounting/InvoiceFormModal";
 import type { CustomerRow } from "@/lib/customers";
 import type { InvoiceLineItemRow, IssuedInvoiceRow } from "@/lib/invoices";
+import type { PaginatedResult } from "@/lib/pagination";
 import { INVOICE_STATUS_BADGE_CLASS, INVOICE_STATUS_LABELS, isInvoiceOverdue } from "@/lib/invoicesDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function InvoicesClient({
-  invoices,
+  initial,
   customers,
   isAdmin,
 }: {
-  invoices: IssuedInvoiceRow[];
+  initial: PaginatedResult<IssuedInvoiceRow>;
+  // Full, unpaginated list — the "add a customer first" empty-state check
+  // and the New/Edit Invoice modal's customer picker both need every
+  // customer, not just whatever page the Customers sub-tab happens to be on.
   customers: CustomerRow[];
   isAdmin: boolean;
 }) {
@@ -28,7 +32,23 @@ export default function InvoicesClient({
   const [working, setWorking] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const todayKey = toMuscatDateInput(new Date());
-  const { pageItems, page, setPage, totalPages } = usePagination(invoices);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/invoices?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.invoices as IssuedInvoiceRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   async function loadForEdit(invoice: IssuedInvoiceRow) {
     setError(null);
@@ -97,7 +117,9 @@ export default function InvoicesClient({
         <p className="text-xs text-black/50 dark:text-white/50 mb-4">Add a customer first, from the Customers sub-tab.</p>
       )}
 
-      {invoices.length === 0 ? (
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
+
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No invoices yet.</p>
       ) : (
         <div className="space-y-2">
@@ -184,7 +206,7 @@ export default function InvoicesClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <InvoiceFormModal

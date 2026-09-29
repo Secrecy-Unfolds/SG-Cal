@@ -26,14 +26,21 @@ export async function setModulesForDepartment(departmentId: number, moduleKeys: 
   }
 }
 
-// The module keys a plain user's own Department maps to — empty if they have
-// no Department, or their Department maps to nothing (confirmed default: no
-// extra access, just the baseline every user keeps regardless).
+// The module keys a plain user's own Department maps to, unioned with every
+// module mapped to a Department they Direct — a Director isn't placed into
+// any Department themselves (department_id is unrelated to director_id), so
+// without the second half they'd get nothing from the Departments they
+// oversee. Empty if neither applies (confirmed default: no extra access,
+// just the baseline every user keeps regardless).
 export async function getModuleKeysForUser(userId: number): Promise<ModuleKey[]> {
   const res = await query<{ module_key: ModuleKey }>(
     `SELECT dm.module_key FROM employee_details ed
      JOIN department_modules dm ON dm.department_id = ed.department_id
-     WHERE ed.user_id = $1`,
+     WHERE ed.user_id = $1
+     UNION
+     SELECT dm.module_key FROM departments d
+     JOIN department_modules dm ON dm.department_id = d.id
+     WHERE d.director_id = $1`,
     [userId]
   );
   return res.rows.map((r) => r.module_key);

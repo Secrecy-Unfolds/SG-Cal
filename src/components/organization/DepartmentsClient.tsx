@@ -1,22 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import DepartmentFormModal from "@/components/organization/DepartmentFormModal";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { MODULE_LABELS } from "@/lib/orgModulesDisplay";
 
 export default function DepartmentsClient({
-  departments,
+  initial,
   users,
 }: {
-  departments: DepartmentRow[];
+  initial: PaginatedResult<DepartmentRow>;
   users: { id: number; username: string }[];
 }) {
   const router = useRouter();
-  const { pageItems, page, setPage, totalPages } = usePagination(departments);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/org/departments?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.departments as DepartmentRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<DepartmentRow | null>(null);
   const [deleting, setDeleting] = useState<DepartmentRow | null>(null);
@@ -67,8 +85,9 @@ export default function DepartmentsClient({
         </span>
       </div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{fetchError}</p>}
 
-      {departments.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No departments yet.</p>
       ) : (
         <>
@@ -120,7 +139,7 @@ export default function DepartmentsClient({
               </tbody>
             </table>
           </div>
-          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+          <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
         </>
       )}
 

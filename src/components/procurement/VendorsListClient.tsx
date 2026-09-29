@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -8,13 +8,14 @@ import EditVendorModal from "@/components/procurement/EditVendorModal";
 import VendorDocumentsPanel from "@/components/procurement/VendorDocumentsPanel";
 import type { VendorWithProductsRow } from "@/lib/procurement";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 export default function VendorsListClient({
-  vendors,
+  initial,
   isAdmin,
 }: {
-  vendors: VendorWithProductsRow[];
+  initial: PaginatedResult<VendorWithProductsRow>;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -22,7 +23,24 @@ export default function VendorsListClient({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<VendorWithProductsRow | null>(null);
-  const { pageItems, page, setPage, totalPages } = usePagination(vendors);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/procurement/vendors?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.vendors as VendorWithProductsRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: fetchError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleDelete(vendor: VendorWithProductsRow) {
     setConfirmingDelete(null);
@@ -43,7 +61,7 @@ export default function VendorsListClient({
     }
   }
 
-  if (vendors.length === 0) {
+  if (totalCount === 0) {
     return (
       <p className="text-sm text-black/50 dark:text-white/50">
         No vendors yet — add one from a product&rsquo;s page.
@@ -54,6 +72,7 @@ export default function VendorsListClient({
   return (
     <div>
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{fetchError}</p>}
       <div className="space-y-3">
         {pageItems.map((v) => (
           <HudFrame
@@ -129,7 +148,7 @@ export default function VendorsListClient({
           </HudFrame>
         ))}
       </div>
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {editing && (
         <EditVendorModal

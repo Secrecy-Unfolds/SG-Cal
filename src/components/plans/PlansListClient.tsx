@@ -1,24 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import PlanFormModal from "@/components/plans/PlanFormModal";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
 import type { PlanRow } from "@/lib/plans";
 import type { PlanProgress } from "@/lib/planProgress";
+import type { PaginatedResult } from "@/lib/pagination";
 import { PLAN_TYPES, PLAN_TYPE_LABELS, type PlanType } from "@/lib/planDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function PlansListClient({
   plans,
+  initial,
   progressByPlan,
   initialType,
   isAdmin,
 }: {
   plans: PlanRow[];
+  initial: PaginatedResult<PlanRow>;
   progressByPlan: Record<number, PlanProgress>;
   initialType: PlanType;
   isAdmin: boolean;
@@ -27,8 +30,29 @@ export default function PlansListClient({
   const [activeType, setActiveType] = useState<PlanType>(initialType);
   const [showCreate, setShowCreate] = useState(false);
 
-  const filtered = useMemo(() => plans.filter((p) => p.plan_type === activeType), [plans, activeType]);
-  const { pageItems, page, setPage, totalPages } = usePagination(filtered, undefined, activeType);
+  // Admin's real paginated table hits GET /api/plans (Admin-level-only).
+  // A non-admin's "shared with me" view is small and already fully present
+  // in `plans` (permission-filtered server-side in plans/page.tsx), so it's
+  // paginated client-side instead of calling that admin-gated route.
+  const fetchPage = useCallback(
+    async (page: number, pageSize: number) => {
+      if (isAdmin) {
+        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), type: activeType });
+        const res = await fetch(`/api/plans?${params}`);
+        if (!res.ok) throw new Error("fetch failed");
+        const data = await res.json();
+        return { rows: data.plans as PlanRow[], total: data.total as number };
+      }
+      const filteredForType = plans.filter((p) => p.plan_type === activeType);
+      const start = (page - 1) * pageSize;
+      return { rows: filteredForType.slice(start, start + pageSize), total: filteredForType.length };
+    },
+    [isAdmin, plans, activeType]
+  );
+
+  const { pageItems, page, setPage, totalPages, loading, error } = useServerPagination(initial, fetchPage, {
+    resetKey: activeType,
+  });
 
   function afterChange() {
     setShowCreate(false);
@@ -66,7 +90,9 @@ export default function PlansListClient({
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+
+      {pageItems.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
           {isAdmin
             ? `No ${PLAN_TYPE_LABELS[activeType].toLowerCase()}s yet — add the first one.`
@@ -105,7 +131,7 @@ export default function PlansListClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {showCreate && (
         <PlanFormModal defaultPlanType={activeType} onClose={() => setShowCreate(false)} onSaved={afterChange} onDeleted={afterChange} />

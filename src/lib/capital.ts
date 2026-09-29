@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import type { CapitalSource } from "@/lib/capitalDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type CapitalEntryRow = {
   id: number;
@@ -23,6 +24,28 @@ const CAPITAL_ENTRY_SELECT = `
 export async function listCapitalEntries(): Promise<CapitalEntryRow[]> {
   const res = await query<CapitalEntryRow>(`${CAPITAL_ENTRY_SELECT} ORDER BY c.date DESC, c.id DESC`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Capital ledger's UI row list (via its
+// API route). CapitalLedgerClient's own totalsByCurrency/blendedTotal
+// aggregate tiles are computed over the *complete* unpaginated list (same
+// hidden-consumer shape as TransactionsListClient's totals), so it keeps
+// receiving whatever page.tsx gets from listCapitalEntries() above,
+// threaded alongside this paginated slice.
+export async function listCapitalEntriesPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<CapitalEntryRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = CAPITAL_ENTRY_SELECT.replace(
+    "FROM capital_entries c",
+    ", COUNT(*) OVER() AS total_count FROM capital_entries c"
+  );
+  const res = await query<CapitalEntryRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY c.date DESC, c.id DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getCapitalEntryById(id: number): Promise<CapitalEntryRow | null> {

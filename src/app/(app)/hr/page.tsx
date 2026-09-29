@@ -1,14 +1,17 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel, listUsers } from "@/lib/users";
+import { isAdminLevel, listUsers, listUsersPage } from "@/lib/users";
 import {
   getLeaveBalancesForAll,
-  listAllAttendance,
-  listAllLeaveRequests,
+  listAllAttendancePage,
+  listAllLeaveRequestsPage,
   listEmployeesWithDetails,
   listPublicHolidays,
+  listPublicHolidaysPage,
 } from "@/lib/hr";
 import { canAccessModule } from "@/lib/orgModules";
+import { DEFAULT_PAGE_SIZE, type PaginatedResult } from "@/lib/pagination";
+import type { UserSummary } from "@/lib/users";
 import HRTabs from "@/components/hr/HRTabs";
 
 export default async function HRPage() {
@@ -25,22 +28,32 @@ export default async function HRPage() {
   // in the HR department, not just an actual superior — see docs/handover.md.
   if (!isAdmin && !(await canAccessModule(session, "hr"))) redirect("/");
 
-  const [users, employees, leaveRequests, attendance, holidays, balances] = await Promise.all([
-    isAdmin ? listUsers() : Promise.resolve([]),
-    isAdmin ? listEmployeesWithDetails() : Promise.resolve([]),
-    listAllLeaveRequests(),
-    listAllAttendance(),
-    listPublicHolidays(),
-    isAdmin ? getLeaveBalancesForAll() : Promise.resolve({}),
-  ]);
+  const [users, usersPage, employees, leaveRequestsPage, attendancePage, holidays, holidaysPage, balances] =
+    await Promise.all([
+      isAdmin ? listUsers() : Promise.resolve([]),
+      isAdmin
+        ? listUsersPage(undefined, 1, DEFAULT_PAGE_SIZE)
+        : Promise.resolve<PaginatedResult<UserSummary>>({ rows: [], total: 0 }),
+      isAdmin ? listEmployeesWithDetails() : Promise.resolve([]),
+      listAllLeaveRequestsPage(1, DEFAULT_PAGE_SIZE),
+      listAllAttendancePage(1, DEFAULT_PAGE_SIZE),
+      // Full, unpaginated — LeaveRequestsAdminClient's own day-count math
+      // needs every holiday, not just one page (PublicHolidaysClient's row
+      // list gets its own paginated fetch below, holidaysPage).
+      listPublicHolidays(),
+      listPublicHolidaysPage(1, DEFAULT_PAGE_SIZE),
+      isAdmin ? getLeaveBalancesForAll() : Promise.resolve({}),
+    ]);
 
   return (
     <HRTabs
       users={users}
+      usersPage={usersPage}
       employees={employees}
-      leaveRequests={leaveRequests}
-      attendance={attendance}
+      leaveRequestsPage={leaveRequestsPage}
+      attendancePage={attendancePage}
       holidays={holidays}
+      holidaysPage={holidaysPage}
       balances={balances}
       actorRole={session.role}
       actorUid={session.uid}

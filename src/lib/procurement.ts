@@ -6,6 +6,7 @@ import type {
   VendorDocumentCategory,
   VendorDocumentRow,
 } from "@/lib/procurementDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 // Single source of truth lives in procurementDisplay.ts (client-safe — no
 // server-only imports), so client components can use it directly without
@@ -107,6 +108,26 @@ export async function listProducts(): Promise<ProductRow[]> {
   return res.rows;
 }
 
+// Paginated sibling — used only by the Procurement page's Products table
+// (via its API route). accounting/page.tsx threads the unchanged
+// listProducts() above (unfiltered, full list) into CapitalBudgetsClient's
+// product-picker dropdown, so that consumer must keep getting every row.
+export async function listProductsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<ProductRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = PRODUCT_SELECT.replace(
+    "FROM procurement_products p",
+    ", COUNT(*) OVER() AS total_count FROM procurement_products p"
+  );
+  const res = await query<ProductRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY p.created_at DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
+}
+
 export async function getProductById(id: number): Promise<ProductRow | null> {
   const res = await query<ProductRow>(`${PRODUCT_SELECT} WHERE p.id = $1`, [id]);
   return res.rows[0] ?? null;
@@ -158,11 +179,21 @@ export type VendorWithProductsRow = VendorRow & {
   documents: VendorDocumentRow[];
 };
 
-export async function listVendors(): Promise<VendorWithProductsRow[]> {
+// No hidden non-UI consumer found (grep confirmed only the Procurement
+// page's own Vendors table calls this) — converted in place, no `...Page`
+// sibling needed.
+export async function listVendors(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<VendorWithProductsRow>> {
   // Products and documents are separate correlated subqueries (not joins) so
-  // one can't multiply the other's rows.
-  const res = await query<VendorWithProductsRow>(
+  // one can't multiply the other's rows. COUNT(*) OVER() reads the pre-LIMIT
+  // row set independently of these per-row scalar subqueries, so it composes
+  // safely alongside them.
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const res = await query<VendorWithProductsRow & { total_count: string }>(
     `SELECT v.id, v.name, v.country, v.niche, v.email, v.phone, v.alternate_email, v.website, v.created_at,
+            COUNT(*) OVER() AS total_count,
             COALESCE(
               (SELECT json_agg(json_build_object('id', p.id, 'name', p.name) ORDER BY p.name)
                FROM procurement_product_vendors pv JOIN procurement_products p ON p.id = pv.product_id
@@ -180,9 +211,11 @@ export async function listVendors(): Promise<VendorWithProductsRow[]> {
               '[]'
             ) AS documents
      FROM procurement_vendors v
-     ORDER BY v.name ASC`
+     ORDER BY v.name ASC
+     LIMIT $1 OFFSET $2`,
+    [limit, offset]
   );
-  return res.rows;
+  return fromWindowedRows(res.rows);
 }
 
 export async function getVendorById(id: number): Promise<VendorRow | null> {
@@ -322,6 +355,7 @@ export async function updateProduct(
   id: number,
   input: ProductInput & { preferredVendorId: number | null }
 ): Promise<ProductRow | null> {
+  const existing = await getProductById(id);
   await query(
     `UPDATE procurement_products
      SET name = $1, picture_url = $2, description = $3, required_for = $4, project_id = $5, required_by = $6,
@@ -353,11 +387,18 @@ export async function updateProduct(
       id,
     ]
   );
+  if (existing?.picture_url && existing.picture_url !== input.pictureUrl) {
+    await del(existing.picture_url).catch(() => {});
+  }
   return getProductById(id);
 }
 
 export async function deleteProduct(id: number): Promise<void> {
+  const existing = await getProductById(id);
   await query(`DELETE FROM procurement_products WHERE id = $1`, [id]);
+  if (existing?.picture_url) {
+    await del(existing.picture_url).catch(() => {});
+  }
 }
 
 export type VendorIdentityInput = {

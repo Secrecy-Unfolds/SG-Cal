@@ -5,22 +5,33 @@ import { attendanceChangedEmail } from "@/lib/hrEmailTemplates";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { adminCreateAttendance, listAllAttendance, listAttendanceForUser } from "@/lib/hr";
+import { adminCreateAttendance, listAllAttendance, listAllAttendancePage, listAttendanceForUser } from "@/lib/hr";
 
 export const runtime = "nodejs";
 
-// Own records by default; ?scope=all (Admin-level only) returns everyone's.
+// Own records by default; ?scope=all (Admin-level, or HR-module viewer)
+// returns everyone's. Within scope=all: no `page` param returns the full
+// list (unchanged); with `page`/`pageSize` it's the /hr Attendance tab's
+// server-paginated table.
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const scope = new URL(req.url).searchParams.get("scope");
+  const { searchParams } = new URL(req.url);
+  const scope = searchParams.get("scope");
   if (scope === "all") {
     if (!isAdminLevel(session.role) && !(await canAccessModule(session, "hr"))) {
       return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
     }
-    const records = await listAllAttendance();
-    return NextResponse.json({ records });
+    const pageParam = searchParams.get("page");
+    if (pageParam === null) {
+      const records = await listAllAttendance();
+      return NextResponse.json({ records });
+    }
+    const page = Number(pageParam) || 1;
+    const pageSize = Number(searchParams.get("pageSize")) || undefined;
+    const { rows, total } = await listAllAttendancePage(page, pageSize);
+    return NextResponse.json({ records: rows, total });
   }
 
   const records = await listAttendanceForUser(session.uid);

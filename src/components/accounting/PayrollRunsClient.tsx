@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PayrollRunRow } from "@/lib/accounting";
+import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 function currentMonthInput(): string {
   const now = new Date();
@@ -16,13 +17,35 @@ function formatRunMonth(runMonth: string): string {
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-export default function PayrollRunsClient({ runs, isAdmin }: { runs: PayrollRunRow[]; isAdmin: boolean }) {
+export default function PayrollRunsClient({
+  initial,
+  isAdmin,
+}: {
+  initial: PaginatedResult<PayrollRunRow>;
+  isAdmin: boolean;
+}) {
   const router = useRouter();
   const [month, setMonth] = useState(currentMonthInput());
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const { pageItems, page, setPage, totalPages } = usePagination(runs);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/accounting/payroll-runs?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.runs as PayrollRunRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleRunPayroll() {
     setRunning(true);
@@ -78,10 +101,11 @@ export default function PayrollRunsClient({ runs, isAdmin }: { runs: PayrollRunR
       )}
 
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{pageError}</p>}
       {successMessage && <p className="text-sm text-green-600 dark:text-green-400 mb-3">{successMessage}</p>}
 
       <h2 className="font-heading font-semibold text-sm uppercase tracking-wide mb-2">Past runs</h2>
-      {runs.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No payroll runs yet.</p>
       ) : (
         <div className="space-y-2">
@@ -99,7 +123,7 @@ export default function PayrollRunsClient({ runs, isAdmin }: { runs: PayrollRunR
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
     </div>
   );
 }

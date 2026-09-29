@@ -1,20 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import FinancialAccountFormModal from "@/components/accounting/FinancialAccountFormModal";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { PaginatedResult } from "@/lib/pagination";
 import { FINANCIAL_ACCOUNT_TYPE_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function FinancialAccountsClient({
-  accounts,
+  initial,
   isAdmin,
 }: {
-  accounts: FinancialAccountRow[];
+  initial: PaginatedResult<FinancialAccountRow>;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -22,7 +23,23 @@ export default function FinancialAccountsClient({
   const [editing, setEditing] = useState<FinancialAccountRow | null>(null);
   const [deleting, setDeleting] = useState<FinancialAccountRow | null>(null);
   const [working, setWorking] = useState(false);
-  const { pageItems, page, setPage, totalPages } = usePagination(accounts);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/financial-accounts?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.accounts as FinancialAccountRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleDelete() {
     if (!deleting) return;
@@ -40,6 +57,8 @@ export default function FinancialAccountsClient({
 
   return (
     <div>
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+
       {isAdmin && (
         <div className="flex justify-end mb-4">
           <span className="btn-glow inline-block">
@@ -50,7 +69,7 @@ export default function FinancialAccountsClient({
         </div>
       )}
 
-      {accounts.length === 0 ? (
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No bank/cash accounts yet — transactions show as &quot;Unassigned&quot;.</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -85,7 +104,7 @@ export default function FinancialAccountsClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <FinancialAccountFormModal

@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type UserRole = "user" | "admin" | "super_admin";
 
@@ -37,6 +38,40 @@ export async function listUsers(): Promise<UserSummary[]> {
     `SELECT ${USER_SUMMARY_SELECT} FROM users ORDER BY id ASC`
   );
   return res.rows;
+}
+
+// Paginated sibling with real server-side search — used only by the HR
+// admin's Employees table (via its API route). The Dashboard's
+// allUsers.length stat keeps calling listUsers() above, which needs every
+// row. Joins employee_details/departments in WHERE only (not SELECT) so
+// search also matches position/department without duplicating HR's
+// heavier EMPLOYEE_SELECT; columns are qualified `u.*` since the join
+// would otherwise make `departments.name` collide with `users.name`.
+export async function listUsersPage(
+  search?: string,
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<UserSummary>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const q = search?.trim();
+  const res = await query<UserSummary & { total_count: string }>(
+    `SELECT u.id, u.username, u.email, u.role, u.created_at, u.name, u.phone, u.picture_url,
+            COUNT(*) OVER() AS total_count
+     FROM users u
+     LEFT JOIN employee_details ed ON ed.user_id = u.id
+     LEFT JOIN departments d ON d.id = ed.department_id
+     ${
+       q
+         ? `WHERE u.name ILIKE '%' || $3 || '%' OR u.username ILIKE '%' || $3 || '%'
+             OR u.email ILIKE '%' || $3 || '%' OR ed.position ILIKE '%' || $3 || '%'
+             OR d.name ILIKE '%' || $3 || '%'`
+         : ""
+     }
+     ORDER BY u.id ASC
+     LIMIT $1 OFFSET $2`,
+    q ? [limit, offset, q] : [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getUserById(id: number): Promise<UserSummary | null> {

@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type CustomerRow = {
   id: number;
@@ -20,6 +21,24 @@ const CUSTOMER_SELECT = `
 export async function listCustomers(): Promise<CustomerRow[]> {
   const res = await query<CustomerRow>(`${CUSTOMER_SELECT} ORDER BY c.name`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Customers sub-tab's UI table (via its
+// API route). InvoicesClient's "new invoice" customer picker (and its
+// "add a customer first" empty-state check) needs the complete unpaginated
+// list, so it keeps receiving whatever page.tsx gets from listCustomers()
+// above.
+export async function listCustomersPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<CustomerRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = CUSTOMER_SELECT.replace("FROM customers c", ", COUNT(*) OVER() AS total_count FROM customers c");
+  const res = await query<CustomerRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY c.name LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getCustomerById(id: number): Promise<CustomerRow | null> {

@@ -1,3 +1,4 @@
+import { del } from "@vercel/blob";
 import { query, withTransaction } from "@/lib/db";
 import { earliestStartUnderMilestone, getFloorForMilestone, getFloorForStage } from "@/lib/planStartRules";
 import { startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
@@ -136,7 +137,21 @@ export async function updateMilestone(
 // Calendar events (no reverse FK, same reason lib/plans.ts's deletePlan
 // has to do this explicitly). Clean those up first, in one transaction.
 export async function deleteMilestone(id: number): Promise<void> {
+  let blobUrls: string[] = [];
   await withTransaction(async (client) => {
+    // Deliverable files cascade-delete with their steps below — collect
+    // their Blob URLs first, since the rows disappear once the DELETEs run.
+    const files = await client.query<{ blob_url: string }>(
+      `SELECT sdf.blob_url
+       FROM step_deliverable_files sdf
+       JOIN step_deliverable_defs sdd ON sdd.id = sdf.deliverable_def_id
+       JOIN steps s ON s.id = sdd.step_id
+       JOIN plans p ON p.id = s.plan_id
+       WHERE p.parent_milestone_id = $1`,
+      [id]
+    );
+    blobUrls = files.rows.map((r) => r.blob_url);
+
     const stepEvents = await client.query<{ event_id: number }>(
       `SELECT s.event_id FROM steps s JOIN plans p ON p.id = s.plan_id WHERE p.parent_milestone_id = $1`,
       [id]
@@ -147,6 +162,7 @@ export async function deleteMilestone(id: number): Promise<void> {
     }
     await client.query(`DELETE FROM milestones WHERE id = $1`, [id]);
   });
+  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
 }
 
 // A Stage IS a plan_type='process' row with parent_milestone_id set — not

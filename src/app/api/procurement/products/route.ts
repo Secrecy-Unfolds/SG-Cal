@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { createProduct, isProcurementStatus, listProducts } from "@/lib/procurement";
+import { createProduct, isProcurementStatus, listProducts, listProductsPage } from "@/lib/procurement";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { productCreatedEmail } from "@/lib/procurementEmailTemplates";
 
@@ -52,15 +53,28 @@ function parseProductBody(body: any) {
   };
 }
 
-export async function GET() {
+// Dual-purpose, mirroring GET /api/projects: no `page` param returns the
+// full unpaginated array (accounting/page.tsx's Capital Budgets product
+// picker calls listProducts() directly via a server component, not this
+// route, but this route is kept dual-purpose for consistency/future-proofing
+// with the other Group A list routes); `page`/`pageSize` backs the
+// Procurement page's paginated Products table.
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role) && !(await canAccessModule(session, "procurement"))) {
     return NextResponse.json({ error: "Only Admin-level accounts can view procurement planning" }, { status: 403 });
   }
 
-  const products = await listProducts();
-  return NextResponse.json({ products });
+  const { searchParams } = new URL(req.url);
+  const pageParam = searchParams.get("page");
+  if (pageParam === null) {
+    return NextResponse.json({ products: await listProducts() });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
+  const { rows, total } = await listProductsPage(page, pageSize);
+  return NextResponse.json({ products: rows, total });
 }
 
 export async function POST(req: NextRequest) {

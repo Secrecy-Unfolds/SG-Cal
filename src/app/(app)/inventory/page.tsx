@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { listInventoryItems } from "@/lib/inventory";
+import { listInventoryItemsPage } from "@/lib/inventory";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import InventoryListClient from "@/components/inventory/InventoryListClient";
 
 export default async function InventoryPage() {
@@ -13,6 +14,6 @@ export default async function InventoryPage() {
   // maps to "inventory" can view this page too — VIEW-only.
   if (!isAdmin && !(await canAccessModule(session, "inventory"))) redirect("/");
 
-  const items = await listInventoryItems();
-  return <InventoryListClient items={items} isAdmin={isAdmin} />;
+  const initial = await listInventoryItemsPage(1, DEFAULT_PAGE_SIZE);
+  return <InventoryListClient initial={initial} isAdmin={isAdmin} />;
 }

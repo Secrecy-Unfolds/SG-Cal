@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import type { AssetType } from "@/lib/inventoryDisplay";
 import { computeDepreciatedValue } from "@/lib/inventoryDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type { AssetType } from "@/lib/inventoryDisplay";
 export { ASSET_TYPES, ASSET_TYPE_LABELS, isAssetType } from "@/lib/inventoryDisplay";
@@ -50,6 +51,29 @@ function withLiveDepreciation(row: InventoryItemRow): InventoryItemRow {
 export async function listInventoryItems(): Promise<InventoryItemRow[]> {
   const res = await query<InventoryItemRow>(`${ITEM_SELECT} ORDER BY created_at DESC`);
   return res.rows.map(withLiveDepreciation);
+}
+
+// Paginated sibling — used only by the Inventory page's table (via its API
+// route). The Dashboard's per-currency current_value stat tiles and
+// financialStatements.ts's computeBalanceSummary() both need the complete
+// unpaginated list, so they keep calling listInventoryItems() above.
+// withLiveDepreciation is applied to .rows after fromWindowedRows strips
+// the window-function bookkeeping column, not before.
+export async function listInventoryItemsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<InventoryItemRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = ITEM_SELECT.replace(
+    "FROM inventory_items",
+    ", COUNT(*) OVER() AS total_count FROM inventory_items"
+  );
+  const res = await query<InventoryItemRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  const { rows, total } = fromWindowedRows(res.rows);
+  return { rows: rows.map(withLiveDepreciation), total };
 }
 
 export async function getInventoryItemById(id: number): Promise<InventoryItemRow | null> {

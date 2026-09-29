@@ -1,24 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import CapitalBudgetFormModal from "@/components/accounting/CapitalBudgetFormModal";
 import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
+import type { PaginatedResult } from "@/lib/pagination";
 import type { ProductRow } from "@/lib/procurement";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function CapitalBudgetsClient({
   budgets,
+  initialPage,
   products,
   baseCurrency,
   exchangeRateSnapshot,
   isAdmin,
 }: {
+  // Full, unpaginated list — totalsByCurrency/blended below are computed
+  // from this, not from whatever's currently on-page.
   budgets: CapitalBudgetRow[];
+  // Server-paginated slice backing the row list itself.
+  initialPage: PaginatedResult<CapitalBudgetRow>;
   products: ProductRow[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
@@ -58,7 +64,14 @@ export default function CapitalBudgetsClient({
     return { budgeted, actual };
   }, [totalsByCurrency, budgets, baseCurrency, exchangeRateSnapshot]);
 
-  const { pageItems, page, setPage, totalPages } = usePagination(budgets);
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/capital-budgets?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.budgets as CapitalBudgetRow[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, loading, error: pageError } = useServerPagination(initialPage, fetchPage);
 
   async function handleDelete() {
     if (!deleting) return;
@@ -76,6 +89,7 @@ export default function CapitalBudgetsClient({
 
   return (
     <div>
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div className="flex flex-wrap gap-4">
           {totalsByCurrency.map(([currency, { budgeted, actual }]) => (
@@ -182,7 +196,7 @@ export default function CapitalBudgetsClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <CapitalBudgetFormModal

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, User as UserIcon, UserPlus } from "lucide-react";
 import AddUserForm from "@/components/AddUserForm";
@@ -8,7 +8,8 @@ import ConfirmModal from "@/components/ConfirmModal";
 import EditUserDetailsModal from "@/components/EditUserDetailsModal";
 import EmployeeDetailsModal from "@/components/hr/EmployeeDetailsModal";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { DEFAULT_PAGE_SIZE, PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 import { formatMuscat } from "@/lib/time";
 import type { UserRole, UserSummary } from "@/lib/users";
 import type { EmployeeDetails } from "@/lib/hr";
@@ -212,18 +213,19 @@ function UpdateRoleModal({
 }
 
 export default function UsersListClient({
-  users,
+  initial,
   employees,
   actorRole,
   actorUid,
 }: {
-  users: UserSummary[];
+  initial: PaginatedResult<UserSummary>;
   employees: EmployeeDetails[];
   actorRole: "admin" | "super_admin";
   actorUid: number;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<UserSummary | null>(null);
   const [editingRole, setEditingRole] = useState<UserSummary | null>(null);
@@ -234,6 +236,11 @@ export default function UsersListClient({
   const [confirmingReset, setConfirmingReset] = useState<UserSummary | null>(null);
 
   const employeeByUserId = useMemo(() => new Map(employees.map((e) => [e.user_id, e])), [employees]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
 
   async function handleResetPassword(u: UserSummary) {
     setConfirmingReset(null);
@@ -254,22 +261,18 @@ export default function UsersListClient({
     }
   }
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter((u) => {
-      const emp = employeeByUserId.get(u.id);
-      return (
-        u.name.toLowerCase().includes(q) ||
-        u.username.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (emp?.position ?? "").toLowerCase().includes(q) ||
-        (emp?.department ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [users, employeeByUserId, query]);
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (debouncedQuery) params.set("search", debouncedQuery);
+    const res = await fetch(`/api/users?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.users as UserSummary[], total: data.total as number };
+  }, [debouncedQuery]);
 
-  const { pageItems, page, setPage, totalPages } = usePagination(filtered, DEFAULT_PAGE_SIZE, query);
+  const { pageItems, page, setPage, totalPages, loading, error } = useServerPagination(initial, fetchPage, {
+    resetKey: debouncedQuery,
+  });
 
   return (
     <div>
@@ -309,10 +312,11 @@ export default function UsersListClient({
           {actionMessage.text}
         </p>
       )}
+      {error && <p className="text-sm mb-4 text-red-600 dark:text-red-400">{error}</p>}
 
       <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl">
         <div className="rounded-2xl overflow-hidden">
-        {filtered.length === 0 ? (
+        {pageItems.length === 0 ? (
           <p className="text-sm text-black/50 dark:text-white/50 px-4 py-6 text-center">No users match your search.</p>
         ) : (
           pageItems.map((u) => {
@@ -419,7 +423,7 @@ export default function UsersListClient({
         )}
         </div>
       </HudFrame>
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {adding && <AddUserForm actorRole={actorRole} onClose={() => setAdding(false)} />}
       {viewing && <ViewUserModal user={viewing} onClose={() => setViewing(null)} />}

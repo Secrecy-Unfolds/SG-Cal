@@ -1,22 +1,28 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import ExpenseBudgetFormModal from "@/components/accounting/ExpenseBudgetFormModal";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
+import type { PaginatedResult } from "@/lib/pagination";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function ExpenseBudgetsClient({
   budgets,
+  initialPage,
   baseCurrency,
   exchangeRateSnapshot,
   isAdmin,
 }: {
+  // Full, unpaginated list — totalsByCurrency/blended below are computed
+  // from this, not from whatever's currently on-page.
   budgets: ExpenseBudgetRow[];
+  // Server-paginated slice backing the row list itself.
+  initialPage: PaginatedResult<ExpenseBudgetRow>;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
@@ -56,7 +62,14 @@ export default function ExpenseBudgetsClient({
     return { budgeted, actual };
   }, [totalsByCurrency, budgets, baseCurrency, exchangeRateSnapshot]);
 
-  const { pageItems, page, setPage, totalPages } = usePagination(budgets);
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/expense-budgets?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.budgets as ExpenseBudgetRow[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, loading, error: pageError } = useServerPagination(initialPage, fetchPage);
 
   async function handleDelete() {
     if (!deleting) return;
@@ -74,6 +87,7 @@ export default function ExpenseBudgetsClient({
 
   return (
     <div>
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div className="flex flex-wrap gap-4">
           {totalsByCurrency.map(([currency, { budgeted, actual }]) => (
@@ -170,7 +184,7 @@ export default function ExpenseBudgetsClient({
           })}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <ExpenseBudgetFormModal

@@ -1,20 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
 import RecurringExpenseFormModal from "@/components/accounting/RecurringExpenseFormModal";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
+import type { PaginatedResult } from "@/lib/pagination";
 import { RECURRING_EXPENSE_FREQUENCY_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
 
 export default function RecurringExpensesClient({
-  recurring,
+  initial,
   isAdmin,
 }: {
-  recurring: RecurringExpenseRow[];
+  initial: PaginatedResult<RecurringExpenseRow>;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -22,7 +23,23 @@ export default function RecurringExpensesClient({
   const [editing, setEditing] = useState<RecurringExpenseRow | null>(null);
   const [deleting, setDeleting] = useState<RecurringExpenseRow | null>(null);
   const [working, setWorking] = useState(false);
-  const { pageItems, page, setPage, totalPages } = usePagination(recurring);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const res = await fetch(`/api/recurring-expenses?page=${page}&pageSize=${pageSize}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.recurring as RecurringExpenseRow[], total: data.total as number };
+  }, []);
+
+  const {
+    pageItems,
+    page,
+    setPage,
+    totalPages,
+    totalCount,
+    loading,
+    error: pageError,
+  } = useServerPagination(initial, fetchPage);
 
   async function handleDelete() {
     if (!deleting) return;
@@ -50,7 +67,9 @@ export default function RecurringExpensesClient({
         </div>
       )}
 
-      {recurring.length === 0 ? (
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
+
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">No recurring expenses yet.</p>
       ) : (
         <div className="space-y-2">
@@ -93,7 +112,7 @@ export default function RecurringExpensesClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <RecurringExpenseFormModal

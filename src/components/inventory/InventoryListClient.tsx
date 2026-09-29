@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import InventoryItemModal from "@/components/inventory/InventoryItemModal";
 import type { InventoryItemRow } from "@/lib/inventory";
@@ -8,13 +8,14 @@ import { ASSET_TYPE_BADGE_CLASS, ASSET_TYPE_LABELS } from "@/lib/inventoryDispla
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
-import { PaginationControls, usePagination } from "@/components/Pagination";
+import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import type { PaginatedResult } from "@/lib/pagination";
 
 export default function InventoryListClient({
-  items,
+  initial,
   isAdmin,
 }: {
-  items: InventoryItemRow[];
+  initial: PaginatedResult<InventoryItemRow>;
   // Organization structure Phase 4: false for a department-module
   // "inventory" viewer — no add/edit/delete. This module has no separate
   // read-only detail view (unlike Procurement's), so a viewer sees the
@@ -24,7 +25,16 @@ export default function InventoryListClient({
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<InventoryItemRow | null>(null);
-  const { pageItems, page, setPage, totalPages } = usePagination(items);
+
+  const fetchPage = useCallback(async (page: number, pageSize: number) => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const res = await fetch(`/api/inventory?${params}`);
+    if (!res.ok) throw new Error("fetch failed");
+    const data = await res.json();
+    return { rows: data.items as InventoryItemRow[], total: data.total as number };
+  }, []);
+
+  const { pageItems, page, setPage, totalPages, totalCount, loading, error } = useServerPagination(initial, fetchPage);
 
   function afterChange() {
     setShowCreate(false);
@@ -47,7 +57,9 @@ export default function InventoryListClient({
         )}
       </PageHeader>
 
-      {items.length === 0 ? (
+      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
+
+      {totalCount === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
           No inventory yet — items also appear automatically here once a Purchase Order is marked Received.
         </p>
@@ -84,7 +96,7 @@ export default function InventoryListClient({
           ))}
         </div>
       )}
-      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} />
+      <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
         <InventoryItemModal onClose={() => setShowCreate(false)} onSaved={afterChange} onDeleted={afterChange} />

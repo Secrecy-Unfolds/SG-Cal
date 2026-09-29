@@ -9,11 +9,12 @@ import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
 import type { DepartmentRow, JobTitleRow, OrgChartNode } from "@/lib/orgDisplay";
 import type { TeamRow } from "@/lib/projectDisplay";
+import type { PaginatedResult } from "@/lib/pagination";
 
 type Tab = "departments" | "titles" | "teams" | "chart";
 
 export default function OrganizationTabs({
-  departments,
+  departmentsInitial,
   titles,
   users,
   teams,
@@ -21,7 +22,7 @@ export default function OrganizationTabs({
   roots,
   unplaced,
 }: {
-  departments: DepartmentRow[];
+  departmentsInitial: PaginatedResult<DepartmentRow>;
   titles: JobTitleRow[];
   users: { id: number; username: string }[];
   teams: TeamRow[];
@@ -42,7 +43,7 @@ export default function OrganizationTabs({
     <div>
       <PageHeader label="ORGANIZATION" title="Organization" />
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === "departments" && <DepartmentsClient departments={departments} users={users} />}
+      {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
       {tab === "titles" && <JobTitlesClient titles={titles} />}
       {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} />}
       {tab === "chart" && <OrgChartClient roots={roots} unplaced={unplaced} />}

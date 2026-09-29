@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import type { FinancialAccountType } from "@/lib/accountingDisplay";
+import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 
 export type FinancialAccountRow = {
   id: number;
@@ -33,6 +34,27 @@ const ACCOUNT_SELECT = `
 export async function listFinancialAccounts(): Promise<FinancialAccountRow[]> {
   const res = await query<FinancialAccountRow>(`${ACCOUNT_SELECT} ORDER BY a.name`);
   return res.rows;
+}
+
+// Paginated sibling — used only by the Accounts sub-tab's UI table (via its
+// API route). financialStatements.ts's computeBalanceSummary() and the
+// Ledger's own Add Transaction / Add Budget account dropdowns need the
+// complete unpaginated list, so they keep calling listFinancialAccounts()
+// above.
+export async function listFinancialAccountsPage(
+  page = 1,
+  pageSize = DEFAULT_PAGE_SIZE
+): Promise<PaginatedResult<FinancialAccountRow>> {
+  const { limit, offset } = toLimitOffset(page, pageSize);
+  const selectWithCount = ACCOUNT_SELECT.replace(
+    "FROM financial_accounts a",
+    ", COUNT(*) OVER() AS total_count FROM financial_accounts a"
+  );
+  const res = await query<FinancialAccountRow & { total_count: string }>(
+    `${selectWithCount} ORDER BY a.name LIMIT $1 OFFSET $2`,
+    [limit, offset]
+  );
+  return fromWindowedRows(res.rows);
 }
 
 export async function getFinancialAccountById(id: number): Promise<FinancialAccountRow | null> {

@@ -9,6 +9,7 @@ import type { ProductData } from "@/components/procurement/ProductFormModal";
 import type { VendorWithProductsRow } from "@/lib/procurement";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import type { PurchaseRequisitionRow } from "@/lib/purchaseRequisitions";
+import type { PaginatedResult } from "@/lib/pagination";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
 
@@ -22,10 +23,10 @@ export default function ProcurementTabs({
   actorId,
   isAdmin,
 }: {
-  products: ProductData[];
-  vendors: VendorWithProductsRow[];
-  purchaseOrders: PurchaseOrderRow[];
-  requisitions: PurchaseRequisitionRow[];
+  products: PaginatedResult<ProductData>;
+  vendors: PaginatedResult<VendorWithProductsRow>;
+  purchaseOrders: PaginatedResult<PurchaseOrderRow>;
+  requisitions: PaginatedResult<PurchaseRequisitionRow>;
   actorId: number;
   // Organization structure Phase 4: false for a department-module
   // "procurement" viewer — every tab renders read-only.
@@ -48,11 +49,11 @@ export default function ProcurementTabs({
         onChange={setTab}
       />
 
-      {tab === "products" && <ProcurementListClient products={products} isAdmin={isAdmin} />}
-      {tab === "vendors" && <VendorsListClient vendors={vendors} isAdmin={isAdmin} />}
-      {tab === "orders" && <PurchaseOrdersListClient orders={purchaseOrders} isAdmin={isAdmin} />}
+      {tab === "products" && <ProcurementListClient initial={products} isAdmin={isAdmin} />}
+      {tab === "vendors" && <VendorsListClient initial={vendors} isAdmin={isAdmin} />}
+      {tab === "orders" && <PurchaseOrdersListClient initial={purchaseOrders} isAdmin={isAdmin} />}
       {tab === "requisitions" && (
-        <RequisitionsListClient requisitions={requisitions} actorId={actorId} isAdmin={isAdmin} />
+        <RequisitionsListClient initial={requisitions} actorId={actorId} isAdmin={isAdmin} />
       )}
     </div>
   );
