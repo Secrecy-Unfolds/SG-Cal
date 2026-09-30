@@ -4,7 +4,9 @@ import { useState } from "react";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
 import type { ProductRow } from "@/lib/procurement";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { toMuscatDateInput } from "@/lib/time";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -12,11 +14,13 @@ const inputClass =
 export default function CapitalBudgetFormModal({
   budget,
   products,
+  projects,
   onClose,
   onSaved,
 }: {
   budget?: CapitalBudgetRow;
   products: ProductRow[];
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -28,6 +32,18 @@ export default function CapitalBudgetFormModal({
   const [currency, setCurrency] = useState(budget?.currency ?? "OMR");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // v4 per-record narrowing — defaults from the selected product's own
+  // project_id (same precedent as createPurchaseOrderFromProduct), still
+  // user-overridable/clearable via the picker itself.
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
+  const [teamProjectTouched, setTeamProjectTouched] = useState(false);
+
+  function handleProductChange(nextProductId: string) {
+    setProductId(nextProductId);
+    if (teamProjectTouched) return;
+    const product = products.find((p) => String(p.id) === nextProductId);
+    setTeamProject({ projectId: product?.project_id ?? null, teamId: null });
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,6 +69,7 @@ export default function CapitalBudgetFormModal({
           productId: productId ? Number(productId) : null,
           amount: amountNum,
           currency,
+          ...(budget ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -121,7 +138,7 @@ export default function CapitalBudgetFormModal({
 
         <div className="space-y-1">
           <label className="text-sm font-medium">Product (optional)</label>
-          <select className={inputClass} value={productId} onChange={(e) => setProductId(e.target.value)}>
+          <select className={inputClass} value={productId} onChange={(e) => handleProductChange(e.target.value)}>
             <option value="" className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
               Org-wide — all Procurement spend
             </option>
@@ -132,6 +149,17 @@ export default function CapitalBudgetFormModal({
             ))}
           </select>
         </div>
+
+        {!budget && (
+          <TeamProjectPicker
+            projects={projects}
+            value={teamProject}
+            onChange={(v) => {
+              setTeamProjectTouched(true);
+              setTeamProject(v);
+            }}
+          />
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">

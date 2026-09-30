@@ -14,6 +14,7 @@ import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
 import type { RecurringIncomeRow } from "@/lib/recurringIncome";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
 import type { ClosedPeriodRow } from "@/lib/periodClosing";
+import type { ProjectWithTeams } from "@/lib/projects";
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
@@ -30,6 +31,7 @@ export default function LedgerPanel({
   financialAccounts,
   financialAccountsPage,
   closedPeriods,
+  projects,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
@@ -48,6 +50,9 @@ export default function LedgerPanel({
   financialAccounts: FinancialAccountRow[];
   financialAccountsPage: PaginatedResult<FinancialAccountRow>;
   closedPeriods: PaginatedResult<ClosedPeriodRow>;
+  // v4 per-record narrowing — feeds every sub-tab's optional Team/Project
+  // picker.
+  projects: ProjectWithTeams[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -75,6 +80,7 @@ export default function LedgerPanel({
           transactions={transactions}
           initialPage={transactionsPage}
           financialAccounts={financialAccounts}
+          projects={projects}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           actorRole={actorRole}
@@ -85,13 +91,18 @@ export default function LedgerPanel({
         <ExpenseBudgetsClient
           budgets={expenseBudgets}
           initialPage={expenseBudgetsPage}
+          projects={projects}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           isAdmin={isAdmin}
         />
       )}
-      {subTab === "recurringExpenses" && <RecurringExpensesClient initial={recurringExpenses} isAdmin={isAdmin} />}
-      {subTab === "recurringIncome" && <RecurringIncomeClient initial={recurringIncome} isAdmin={isAdmin} />}
+      {subTab === "recurringExpenses" && (
+        <RecurringExpensesClient initial={recurringExpenses} projects={projects} isAdmin={isAdmin} />
+      )}
+      {subTab === "recurringIncome" && (
+        <RecurringIncomeClient initial={recurringIncome} projects={projects} isAdmin={isAdmin} />
+      )}
       {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} isAdmin={isAdmin} />}
       {subTab === "closedPeriods" && <ClosedPeriodsClient initial={closedPeriods} actorRole={actorRole} />}
     </div>

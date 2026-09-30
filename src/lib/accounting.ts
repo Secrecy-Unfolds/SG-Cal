@@ -8,6 +8,8 @@ import { convertToBaseForDate } from "@/lib/currencyDisplay";
 import { EXPENSE_APPROVAL_THRESHOLD } from "@/lib/accountingDisplay";
 import { isDateInClosedPeriod } from "@/lib/periodClosing";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { insertAuditLog, logFieldDiffs } from "@/lib/auditLog";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 // Single source of truth lives in accountingDisplay.ts (client-safe — no
 // server-only imports), so client components can use it directly without
@@ -49,6 +51,10 @@ export type AccountingTransactionRow = {
   decided_by: number | null;
   decided_by_username: string | null;
   decided_at: Date | null;
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -60,11 +66,14 @@ const TRANSACTION_SELECT = `
          t.financial_account_id, fa.name AS financial_account_name,
          t.attachment_url, t.taxable, t.vat_rate, t.vat_amount, t.status,
          t.decided_by, du.username AS decided_by_username, t.decided_at,
+         t.project_id, pr.name AS project_name, t.team_id, tm.name AS team_name,
          t.created_by, u.username AS created_by_username, t.created_at
   FROM accounting_transactions t
   LEFT JOIN users u ON u.id = t.created_by
   LEFT JOIN users du ON du.id = t.decided_by
   LEFT JOIN financial_accounts fa ON fa.id = t.financial_account_id
+  LEFT JOIN projects pr ON pr.id = t.project_id
+  LEFT JOIN teams tm ON tm.id = t.team_id
 `;
 
 export async function listTransactions(): Promise<AccountingTransactionRow[]> {
@@ -75,7 +84,11 @@ export async function listTransactions(): Promise<AccountingTransactionRow[]> {
 // Paginated sibling — used only by the Ledger's UI table (via its API
 // route). Dashboard stats, financial statements, and payroll all need the
 // complete unpaginated list, so they keep calling listTransactions() above.
+// v4 per-record narrowing (lib/orgScope.ts) — `scope` narrows which
+// transactions a plain Officer/Team Lead/Project Head sees in the Ledger;
+// pass `{kind: "all"}` for Admin-level/Manager/Director.
 export async function listTransactionsPage(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<AccountingTransactionRow>> {
@@ -84,9 +97,12 @@ export async function listTransactionsPage(
     "FROM accounting_transactions",
     ", COUNT(*) OVER() AS total_count FROM accounting_transactions"
   );
+  const scoped = scopeWhereClause(scope, "t", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<AccountingTransactionRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY t.date DESC, t.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY t.date DESC, t.id DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -125,11 +141,17 @@ export async function createTransaction(input: {
   type: TransactionType;
   category: string;
   createdBy: number;
+  createdByUsername: string;
   actorRole: UserRole;
   financialAccountId?: number | null;
   attachmentUrl?: string | null;
   taxable?: boolean;
   vatRate?: number | null;
+  // v4 per-record narrowing — optional, no picker UI wired to these yet
+  // (deliberately deferred to a later phase); defaults to untagged
+  // (Department-wide visible), same as every existing row.
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<AccountingTransactionRow> {
   if (await isDateInClosedPeriod(input.date)) throw new Error("PERIOD_CLOSED");
 
@@ -141,8 +163,8 @@ export async function createTransaction(input: {
   const res = await query<{ id: number }>(
     `INSERT INTO accounting_transactions
        (date, description, amount, currency, type, category, created_by, status,
-        financial_account_id, attachment_url, taxable, vat_rate, vat_amount)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+        financial_account_id, attachment_url, taxable, vat_rate, vat_amount, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
     [
       input.date,
       input.description,
@@ -157,10 +179,21 @@ export async function createTransaction(input: {
       taxable,
       vatRate,
       vatAmount,
+      input.projectId ?? null,
+      input.teamId ?? null,
     ]
   );
   const created = await getTransactionById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created transaction");
+  await insertAuditLog({
+    entityType: "accounting_transaction",
+    entityId: created.id,
+    field: "created",
+    oldValue: null,
+    newValue: `type=${created.type}; amount=${created.amount}; category=${created.category}; status=${created.status}`,
+    actorId: input.createdBy,
+    actorUsername: input.createdByUsername,
+  });
   return created;
 }
 
@@ -191,24 +224,47 @@ async function decideTransactionStatus(
 // never counts toward the ledger's totals — only 'approved' rows do.
 export async function decideTransaction(
   id: number,
-  input: { status: "approved" | "rejected"; decidedBy: number }
+  input: { status: "approved" | "rejected"; decidedBy: number; decidedByUsername: string }
 ): Promise<AccountingTransactionRow | null> {
+  const before = await getTransactionById(id);
   await query(`UPDATE accounting_transactions SET status = $1, decided_by = $2, decided_at = now() WHERE id = $3`, [
     input.status,
     input.decidedBy,
     id,
   ]);
+  if (before) {
+    await logFieldDiffs(
+      "accounting_transaction",
+      id,
+      { status: before.status },
+      { status: input.status },
+      ["status"],
+      input.decidedBy,
+      input.decidedByUsername
+    );
+  }
   return getTransactionById(id);
 }
 
 // Blocks deleting a transaction dated inside a still-closed period — same
 // lock createTransaction() enforces on the way in.
-export async function deleteTransaction(id: number): Promise<void> {
+export async function deleteTransaction(id: number, actor: { id: number; username: string }): Promise<void> {
   const existing = await getTransactionById(id);
   if (existing && (await isDateInClosedPeriod(existing.date))) throw new Error("PERIOD_CLOSED");
   await query(`DELETE FROM accounting_transactions WHERE id = $1`, [id]);
   if (existing?.attachment_url) {
     await del(existing.attachment_url).catch(() => {});
+  }
+  if (existing) {
+    await insertAuditLog({
+      entityType: "accounting_transaction",
+      entityId: id,
+      field: "deleted",
+      oldValue: `date=${existing.date}; description=${existing.description}; amount=${existing.amount}; currency=${existing.currency}; type=${existing.type}; category=${existing.category}; status=${existing.status}`,
+      newValue: null,
+      actorId: actor.id,
+      actorUsername: actor.username,
+    });
   }
 }
 
@@ -268,7 +324,7 @@ export type RunPayrollResult =
 // One expense transaction per employee with a salary set. `runMonth` is a
 // "YYYY-MM-01" date string; the UNIQUE constraint on payroll_runs.run_month
 // is what actually stops a month being run twice (surfaced here as a 409).
-export async function runPayroll(runMonth: string, actorId: number): Promise<RunPayrollResult> {
+export async function runPayroll(runMonth: string, actor: { id: number; username: string }): Promise<RunPayrollResult> {
   const employees = await listEmployeesWithDetails();
   const payable = employees.filter((e) => e.salary !== null);
 
@@ -276,7 +332,7 @@ export async function runPayroll(runMonth: string, actorId: number): Promise<Run
   try {
     const res = await query<{ id: number }>(
       `INSERT INTO payroll_runs (run_month, run_by) VALUES ($1, $2) RETURNING id`,
-      [runMonth, actorId]
+      [runMonth, actor.id]
     );
     runId = res.rows[0].id;
   } catch (err: any) {
@@ -290,7 +346,7 @@ export async function runPayroll(runMonth: string, actorId: number): Promise<Run
     await query(
       `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, payroll_run_id, created_by)
        VALUES ($1, $2, $3, $4, 'expense', 'Payroll', $5, $6)`,
-      [runMonth, `Salary — ${e.username}`, e.salary, e.salary_currency, runId, actorId]
+      [runMonth, `Salary — ${e.username}`, e.salary, e.salary_currency, runId, actor.id]
     );
   }
 
@@ -298,6 +354,19 @@ export async function runPayroll(runMonth: string, actorId: number): Promise<Run
   for (const e of payable) {
     totalsByCurrency[e.salary_currency] = (totalsByCurrency[e.salary_currency] ?? 0) + Number(e.salary);
   }
+
+  // Logged once for the run itself, not once per auto-posted salary
+  // transaction — those already show up individually in the Ledger with
+  // payroll_run_id set, so per-transaction audit rows would be pure noise.
+  await insertAuditLog({
+    entityType: "payroll_run",
+    entityId: runId,
+    field: "created",
+    oldValue: null,
+    newValue: `run_month=${runMonth}; employees_paid=${payable.length}`,
+    actorId: actor.id,
+    actorUsername: actor.username,
+  });
 
   const run = (await listPayrollRuns()).find((r) => r.id === runId)!;
   return {

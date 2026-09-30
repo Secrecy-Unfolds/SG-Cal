@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import RequisitionFormModal from "@/components/procurement/RequisitionFormModal";
 import type { PurchaseRequisitionRow } from "@/lib/purchaseRequisitions";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { REQUISITION_STATUS_BADGE_CLASS, REQUISITION_STATUS_LABELS } from "@/lib/purchaseRequisitionsDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
@@ -12,10 +13,14 @@ import type { PaginatedResult } from "@/lib/pagination";
 
 export default function RequisitionsListClient({
   initial,
+  projects,
   actorId,
   isAdmin,
 }: {
   initial: PaginatedResult<PurchaseRequisitionRow>;
+  // v4 per-record narrowing — feeds RequisitionFormModal's optional
+  // Team/Project picker.
+  projects: ProjectWithTeams[];
   actorId: number;
   isAdmin: boolean;
 }) {
@@ -169,6 +174,7 @@ export default function RequisitionsListClient({
 
       {isAdmin && showCreate && (
         <RequisitionFormModal
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);

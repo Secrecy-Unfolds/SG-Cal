@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { getCustomerById } from "@/lib/customers";
 import type { InvoiceStatus } from "@/lib/invoicesDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type IssuedInvoiceRow = {
   id: number;
@@ -17,6 +18,10 @@ export type IssuedInvoiceRow = {
   access_token: string;
   transaction_id: number | null;
   total: string; // live-computed sum of line items, never stored
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -27,15 +32,22 @@ const INVOICE_SELECT = `
   SELECT i.id, i.customer_id, c.name AS customer_name, c.email AS customer_email,
          i.invoice_number, i.currency, i.date, i.due_date, i.status, i.access_token, i.transaction_id,
          COALESCE((SELECT SUM(li.line_amount) FROM invoice_line_items li WHERE li.invoice_id = i.id), 0) AS total,
+         i.project_id, pr.name AS project_name, i.team_id, tm.name AS team_name,
          i.created_by, u.username AS created_by_username, i.created_at, i.updated_at
   FROM issued_invoices i
   JOIN customers c ON c.id = i.customer_id
   LEFT JOIN users u ON u.id = i.created_by
+  LEFT JOIN projects pr ON pr.id = i.project_id
+  LEFT JOIN teams tm ON tm.id = i.team_id
 `;
 
 // No other call site needs the full list (verified by grep) — converts in
-// place, no `...Page` sibling needed.
+// place, no `...Page` sibling needed. v4 per-record narrowing
+// (lib/orgScope.ts) — `scope` narrows which invoices a plain Officer/Team
+// Lead/Project Head sees; pass `{kind: "all"}` for Admin-level/Manager/
+// Director.
 export async function listInvoices(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<IssuedInvoiceRow>> {
@@ -44,9 +56,12 @@ export async function listInvoices(
     "FROM issued_invoices i",
     ", COUNT(*) OVER() AS total_count FROM issued_invoices i"
   );
+  const scoped = scopeWhereClause(scope, "i", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<IssuedInvoiceRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY i.date DESC, i.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY i.date DESC, i.id DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -105,15 +120,30 @@ export async function createInvoice(input: {
   dueDate: string | null;
   lineItems: LineItemInput[];
   createdBy: number;
+  // v4 per-record narrowing — no natural product/project link on this
+  // table, so just an optional explicit tag; defaults to untagged
+  // (Department-wide visible), same as every existing row. No picker UI
+  // wired to these yet (deliberately deferred to a later phase).
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<IssuedInvoiceRow> {
   const customer = await getCustomerById(input.customerId);
   if (!customer) throw new Error("Customer not found");
 
   const accessToken = randomBytes(24).toString("hex");
   const res = await query<{ id: number }>(
-    `INSERT INTO issued_invoices (customer_id, currency, date, due_date, access_token, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [input.customerId, input.currency, input.date, input.dueDate, accessToken, input.createdBy]
+    `INSERT INTO issued_invoices (customer_id, currency, date, due_date, access_token, created_by, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [
+      input.customerId,
+      input.currency,
+      input.date,
+      input.dueDate,
+      accessToken,
+      input.createdBy,
+      input.projectId ?? null,
+      input.teamId ?? null,
+    ]
   );
   const id = res.rows[0].id;
   await query(`UPDATE issued_invoices SET invoice_number = $1 WHERE id = $2`, [`INV-${String(id).padStart(5, "0")}`, id]);

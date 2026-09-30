@@ -39,6 +39,6 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ error: permissionError }, { status: 403 });
   }
 
-  const user = await updateUserRole(id, body.role);
+  const user = await updateUserRole(id, body.role, { id: session.uid, username: session.username });
   return NextResponse.json({ user });
 }

@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { createProduct } from "@/lib/procurement";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type { RequisitionStatus } from "@/lib/purchaseRequisitionsDisplay";
 export { isRequisitionStatus } from "@/lib/purchaseRequisitionsDisplay";
@@ -20,22 +21,31 @@ export type PurchaseRequisitionRow = {
   decided_by_username: string | null;
   decided_at: Date | null;
   product_id: number | null;
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_at: Date;
 };
 
 const SELECT = `
   SELECT r.id, r.product_name, r.description, r.quantity_needed, r.quantity_unit, r.justification,
          r.status, r.requested_by, ru.username AS requested_by_username,
-         r.decided_by, du.username AS decided_by_username, r.decided_at, r.product_id, r.created_at
+         r.decided_by, du.username AS decided_by_username, r.decided_at, r.product_id,
+         r.project_id, pr.name AS project_name, r.team_id, tm.name AS team_name, r.created_at
   FROM purchase_requisitions r
   LEFT JOIN users ru ON ru.id = r.requested_by
   LEFT JOIN users du ON du.id = r.decided_by
+  LEFT JOIN projects pr ON pr.id = r.project_id
+  LEFT JOIN teams tm ON tm.id = r.team_id
 `;
 
 // No hidden non-UI consumer found (grep confirmed only the Procurement
 // page's own Requisitions table calls this) — converted in place, no
-// `...Page` sibling needed.
+// `...Page` sibling needed. v4 per-record narrowing (lib/orgScope.ts):
+// leading `scope` param, matching listPurchaseOrdersPage's exact shape.
 export async function listRequisitions(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<PurchaseRequisitionRow>> {
@@ -44,9 +54,12 @@ export async function listRequisitions(
     "FROM purchase_requisitions r",
     ", COUNT(*) OVER() AS total_count FROM purchase_requisitions r"
   );
+  const scoped = scopeWhereClause(scope, "r", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<PurchaseRequisitionRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY r.created_at DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY r.created_at DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -63,11 +76,28 @@ export async function createRequisition(input: {
   quantityUnit: string;
   justification: string;
   requestedBy: number;
+  // v4 per-record narrowing (lib/orgScope.ts). A requisition only gets a
+  // product_id once approved (see decideRequisition below), so there's no
+  // Product to default a project from at creation time — just an optional
+  // explicit Team/Project from the caller (no picker UI yet, a later
+  // phase). Both default to null (untagged, Department-wide visible).
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<PurchaseRequisitionRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO purchase_requisitions (product_name, description, quantity_needed, quantity_unit, justification, requested_by)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [input.productName, input.description, input.quantityNeeded, input.quantityUnit, input.justification, input.requestedBy]
+    `INSERT INTO purchase_requisitions
+       (product_name, description, quantity_needed, quantity_unit, justification, requested_by, project_id, team_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [
+      input.productName,
+      input.description,
+      input.quantityNeeded,
+      input.quantityUnit,
+      input.justification,
+      input.requestedBy,
+      input.projectId ?? null,
+      input.teamId ?? null,
+    ]
   );
   const created = await getRequisitionById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created requisition");

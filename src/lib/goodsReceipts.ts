@@ -71,6 +71,13 @@ export async function createGoodsReceipt(input: {
     usefulLifeMonths: null,
     location: "",
     notes: `Received from Purchase Order #${po.id} (GRN)`,
+    // v4 per-record narrowing (lib/orgScope.ts): defaults from the source
+    // PO's own project/team — same precedent as
+    // createPurchaseOrderFromProduct defaulting from its Product — so a
+    // Team-scoped PO's received goods don't silently become
+    // Department-wide visible once they land in Inventory.
+    projectId: po.project_id,
+    teamId: po.team_id,
   });
   await query(`UPDATE inventory_items SET purchase_order_id = $1 WHERE id = $2`, [po.id, item.id]);
   const linkedItem = await getInventoryItemById(item.id);

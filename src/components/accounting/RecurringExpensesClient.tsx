@@ -6,6 +6,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import RecurringExpenseFormModal from "@/components/accounting/RecurringExpenseFormModal";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { RECURRING_EXPENSE_FREQUENCY_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -13,9 +14,13 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 
 export default function RecurringExpensesClient({
   initial,
+  projects,
   isAdmin,
 }: {
   initial: PaginatedResult<RecurringExpenseRow>;
+  // v4 per-record narrowing — feeds the New Recurring Expense modal's
+  // Team/Project picker.
+  projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -116,6 +121,7 @@ export default function RecurringExpensesClient({
 
       {isAdmin && showCreate && (
         <RecurringExpenseFormModal
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);
@@ -126,6 +132,7 @@ export default function RecurringExpensesClient({
       {isAdmin && editing && (
         <RecurringExpenseFormModal
           recurring={editing}
+          projects={projects}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

@@ -35,7 +35,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ error: "status must be 'approved' or 'rejected'" }, { status: 400 });
   }
 
-  const transaction = await decideTransaction(id, { status, decidedBy: session.uid });
+  const transaction = await decideTransaction(id, { status, decidedBy: session.uid, decidedByUsername: session.username });
   if (!transaction) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   if (transaction.created_by) {
@@ -64,7 +64,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   try {
-    await deleteTransaction(id);
+    await deleteTransaction(id, { id: session.uid, username: session.username });
   } catch (err: any) {
     if (err?.message === "PERIOD_CLOSED") {
       return NextResponse.json({ error: "This transaction is in a closed accounting period" }, { status: 400 });

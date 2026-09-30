@@ -1,5 +1,7 @@
 import { query } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { getProductById } from "@/lib/procurement";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type CapitalBudgetRow = {
   id: number;
@@ -11,6 +13,10 @@ export type CapitalBudgetRow = {
   amount: string; // numeric comes back as a string from pg
   currency: string;
   actual: string; // live-computed, see the correlated subquery below
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -33,10 +39,13 @@ const BUDGET_SELECT = `
              AND t.date >= b.period_start AND t.date <= b.period_end
              AND (b.product_id IS NULL OR po.product_id = b.product_id)
          ), 0) AS actual,
+         b.project_id, pr.name AS project_name, b.team_id, tm.name AS team_name,
          b.created_by, u.username AS created_by_username, b.created_at
   FROM capital_budgets b
   LEFT JOIN procurement_products p ON p.id = b.product_id
   LEFT JOIN users u ON u.id = b.created_by
+  LEFT JOIN projects pr ON pr.id = b.project_id
+  LEFT JOIN teams tm ON tm.id = b.team_id
 `;
 
 export async function listCapitalBudgets(): Promise<CapitalBudgetRow[]> {
@@ -49,8 +58,12 @@ export async function listCapitalBudgets(): Promise<CapitalBudgetRow[]> {
 // aggregate tiles are computed over the *complete* unpaginated list (same
 // hidden-consumer shape as TransactionsListClient's totals), so it keeps
 // receiving whatever page.tsx gets from listCapitalBudgets() above,
-// threaded alongside this paginated slice.
+// threaded alongside this paginated slice. v4 per-record narrowing
+// (lib/orgScope.ts) — `scope` narrows which budgets a plain Officer/Team
+// Lead/Project Head sees; pass `{kind: "all"}` for Admin-level/Manager/
+// Director.
 export async function listCapitalBudgetsPage(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<CapitalBudgetRow>> {
@@ -59,9 +72,12 @@ export async function listCapitalBudgetsPage(
     "FROM capital_budgets b",
     ", COUNT(*) OVER() AS total_count FROM capital_budgets b"
   );
+  const scoped = scopeWhereClause(scope, "b", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<CapitalBudgetRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY b.period_start DESC, b.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY b.period_start DESC, b.id DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -79,11 +95,33 @@ export async function createCapitalBudget(input: {
   amount: number;
   currency: string;
   createdBy: number;
+  // v4 per-record narrowing — same precedent as
+  // createPurchaseOrderFromProduct(): defaults from the chosen product's own
+  // project_id when not explicitly given (still overridable/clearable once
+  // the picker UI lands — a separate, later phase). Team is optional even
+  // then, same as a Purchase Order.
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<CapitalBudgetRow> {
+  let projectId = input.projectId;
+  if (projectId === undefined) {
+    const product = input.productId !== null ? await getProductById(input.productId) : null;
+    projectId = product?.project_id ?? null;
+  }
   const res = await query<{ id: number }>(
-    `INSERT INTO capital_budgets (label, period_start, period_end, product_id, amount, currency, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [input.label, input.periodStart, input.periodEnd, input.productId, input.amount, input.currency, input.createdBy]
+    `INSERT INTO capital_budgets (label, period_start, period_end, product_id, amount, currency, created_by, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      input.label,
+      input.periodStart,
+      input.periodEnd,
+      input.productId,
+      input.amount,
+      input.currency,
+      input.createdBy,
+      projectId,
+      input.teamId ?? null,
+    ]
   );
   const created = await getCapitalBudgetById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created capital budget");

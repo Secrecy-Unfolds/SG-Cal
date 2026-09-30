@@ -3,17 +3,21 @@
 import { useState } from "react";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { toMuscatDateInput } from "@/lib/time";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function ExpenseBudgetFormModal({
   budget,
+  projects,
   onClose,
   onSaved,
 }: {
   budget?: ExpenseBudgetRow;
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -24,6 +28,7 @@ export default function ExpenseBudgetFormModal({
   const [currency, setCurrency] = useState(budget?.currency ?? "OMR");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,7 +51,14 @@ export default function ExpenseBudgetFormModal({
       const res = await fetch(budget ? `/api/expense-budgets/${budget.id}` : "/api/expense-budgets", {
         method: budget ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category: category.trim(), periodStart, periodEnd, amount: amountNum, currency }),
+        body: JSON.stringify({
+          category: category.trim(),
+          periodStart,
+          periodEnd,
+          amount: amountNum,
+          currency,
+          ...(budget ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -123,6 +135,8 @@ export default function ExpenseBudgetFormModal({
             <CurrencySelect className={inputClass} value={currency} onChange={setCurrency} />
           </div>
         </div>
+
+        {!budget && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 

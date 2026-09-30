@@ -4,18 +4,26 @@ import { useState } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { InventoryItemRow } from "@/lib/inventory";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { ASSET_TYPES, ASSET_TYPE_LABELS, computeDepreciatedValue, type AssetType } from "@/lib/inventoryDisplay";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function InventoryItemModal({
   item,
+  projects,
   onClose,
   onSaved,
   onDeleted,
 }: {
   item?: InventoryItemRow;
+  // v4 per-record narrowing — feeds the optional Team/Project picker,
+  // shown only when creating a new item. updateInventoryItem() doesn't
+  // re-tag an existing row (see lib/inventory.ts), so editing an item
+  // doesn't offer this picker.
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
   onDeleted: () => void;
@@ -37,6 +45,7 @@ export default function InventoryItemModal({
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   const isDepreciating = assetType === "depreciating";
   const liveDepreciatedValue =
@@ -76,6 +85,7 @@ export default function InventoryItemModal({
           usefulLifeMonths: isDepreciating && usefulLifeMonths !== "" ? Number(usefulLifeMonths) : null,
           location,
           notes,
+          ...(isEdit ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -248,6 +258,8 @@ export default function InventoryItemModal({
           <label className="text-sm font-medium">Notes</label>
           <textarea className={`${inputClass} min-h-[60px]`} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
+
+        {!isEdit && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 

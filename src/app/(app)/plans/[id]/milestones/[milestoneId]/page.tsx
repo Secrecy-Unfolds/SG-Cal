@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getPlanById } from "@/lib/plans";
 import { getMilestoneById, listMilestonesForStrategy, listStagesForMilestone } from "@/lib/planMilestones";
-import { getPlanProgressForPlans } from "@/lib/planProgress";
+import { getMilestoneProgress, getPlanProgressForPlans } from "@/lib/planProgress";
 import { canUserViewPlan } from "@/lib/planShares";
 import { getFloorForMilestone, getFloorForStage } from "@/lib/planStartRules";
 import { buildStageGraph } from "@/lib/planGraphData";
@@ -37,9 +37,10 @@ export default async function MilestoneDetailPage({
     getFloorForMilestone(strategyId),
     getFloorForStage(milestoneId),
   ]);
-  const [progressByStage, graphStages] = await Promise.all([
+  const [progressByStage, graphStages, overall] = await Promise.all([
     getPlanProgressForPlans(stages.map((s) => s.id)),
     buildStageGraph(stages),
+    getMilestoneProgress(milestoneId),
   ]);
 
   return (
@@ -49,6 +50,7 @@ export default async function MilestoneDetailPage({
       siblingMilestones={siblingMilestones}
       stages={stages}
       progressByStage={progressByStage}
+      overall={overall}
       graphStages={graphStages}
       milestoneStartFloor={milestoneStartFloor}
       stageStartFloor={stageStartFloor}

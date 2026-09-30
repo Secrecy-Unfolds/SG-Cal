@@ -7,6 +7,7 @@ import CapitalBudgetFormModal from "@/components/accounting/CapitalBudgetFormMod
 import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { ProductRow } from "@/lib/procurement";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -16,6 +17,7 @@ export default function CapitalBudgetsClient({
   budgets,
   initialPage,
   products,
+  projects,
   baseCurrency,
   exchangeRateSnapshot,
   isAdmin,
@@ -26,6 +28,8 @@ export default function CapitalBudgetsClient({
   // Server-paginated slice backing the row list itself.
   initialPage: PaginatedResult<CapitalBudgetRow>;
   products: ProductRow[];
+  // v4 per-record narrowing — feeds the New Budget modal's Team/Project picker.
+  projects: ProjectWithTeams[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
@@ -201,6 +205,7 @@ export default function CapitalBudgetsClient({
       {isAdmin && showCreate && (
         <CapitalBudgetFormModal
           products={products}
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);
@@ -212,6 +217,7 @@ export default function CapitalBudgetsClient({
         <CapitalBudgetFormModal
           budget={editing}
           products={products}
+          projects={projects}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

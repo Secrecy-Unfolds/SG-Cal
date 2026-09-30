@@ -10,8 +10,10 @@ import type { VendorWithProductsRow } from "@/lib/procurement";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import type { PurchaseRequisitionRow } from "@/lib/purchaseRequisitions";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
+import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
 
 type Tab = "products" | "vendors" | "orders" | "requisitions";
 
@@ -20,6 +22,8 @@ export default function ProcurementTabs({
   vendors,
   purchaseOrders,
   requisitions,
+  projects,
+  siblingTeams,
   actorId,
   isAdmin,
 }: {
@@ -27,6 +31,14 @@ export default function ProcurementTabs({
   vendors: PaginatedResult<VendorWithProductsRow>;
   purchaseOrders: PaginatedResult<PurchaseOrderRow>;
   requisitions: PaginatedResult<PurchaseRequisitionRow>;
+  // v4 per-record narrowing — feeds Requisitions' optional Team/Project
+  // picker (currently wired for Requisitions only; Purchase Orders' own
+  // creation flow has no form modal — deferred).
+  projects: ProjectWithTeams[];
+  // v4 per-record narrowing — a Team Lead's aggregate-only summary of
+  // sibling Teams' Purchase Order + Requisition counts (empty for anyone
+  // else). See lib/orgScope.ts's getSiblingTeamIds/getSiblingTeamCounts.
+  siblingTeams: { name: string; count: number }[];
   actorId: number;
   // Organization structure Phase 4: false for a department-module
   // "procurement" viewer — every tab renders read-only.
@@ -37,6 +49,8 @@ export default function ProcurementTabs({
   return (
     <div>
       <PageHeader label="PROCUREMENT" title="Procurement Planning" />
+
+      <SiblingTeamsSummaryCard teams={siblingTeams} />
 
       <FolderTabs
         tabs={[
@@ -53,7 +67,7 @@ export default function ProcurementTabs({
       {tab === "vendors" && <VendorsListClient initial={vendors} isAdmin={isAdmin} />}
       {tab === "orders" && <PurchaseOrdersListClient initial={purchaseOrders} isAdmin={isAdmin} />}
       {tab === "requisitions" && (
-        <RequisitionsListClient initial={requisitions} actorId={actorId} isAdmin={isAdmin} />
+        <RequisitionsListClient initial={requisitions} projects={projects} actorId={actorId} isAdmin={isAdmin} />
       )}
     </div>
   );

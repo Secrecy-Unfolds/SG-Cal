@@ -28,6 +28,7 @@ export default function MilestoneDetailClient({
   siblingMilestones,
   stages,
   progressByStage,
+  overall,
   graphStages,
   milestoneStartFloor,
   stageStartFloor,
@@ -38,6 +39,10 @@ export default function MilestoneDetailClient({
   siblingMilestones: MilestoneRow[];
   stages: StagePlanRow[];
   progressByStage: Record<number, PlanProgress>;
+  // This Milestone's own progress (server-computed, pooled across every
+  // step in its Stages — see lib/planProgress.ts), not derived from
+  // progressByStage client-side.
+  overall: PlanProgress;
   graphStages: GraphStage[];
   // Earliest date this milestone itself may start on (its Strategy's start).
   milestoneStartFloor: StartFloor;
@@ -78,18 +83,6 @@ export default function MilestoneDetailClient({
     setShowCreateStage(false);
     router.refresh();
   }
-
-  const overall =
-    stages.length === 0
-      ? { total: 0, done: 0, progress: 0 }
-      : (() => {
-          const progresses = stages.map((s) => progressByStage[s.id]?.progress ?? 0);
-          return {
-            total: stages.length,
-            done: progresses.filter((p) => p === 100).length,
-            progress: Math.round(progresses.reduce((a, b) => a + b, 0) / progresses.length),
-          };
-        })();
 
   return (
     <div>

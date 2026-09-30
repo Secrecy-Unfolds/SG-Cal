@@ -10,6 +10,7 @@ import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
 import type { InvestmentPayoutRow, InvestmentRow, InvestorRow } from "@/lib/investors";
 import type { GovernmentSupportRow, GovernmentSupporterRow } from "@/lib/governmentSupport";
 import type { ProductRow } from "@/lib/procurement";
+import type { ProjectWithTeams } from "@/lib/projects";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
@@ -22,6 +23,7 @@ export default function CapitalPanel({
   capitalBudgets,
   capitalBudgetsPage,
   products,
+  projects,
   investors,
   investments,
   payouts,
@@ -40,6 +42,9 @@ export default function CapitalPanel({
   capitalBudgets: CapitalBudgetRow[];
   capitalBudgetsPage: PaginatedResult<CapitalBudgetRow>;
   products: ProductRow[];
+  // v4 per-record narrowing — feeds the Budgets sub-tab's New Budget
+  // modal's Team/Project picker.
+  projects: ProjectWithTeams[];
   investors: PaginatedResult<InvestorRow>;
   investments: InvestmentRow[];
   payouts: InvestmentPayoutRow[];
@@ -78,6 +83,7 @@ export default function CapitalPanel({
           budgets={capitalBudgets}
           initialPage={capitalBudgetsPage}
           products={products}
+          projects={projects}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           isAdmin={isAdmin}

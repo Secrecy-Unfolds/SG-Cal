@@ -5,20 +5,26 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createInvoice, listInvoices } from "@/lib/invoices";
 import type { LineItemInput } from "@/lib/invoices";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
+  const isAdmin = isAdminLevel(session.role);
+  if (!isAdmin && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
   const { searchParams } = new URL(req.url);
   const page = Number(searchParams.get("page")) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listInvoices(page, pageSize);
+  // v4 per-record narrowing (lib/orgScope.ts) — Admin-level sees everything;
+  // a plain viewer's scope depends on their Team/Project role.
+  const scope: RecordScope = isAdmin ? { kind: "all" } : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  const { rows, total } = await listInvoices(scope, page, pageSize);
   return NextResponse.json({ invoices: rows, total });
 }
 
@@ -52,6 +58,8 @@ export async function POST(req: NextRequest) {
   const date = typeof body?.date === "string" && body.date ? body.date : new Date().toISOString().slice(0, 10);
   const dueDate = typeof body?.dueDate === "string" && body.dueDate ? body.dueDate : null;
   const lineItems = parseLineItems(body?.lineItems);
+  const projectId = typeof body?.projectId === "number" ? body.projectId : null;
+  const teamId = typeof body?.teamId === "number" ? body.teamId : null;
 
   if (!Number.isInteger(customerId) || customerId <= 0) {
     return NextResponse.json({ error: "A valid customerId is required" }, { status: 400 });
@@ -61,7 +69,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const invoice = await createInvoice({ customerId, currency, date, dueDate, lineItems, createdBy: session.uid });
+    const invoice = await createInvoice({
+      customerId,
+      currency,
+      date,
+      dueDate,
+      lineItems,
+      createdBy: session.uid,
+      projectId,
+      teamId,
+    });
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (err: any) {
     if (err?.message === "Customer not found") {

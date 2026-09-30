@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "runMonth is required" }, { status: 400 });
   }
 
-  const result = await runPayroll(runMonth, session.uid);
+  const result = await runPayroll(runMonth, { id: session.uid, username: session.username });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 409 });
   }

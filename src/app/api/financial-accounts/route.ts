@@ -36,6 +36,12 @@ export async function POST(req: NextRequest) {
 
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
-  const account = await createFinancialAccount({ name, accountType, currency, createdBy: session.uid });
+  const account = await createFinancialAccount({
+    name,
+    accountType,
+    currency,
+    createdBy: session.uid,
+    createdByUsername: session.username,
+  });
   return NextResponse.json({ account }, { status: 201 });
 }

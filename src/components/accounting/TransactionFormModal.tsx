@@ -4,18 +4,22 @@ import { useRef, useState } from "react";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { TransactionType } from "@/lib/accounting";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { DEFAULT_VAT_RATE } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function TransactionFormModal({
   financialAccounts,
+  projects,
   onClose,
   onSaved,
 }: {
   financialAccounts: FinancialAccountRow[];
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -33,6 +37,7 @@ export default function TransactionFormModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   async function handleAttachmentChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -84,6 +89,8 @@ export default function TransactionFormModal({
           attachmentUrl,
           taxable,
           vatRate: vatRateNum,
+          projectId: teamProject.projectId,
+          teamId: teamProject.teamId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -194,6 +201,8 @@ export default function TransactionFormModal({
             ))}
           </select>
         </div>
+
+        <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />
 
         <div className="space-y-1">
           <label className="text-sm font-medium">Attachment (optional)</label>

@@ -16,9 +16,25 @@ import { listAllPayouts, listInvestments, listInvestors } from "@/lib/investors"
 import { listGovernmentSupport, listGovernmentSupporters } from "@/lib/governmentSupport";
 import { listCustomers, listCustomersPage } from "@/lib/customers";
 import { listInvoices } from "@/lib/invoices";
+import { listProjectsWithTeams } from "@/lib/projects";
 import { getBaseCurrency } from "@/lib/settings";
 import { getExchangeRateSnapshot } from "@/lib/exchangeRates";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, getSiblingTeamCounts, getSiblingTeamIds, type RecordScope } from "@/lib/orgScope";
 import AccountingTabs from "@/components/accounting/AccountingTabs";
+
+// v4 per-record narrowing — the 6 Accounting tables that carry an optional
+// Team/Project tag (docs/erp-v4-roadmap.md's "Visibility & access
+// control"). Used both for the scoped listXPage() calls below and as the
+// combined-across-tables sibling-Team summary's table list.
+const SCOPED_ACCOUNTING_TABLES = [
+  "accounting_transactions",
+  "capital_budgets",
+  "issued_invoices",
+  "recurring_expenses",
+  "recurring_income",
+  "expense_budgets",
+];
 
 export default async function AccountingPage() {
   const session = await getSession();
@@ -27,6 +43,12 @@ export default async function AccountingPage() {
   // Organization structure Phase 4: a plain user whose Department maps to
   // "accounting" can view this page too — VIEW-only.
   if (!isAdmin && !(await canAccessModule(session, "accounting"))) redirect("/");
+
+  // v4 per-record narrowing (lib/orgScope.ts) — snapshot computed once and
+  // shared across the record-scope filter (all 6 scoped listXPage() calls
+  // below) AND a Team Lead's sibling-Team summary, not re-derived/re-queried.
+  const snapshot = isAdmin ? null : await loadOrgSnapshot();
+  const scope: RecordScope = isAdmin || !snapshot ? { kind: "all" } : getRecordScopeForUser(snapshot, session.uid);
 
   const [
     transactions,
@@ -52,15 +74,16 @@ export default async function AccountingPage() {
     invoices,
     customers,
     customersPage,
+    projects,
     baseCurrency,
     exchangeRateSnapshot,
   ] = await Promise.all([
     listTransactions(),
-    listTransactionsPage(1, DEFAULT_PAGE_SIZE),
+    listTransactionsPage(scope, 1, DEFAULT_PAGE_SIZE),
     listExpenseBudgets(),
-    listExpenseBudgetsPage(1, DEFAULT_PAGE_SIZE),
-    listRecurringExpenses(1, DEFAULT_PAGE_SIZE),
-    listRecurringIncome(1, DEFAULT_PAGE_SIZE),
+    listExpenseBudgetsPage(scope, 1, DEFAULT_PAGE_SIZE),
+    listRecurringExpenses(scope, 1, DEFAULT_PAGE_SIZE),
+    listRecurringIncome(scope, 1, DEFAULT_PAGE_SIZE),
     listFinancialAccounts(),
     listFinancialAccountsPage(1, DEFAULT_PAGE_SIZE),
     listClosedPeriods(1, DEFAULT_PAGE_SIZE),
@@ -68,19 +91,31 @@ export default async function AccountingPage() {
     listCapitalEntries(),
     listCapitalEntriesPage(1, DEFAULT_PAGE_SIZE),
     listCapitalBudgets(),
-    listCapitalBudgetsPage(1, DEFAULT_PAGE_SIZE),
+    listCapitalBudgetsPage(scope, 1, DEFAULT_PAGE_SIZE),
     listProducts(),
     listInvestors(1, DEFAULT_PAGE_SIZE),
     listInvestments(),
     listAllPayouts(),
     listGovernmentSupporters(1, DEFAULT_PAGE_SIZE),
     listGovernmentSupport(),
-    listInvoices(1, DEFAULT_PAGE_SIZE),
+    listInvoices(scope, 1, DEFAULT_PAGE_SIZE),
     listCustomers(),
     listCustomersPage(1, DEFAULT_PAGE_SIZE),
+    listProjectsWithTeams(),
     getBaseCurrency(),
     getExchangeRateSnapshot(),
   ]);
+
+  // A Team Lead sees an aggregate-only summary of sibling Teams in the same
+  // Project — one combined count per sibling Team, summed across all 6
+  // scoped Accounting tables, never row-level detail.
+  const siblingTeamIds = snapshot ? getSiblingTeamIds(snapshot, session.uid) : [];
+  const siblingCounts = await getSiblingTeamCounts(siblingTeamIds, SCOPED_ACCOUNTING_TABLES);
+  const allTeams = projects.flatMap((p) => p.teams);
+  const siblingTeams = siblingTeamIds.map((id) => ({
+    name: allTeams.find((t) => t.id === id)?.name ?? `Team #${id}`,
+    count: siblingCounts.get(id) ?? 0,
+  }));
 
   return (
     <AccountingTabs
@@ -110,6 +145,8 @@ export default async function AccountingPage() {
       invoices={invoices}
       customers={customers}
       customersPage={customersPage}
+      projects={projects}
+      siblingTeams={siblingTeams}
       baseCurrency={baseCurrency}
       exchangeRateSnapshot={exchangeRateSnapshot}
       actorRole={session.role}

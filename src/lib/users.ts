@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { insertAuditLog, logFieldDiffs } from "@/lib/auditLog";
 
 export type UserRole = "user" | "admin" | "super_admin";
 
@@ -141,27 +142,50 @@ export async function canAssignRole(actorRole: UserRole, targetRole: UserRole): 
   return null;
 }
 
-export async function createUser(input: {
-  username: string;
-  passwordHash: string;
-  email: string;
-  role: UserRole;
-}): Promise<UserSummary> {
+export async function createUser(
+  input: {
+    username: string;
+    passwordHash: string;
+    email: string;
+    role: UserRole;
+  },
+  actor: { id: number; username: string }
+): Promise<UserSummary> {
   const res = await query<UserSummary>(
     `INSERT INTO users (username, password_hash, email, role)
      VALUES ($1, $2, $3, $4)
      RETURNING ${USER_SUMMARY_SELECT}`,
     [input.username, input.passwordHash, input.email, input.role]
   );
-  return res.rows[0];
+  const created = res.rows[0];
+  await insertAuditLog({
+    entityType: "user",
+    entityId: created.id,
+    field: "account_created",
+    oldValue: null,
+    newValue: `username=${created.username}; email=${created.email}; role=${created.role}`,
+    actorId: actor.id,
+    actorUsername: actor.username,
+  });
+  return created;
 }
 
-export async function updateUserRole(id: number, role: UserRole): Promise<UserSummary | null> {
+export async function updateUserRole(
+  id: number,
+  role: UserRole,
+  actor: { id: number; username: string }
+): Promise<UserSummary | null> {
+  const before = await query<{ role: UserRole }>("SELECT role FROM users WHERE id = $1", [id]);
+  const oldRole = before.rows[0]?.role;
   const res = await query<UserSummary>(
     `UPDATE users SET role = $1 WHERE id = $2 RETURNING ${USER_SUMMARY_SELECT}`,
     [role, id]
   );
-  return res.rows[0] ?? null;
+  const updated = res.rows[0] ?? null;
+  if (updated && oldRole !== undefined) {
+    await logFieldDiffs("user", id, { role: oldRole }, { role }, ["role"], actor.id, actor.username);
+  }
+  return updated;
 }
 
 // Whether actorRole can edit a targetRole account's profile details (name,

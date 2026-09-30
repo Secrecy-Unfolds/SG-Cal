@@ -6,6 +6,7 @@ import CustomersClient from "@/components/accounting/CustomersClient";
 import type { CustomerRow } from "@/lib/customers";
 import type { IssuedInvoiceRow } from "@/lib/invoices";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import FolderTabs from "@/components/hud/FolderTabs";
 
 type SubTab = "invoices" | "customers";
@@ -14,6 +15,7 @@ export default function InvoicesPanel({
   invoices,
   customers,
   customersPage,
+  projects,
   isAdmin,
 }: {
   invoices: PaginatedResult<IssuedInvoiceRow>;
@@ -22,6 +24,8 @@ export default function InvoicesPanel({
   // current page of the Customers sub-tab.
   customers: CustomerRow[];
   customersPage: PaginatedResult<CustomerRow>;
+  // v4 per-record narrowing — feeds the New Invoice modal's Team/Project picker.
+  projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
   const [subTab, setSubTab] = useState<SubTab>("invoices");
@@ -37,7 +41,9 @@ export default function InvoicesPanel({
         onChange={setSubTab}
       />
 
-      {subTab === "invoices" && <InvoicesClient initial={invoices} customers={customers} isAdmin={isAdmin} />}
+      {subTab === "invoices" && (
+        <InvoicesClient initial={invoices} customers={customers} projects={projects} isAdmin={isAdmin} />
+      )}
       {subTab === "customers" && <CustomersClient initial={customersPage} isAdmin={isAdmin} />}
     </div>
   );

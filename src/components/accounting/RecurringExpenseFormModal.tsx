@@ -5,17 +5,21 @@ import CurrencySelect from "@/components/CurrencySelect";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
 import type { RecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { RECURRING_EXPENSE_FREQUENCIES, RECURRING_EXPENSE_FREQUENCY_LABELS } from "@/lib/accountingDisplay";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { toMuscatDateInput } from "@/lib/time";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function RecurringExpenseFormModal({
   recurring,
+  projects,
   onClose,
   onSaved,
 }: {
   recurring?: RecurringExpenseRow;
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -28,6 +32,7 @@ export default function RecurringExpenseFormModal({
   const [active, setActive] = useState(recurring?.active ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,7 +54,7 @@ export default function RecurringExpenseFormModal({
           currency,
           frequency,
           nextRunDate,
-          ...(recurring ? { active } : {}),
+          ...(recurring ? { active } : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -134,6 +139,8 @@ export default function RecurringExpenseFormModal({
             required
           />
         </div>
+
+        {!recurring && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
 
         {recurring && (
           <label className="flex items-center gap-2 text-sm">

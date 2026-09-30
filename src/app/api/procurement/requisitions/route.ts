@@ -4,6 +4,8 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createRequisition, listRequisitions } from "@/lib/purchaseRequisitions";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { requisitionSubmittedEmail } from "@/lib/procurementEmailTemplates";
 
@@ -18,10 +20,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Only Admin-level accounts can view requisitions" }, { status: 403 });
   }
 
+  // v4 per-record narrowing (lib/orgScope.ts) — same computation as the
+  // Procurement server component and GET /api/purchase-orders.
+  const scope: RecordScope = isAdminLevel(session.role)
+    ? { kind: "all" }
+    : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+
   const { searchParams } = new URL(req.url);
   const page = Number(searchParams.get("page")) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listRequisitions(page, pageSize);
+  const { rows, total } = await listRequisitions(scope, page, pageSize);
   return NextResponse.json({ requisitions: rows, total });
 }
 
@@ -38,6 +46,10 @@ export async function POST(req: NextRequest) {
   const quantityNeeded = Number.isFinite(body?.quantityNeeded) && body.quantityNeeded > 0 ? Math.floor(body.quantityNeeded) : 1;
   const quantityUnit = typeof body?.quantityUnit === "string" && body.quantityUnit.trim() ? body.quantityUnit.trim() : "pcs";
   const justification = typeof body?.justification === "string" ? body.justification.trim() : "";
+  // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
+  // (a later phase); a future picker has something to call.
+  const projectId = Number.isFinite(body?.projectId) ? Number(body.projectId) : null;
+  const teamId = Number.isFinite(body?.teamId) ? Number(body.teamId) : null;
 
   if (!productName) {
     return NextResponse.json({ error: "Product name is required" }, { status: 400 });
@@ -50,6 +62,8 @@ export async function POST(req: NextRequest) {
     quantityUnit,
     justification,
     requestedBy: session.uid,
+    projectId,
+    teamId,
   });
 
   const recipients = await getAdminLevelRecipientEmails("procurement");

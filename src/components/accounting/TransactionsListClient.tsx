@@ -6,6 +6,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import TransactionFormModal from "@/components/accounting/TransactionFormModal";
 import type { AccountingTransactionRow } from "@/lib/accounting";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { ProjectWithTeams } from "@/lib/projects";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { UserRole } from "@/lib/users";
 import { TRANSACTION_STATUS_BADGE_CLASS, TRANSACTION_STATUS_LABELS } from "@/lib/accountingDisplay";
@@ -18,6 +19,7 @@ export default function TransactionsListClient({
   transactions,
   initialPage,
   financialAccounts,
+  projects,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
@@ -30,6 +32,9 @@ export default function TransactionsListClient({
   // Server-paginated slice backing the row list itself.
   initialPage: PaginatedResult<AccountingTransactionRow>;
   financialAccounts: FinancialAccountRow[];
+  // v4 per-record narrowing — feeds TransactionFormModal's optional
+  // Team/Project picker.
+  projects: ProjectWithTeams[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -272,6 +277,7 @@ export default function TransactionsListClient({
       {isAdmin && showCreate && (
         <TransactionFormModal
           financialAccounts={financialAccounts}
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);

@@ -35,6 +35,20 @@ export type OrgSnapshot = {
   people: Map<number, Person>;
   // person id -> the one person directly above them (null = nobody)
   boss: Map<number, number | null>;
+  // v4 per-record Team/Project narrowing (lib/orgScope.ts) — kept from
+  // data this function already loads to build `boss` above, not a new
+  // query. Plain Team member -> their team id.
+  teamOfMember: Map<number, number>;
+  // Direct Project member with no Team -> their project id.
+  projectOfDirect: Map<number, number>;
+  // Team Lead's user id -> the team id they lead.
+  teamOfLead: Map<number, number>;
+  // Project Head's user id -> EVERY project id they head (a Head can lead
+  // several Projects, all in the same Department — unlike `boss`'s own
+  // internal firstProjectOfHead, which only needs one for chain purposes).
+  projectsHeadedBy: Map<number, number[]>;
+  // Project id -> every Team id in it (a Lead's sibling-Team summary).
+  teamsInProject: Map<number, number[]>;
 };
 
 export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
@@ -102,6 +116,19 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
   for (const pr of projects.values()) {
     if (pr.headId !== null && !firstProjectOfHead.has(pr.headId)) firstProjectOfHead.set(pr.headId, pr.id);
   }
+  const projectsHeadedBy = new Map<number, number[]>(); // every project a head heads, for lib/orgScope.ts
+  for (const pr of projects.values()) {
+    if (pr.headId === null) continue;
+    const list = projectsHeadedBy.get(pr.headId) ?? [];
+    list.push(pr.id);
+    projectsHeadedBy.set(pr.headId, list);
+  }
+  const teamsInProject = new Map<number, number[]>();
+  for (const t of teams.values()) {
+    const list = teamsInProject.get(t.projectId) ?? [];
+    list.push(t.id);
+    teamsInProject.set(t.projectId, list);
+  }
   const projectManager = (projectId: number): number | null => {
     const pr = projects.get(projectId);
     return pr ? departments.get(pr.departmentId)?.managerId ?? null : null;
@@ -141,7 +168,7 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
     }
     boss.set(p.id, bossId === p.id ? null : bossId);
   }
-  return { people, boss };
+  return { people, boss, teamOfMember, projectOfDirect, teamOfLead, projectsHeadedBy, teamsInProject };
 }
 
 export function getReportsTo(snapshot: OrgSnapshot, userId: number): number | null {

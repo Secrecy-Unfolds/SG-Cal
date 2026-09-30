@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import type { StepStatus } from "@/lib/planDisplay";
 import type { GraphMilestone, GraphStage, GraphStep } from "@/lib/planGraph";
 import type { MilestoneRow, StagePlanRow } from "@/lib/planMilestones";
-import { getPlanProgressForPlans } from "@/lib/planProgress";
+import { getMilestoneProgressForMilestones, getPlanProgressForPlans } from "@/lib/planProgress";
 
 // Lightweight step rows for the graphs — deliberately NOT StepRow (which
 // carries every deliverable def/file and Minutes of Meeting): a Strategy's
@@ -81,7 +81,10 @@ export async function buildStrategyGraph(milestones: MilestoneRow[]): Promise<Gr
      ORDER BY p.created_at ASC`,
     [milestones.map((m) => m.id)]
   );
-  const graphStages = await buildStageGraph(stagesRes.rows);
+  const [graphStages, milestoneProgress] = await Promise.all([
+    buildStageGraph(stagesRes.rows),
+    getMilestoneProgressForMilestones(milestones.map((m) => m.id)),
+  ]);
   const stagesByMilestone = new Map<number, GraphStage[]>();
   stagesRes.rows.forEach((row, i) => {
     const list = stagesByMilestone.get(row.parent_milestone_id) ?? [];
@@ -89,18 +92,19 @@ export async function buildStrategyGraph(milestones: MilestoneRow[]): Promise<Gr
     stagesByMilestone.set(row.parent_milestone_id, list);
   });
 
-  return milestones.map((m) => {
-    const stages = stagesByMilestone.get(m.id) ?? [];
-    const progress = stages.length === 0 ? 0 : Math.round(stages.reduce((a, s) => a + s.progress, 0) / stages.length);
-    return {
-      id: m.id,
-      name: m.name,
-      start_date: m.start_date,
-      progress,
-      prerequisite_milestone_id: m.prerequisite_milestone_id,
-      stages,
-    };
-  });
+  // Reuses planProgress.ts's real, weighted/pooled calculation rather than
+  // re-deriving an average from these Stages' graph-node percentages —
+  // this used to hand-duplicate the old equal-weighted average formula,
+  // which silently diverged the moment progress-weighting was confirmed
+  // (2026-09-29) since nothing kept two copies of the formula in sync.
+  return milestones.map((m) => ({
+    id: m.id,
+    name: m.name,
+    start_date: m.start_date,
+    progress: milestoneProgress[m.id]?.progress ?? 0,
+    prerequisite_milestone_id: m.prerequisite_milestone_id,
+    stages: stagesByMilestone.get(m.id) ?? [],
+  }));
 }
 
 // A single plan's own steps (the Stage/Process/Idea step graph).

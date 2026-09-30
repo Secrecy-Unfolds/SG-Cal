@@ -4,18 +4,29 @@ import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import InventoryItemModal from "@/components/inventory/InventoryItemModal";
 import type { InventoryItemRow } from "@/lib/inventory";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { ASSET_TYPE_BADGE_CLASS, ASSET_TYPE_LABELS } from "@/lib/inventoryDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
 
 export default function InventoryListClient({
   initial,
+  projects,
+  siblingTeams,
   isAdmin,
 }: {
   initial: PaginatedResult<InventoryItemRow>;
+  // v4 per-record narrowing — feeds InventoryItemModal's optional
+  // Team/Project picker (create only).
+  projects: ProjectWithTeams[];
+  // v4 per-record narrowing — a Team Lead's aggregate-only summary of
+  // sibling Teams' Inventory item counts (empty for anyone else). See
+  // lib/orgScope.ts's getSiblingTeamIds/getSiblingTeamCounts.
+  siblingTeams: { name: string; count: number }[];
   // Organization structure Phase 4: false for a department-module
   // "inventory" viewer — no add/edit/delete. This module has no separate
   // read-only detail view (unlike Procurement's), so a viewer sees the
@@ -56,6 +67,8 @@ export default function InventoryListClient({
           </span>
         )}
       </PageHeader>
+
+      <SiblingTeamsSummaryCard teams={siblingTeams} />
 
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
 
@@ -99,10 +112,21 @@ export default function InventoryListClient({
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       {isAdmin && showCreate && (
-        <InventoryItemModal onClose={() => setShowCreate(false)} onSaved={afterChange} onDeleted={afterChange} />
+        <InventoryItemModal
+          projects={projects}
+          onClose={() => setShowCreate(false)}
+          onSaved={afterChange}
+          onDeleted={afterChange}
+        />
       )}
       {isAdmin && editing && (
-        <InventoryItemModal item={editing} onClose={() => setEditing(null)} onSaved={afterChange} onDeleted={afterChange} />
+        <InventoryItemModal
+          item={editing}
+          projects={projects}
+          onClose={() => setEditing(null)}
+          onSaved={afterChange}
+          onDeleted={afterChange}
+        />
       )}
     </div>
   );

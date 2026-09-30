@@ -4,20 +4,26 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createExpenseBudget, listExpenseBudgetsPage } from "@/lib/expenseBudgets";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdminLevel(session.role) && !(await canAccessModule(session, "accounting"))) {
+  const isAdmin = isAdminLevel(session.role);
+  if (!isAdmin && !(await canAccessModule(session, "accounting"))) {
     return NextResponse.json({ error: "Only Admins and Super Admins can view this" }, { status: 403 });
   }
 
   const { searchParams } = new URL(req.url);
   const page = Number(searchParams.get("page")) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listExpenseBudgetsPage(page, pageSize);
+  // v4 per-record narrowing (lib/orgScope.ts) — Admin-level sees everything;
+  // a plain viewer's scope depends on their Team/Project role.
+  const scope: RecordScope = isAdmin ? { kind: "all" } : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  const { rows, total } = await listExpenseBudgetsPage(scope, page, pageSize);
   return NextResponse.json({ budgets: rows, total });
 }
 
@@ -34,6 +40,8 @@ export async function POST(req: NextRequest) {
   const periodEnd = typeof body?.periodEnd === "string" && body.periodEnd ? body.periodEnd : "";
   const amount = typeof body?.amount === "number" ? body.amount : NaN;
   const currency = typeof body?.currency === "string" && body.currency.trim() ? body.currency.trim() : "OMR";
+  const projectId = typeof body?.projectId === "number" ? body.projectId : null;
+  const teamId = typeof body?.teamId === "number" ? body.teamId : null;
 
   if (!category) return NextResponse.json({ error: "Category is required" }, { status: 400 });
   if (!periodStart || !periodEnd) {
@@ -46,6 +54,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
 
-  const budget = await createExpenseBudget({ category, periodStart, periodEnd, amount, currency, createdBy: session.uid });
+  const budget = await createExpenseBudget({
+    category,
+    periodStart,
+    periodEnd,
+    amount,
+    currency,
+    createdBy: session.uid,
+    projectId,
+    teamId,
+  });
   return NextResponse.json({ budget }, { status: 201 });
 }

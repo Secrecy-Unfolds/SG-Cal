@@ -6,6 +6,8 @@ import { createPurchaseOrderFromProduct, listPurchaseOrders, listPurchaseOrdersP
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { purchaseOrderCreatedEmail } from "@/lib/purchaseOrderEmailTemplates";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 
 export const runtime = "nodejs";
 
@@ -27,7 +29,12 @@ export async function GET(req: NextRequest) {
   }
   const page = Number(pageParam) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listPurchaseOrdersPage(page, pageSize);
+  // v4 per-record narrowing (lib/orgScope.ts) — Admin-level sees
+  // everything; a plain viewer's scope depends on their Team/Project role.
+  const scope: RecordScope = isAdminLevel(session.role)
+    ? { kind: "all" }
+    : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  const { rows, total } = await listPurchaseOrdersPage(scope, page, pageSize);
   return NextResponse.json({ orders: rows, total });
 }
 
@@ -43,8 +50,9 @@ export async function POST(req: NextRequest) {
   if (!productId) {
     return NextResponse.json({ error: "productId is required" }, { status: 400 });
   }
+  const teamId = typeof body?.teamId === "number" ? body.teamId : null;
 
-  const result = await createPurchaseOrderFromProduct(productId, session.uid);
+  const result = await createPurchaseOrderFromProduct(productId, session.uid, teamId);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }

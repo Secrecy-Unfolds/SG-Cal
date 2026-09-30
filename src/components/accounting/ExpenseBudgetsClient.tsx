@@ -6,6 +6,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import ExpenseBudgetFormModal from "@/components/accounting/ExpenseBudgetFormModal";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -14,6 +15,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 export default function ExpenseBudgetsClient({
   budgets,
   initialPage,
+  projects,
   baseCurrency,
   exchangeRateSnapshot,
   isAdmin,
@@ -23,6 +25,8 @@ export default function ExpenseBudgetsClient({
   budgets: ExpenseBudgetRow[];
   // Server-paginated slice backing the row list itself.
   initialPage: PaginatedResult<ExpenseBudgetRow>;
+  // v4 per-record narrowing — feeds the New Budget modal's Team/Project picker.
+  projects: ProjectWithTeams[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
@@ -188,6 +192,7 @@ export default function ExpenseBudgetsClient({
 
       {isAdmin && showCreate && (
         <ExpenseBudgetFormModal
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);
@@ -198,6 +203,7 @@ export default function ExpenseBudgetsClient({
       {isAdmin && editing && (
         <ExpenseBudgetFormModal
           budget={editing}
+          projects={projects}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

@@ -11,6 +11,8 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, getSuperAdminRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { expenseApprovalNeededEmail, transactionCreatedEmail } from "@/lib/accountingEmailTemplates";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 
 export const runtime = "nodejs";
 
@@ -25,7 +27,10 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const page = Number(searchParams.get("page")) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listTransactionsPage(page, pageSize);
+  // v4 per-record narrowing (lib/orgScope.ts) — Admin-level sees everything;
+  // a plain viewer's scope depends on their Team/Project role.
+  const scope: RecordScope = isAdmin ? { kind: "all" } : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  const { rows, total } = await listTransactionsPage(scope, page, pageSize);
   return NextResponse.json({ transactions: redactPayrollTransactionsForViewer(rows, isAdmin), total });
 }
 
@@ -47,6 +52,8 @@ export async function POST(req: NextRequest) {
   const attachmentUrl = typeof body?.attachmentUrl === "string" && body.attachmentUrl ? body.attachmentUrl : null;
   const taxable = typeof body?.taxable === "boolean" ? body.taxable : false;
   const vatRate = typeof body?.vatRate === "number" ? body.vatRate : null;
+  const projectId = typeof body?.projectId === "number" ? body.projectId : null;
+  const teamId = typeof body?.teamId === "number" ? body.teamId : null;
 
   if (!type) {
     return NextResponse.json({ error: "type must be 'income' or 'expense'" }, { status: 400 });
@@ -65,11 +72,14 @@ export async function POST(req: NextRequest) {
       type,
       category,
       createdBy: session.uid,
+      createdByUsername: session.username,
       actorRole: session.role,
       financialAccountId,
       attachmentUrl,
       taxable,
       vatRate,
+      projectId,
+      teamId,
     });
   } catch (err: any) {
     if (err?.message === "PERIOD_CLOSED") {

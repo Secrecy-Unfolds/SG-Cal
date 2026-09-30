@@ -68,14 +68,20 @@ export function prerequisitesSatisfied(
   return prerequisiteSteps.every((s) => s.status === "done" || s.status === "skipped" || s.status === "na");
 }
 
-// Live progress over one plan's/stage's own steps — skipped/na are
-// excluded from both numerator and denominator (confirmed 2026-09-19),
-// linear/equal weighting (confirmed 2026-09-18).
-export function computeStepProgress(steps: StepStub[]): number {
+// Live progress over one plan's/stage's own steps (or, pooled, over every
+// step beneath a Milestone/Strategy — see planProgress.ts) — skipped/na
+// are excluded from both numerator and denominator (confirmed
+// 2026-09-19). A step requiring a deliverable counts double toward both
+// numerator (when done) and denominator (confirmed 2026-09-29,
+// docs/structural-fixes.md's "progress-weighting adjustments") — a real
+// work product is worth more than a plain checkbox.
+export function computeStepProgress(steps: { status: StepStatus; requires_deliverable: boolean }[]): number {
+  const weight = (s: { requires_deliverable: boolean }) => (s.requires_deliverable ? 2 : 1);
   const counted = steps.filter((s) => s.status !== "skipped" && s.status !== "na");
   // No steps at all, or every step ended up skipped/na (nothing left that
   // could count as "done") — 0%, not a misleading 100%.
   if (counted.length === 0) return 0;
-  const done = counted.filter((s) => s.status === "done").length;
-  return Math.round((done / counted.length) * 100);
+  const totalWeight = counted.reduce((sum, s) => sum + weight(s), 0);
+  const doneWeight = counted.filter((s) => s.status === "done").reduce((sum, s) => sum + weight(s), 0);
+  return Math.round((doneWeight / totalWeight) * 100);
 }

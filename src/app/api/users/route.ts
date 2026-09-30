@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
   }
 
   const passwordHash = await hashPassword(password);
-  const user = await createUser({ username, passwordHash, email, role });
+  const user = await createUser({ username, passwordHash, email, role }, { id: session.uid, username: session.username });
 
   return NextResponse.json({ user }, { status: 201 });
 }

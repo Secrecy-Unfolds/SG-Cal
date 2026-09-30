@@ -7,6 +7,7 @@ import InvoiceFormModal from "@/components/accounting/InvoiceFormModal";
 import type { CustomerRow } from "@/lib/customers";
 import type { InvoiceLineItemRow, IssuedInvoiceRow } from "@/lib/invoices";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { INVOICE_STATUS_BADGE_CLASS, INVOICE_STATUS_LABELS, isInvoiceOverdue } from "@/lib/invoicesDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
@@ -16,6 +17,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 export default function InvoicesClient({
   initial,
   customers,
+  projects,
   isAdmin,
 }: {
   initial: PaginatedResult<IssuedInvoiceRow>;
@@ -23,6 +25,8 @@ export default function InvoicesClient({
   // and the New/Edit Invoice modal's customer picker both need every
   // customer, not just whatever page the Customers sub-tab happens to be on.
   customers: CustomerRow[];
+  // v4 per-record narrowing — feeds the New Invoice modal's Team/Project picker.
+  projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -211,6 +215,7 @@ export default function InvoicesClient({
       {isAdmin && showCreate && (
         <InvoiceFormModal
           customers={customers}
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);
@@ -223,6 +228,7 @@ export default function InvoicesClient({
           invoice={editing.invoice}
           lineItems={editing.lineItems}
           customers={customers}
+          projects={projects}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

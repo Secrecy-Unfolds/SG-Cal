@@ -28,6 +28,7 @@ export default function StrategyDetailClient({
   plan,
   milestones,
   progressByMilestone,
+  overall,
   graphMilestones,
   milestoneStartFloor,
   isAdmin,
@@ -35,6 +36,10 @@ export default function StrategyDetailClient({
   plan: PlanRow;
   milestones: MilestoneRow[];
   progressByMilestone: Record<number, PlanProgress>;
+  // This Strategy's own progress (server-computed, pooled across every
+  // step in every Stage under every Milestone — see lib/planProgress.ts),
+  // not derived from progressByMilestone client-side.
+  overall: PlanProgress;
   graphMilestones: GraphMilestone[];
   milestoneStartFloor: StartFloor;
   isAdmin: boolean;
@@ -87,17 +92,6 @@ export default function StrategyDetailClient({
     }
   }
 
-  const overall =
-    milestones.length === 0
-      ? { total: 0, done: 0, progress: 0 }
-      : (() => {
-          const progresses = milestones.map((m) => progressByMilestone[m.id]?.progress ?? 0);
-          return {
-            total: milestones.length,
-            done: progresses.filter((p) => p === 100).length,
-            progress: Math.round(progresses.reduce((a, b) => a + b, 0) / progresses.length),
-          };
-        })();
 
   return (
     <div>

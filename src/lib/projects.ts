@@ -88,6 +88,24 @@ export async function listTeams(projectId?: number): Promise<TeamRow[]> {
   return res.rows;
 }
 
+export type ProjectWithTeams = { id: number; name: string; teams: { id: number; name: string }[] };
+
+// v4 per-record Team/Project narrowing — feeds TeamProjectPicker
+// (src/components/organization/TeamProjectPicker.tsx), the shared
+// optional picker added to every module's creation form. Every project +
+// every team, unfiltered (matching every other picker-feeding list in
+// this app, e.g. listUsersBasic()) — a form's own Department context, if
+// any, isn't currently narrowed here since Projects aren't
+// Department-exclusive in the UI today.
+export async function listProjectsWithTeams(): Promise<ProjectWithTeams[]> {
+  const [projects, teams] = await Promise.all([listProjects(), listTeams()]);
+  return projects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    teams: teams.filter((t) => t.project_id === p.id).map((t) => ({ id: t.id, name: t.name })),
+  }));
+}
+
 export async function getTeamById(id: number): Promise<TeamRow | null> {
   const res = await query<TeamRow>(`${TEAM_SELECT} WHERE t.id = $1`, [id]);
   return res.rows[0] ?? null;

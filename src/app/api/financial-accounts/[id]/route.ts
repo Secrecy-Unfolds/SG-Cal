@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
-  const account = await updateFinancialAccount(id, { name, accountType, currency });
+  const account = await updateFinancialAccount(id, { name, accountType, currency }, { id: session.uid, username: session.username });
   if (!account) return NextResponse.json({ error: "Account not found" }, { status: 404 });
   return NextResponse.json({ account });
 }
@@ -43,6 +43,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteFinancialAccount(id);
+  await deleteFinancialAccount(id, { id: session.uid, username: session.username });
   return NextResponse.json({ ok: true });
 }

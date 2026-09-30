@@ -4,8 +4,10 @@ import { useState } from "react";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { CustomerRow } from "@/lib/customers";
 import type { InvoiceLineItemRow, IssuedInvoiceRow } from "@/lib/invoices";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -21,12 +23,14 @@ export default function InvoiceFormModal({
   invoice,
   lineItems,
   customers,
+  projects,
   onClose,
   onSaved,
 }: {
   invoice?: IssuedInvoiceRow;
   lineItems?: InvoiceLineItemRow[];
   customers: CustomerRow[];
+  projects: ProjectWithTeams[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -37,6 +41,7 @@ export default function InvoiceFormModal({
   const [lines, setLines] = useState<DraftLine[]>(toDraftLines(lineItems));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   const total = lines.reduce((sum, l) => {
     const qty = Number(l.quantity);
@@ -83,6 +88,7 @@ export default function InvoiceFormModal({
           date,
           dueDate: dueDate || null,
           lineItems: parsedLines,
+          ...(invoice ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -158,6 +164,8 @@ export default function InvoiceFormModal({
             />
           </div>
         </div>
+
+        {!invoice && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
 
         <div className="space-y-2">
           <label className="text-sm font-medium">Line items</label>

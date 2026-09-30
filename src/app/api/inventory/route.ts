@@ -4,6 +4,8 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createInventoryItem, isAssetType, listInventoryItems, listInventoryItemsPage } from "@/lib/inventory";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { inventoryItemCreatedEmail } from "@/lib/inventoryEmailTemplates";
 
@@ -11,8 +13,11 @@ export const runtime = "nodejs";
 
 // Dual-purpose, mirroring GET /api/projects: no `page` param (today no
 // known caller, but kept future-proof/consistent with the other Group A
-// list routes) returns the full unpaginated array; `page`/`pageSize`
-// backs the Inventory page's paginated table.
+// list routes) returns the full unpaginated array, deliberately unscoped
+// like listInventoryItems() itself (a cross-module aggregate shape, not
+// this module's own list view); `page`/`pageSize` backs the Inventory
+// page's own paginated table and IS scoped (v4 per-record narrowing,
+// lib/orgScope.ts).
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,9 +30,12 @@ export async function GET(req: NextRequest) {
   if (pageParam === null) {
     return NextResponse.json({ items: await listInventoryItems() });
   }
+  const scope: RecordScope = isAdminLevel(session.role)
+    ? { kind: "all" }
+    : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
   const page = Number(pageParam) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
-  const { rows, total } = await listInventoryItemsPage(page, pageSize);
+  const { rows, total } = await listInventoryItemsPage(scope, page, pageSize);
   return NextResponse.json({ items: rows, total });
 }
 
@@ -50,6 +58,10 @@ export async function POST(req: NextRequest) {
   const usefulLifeMonths = typeof body?.usefulLifeMonths === "number" ? body.usefulLifeMonths : null;
   const location = typeof body?.location === "string" ? body.location.trim() : "";
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
+  // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
+  // (a later phase); a future picker has something to call.
+  const projectId = Number.isFinite(body?.projectId) ? Number(body.projectId) : null;
+  const teamId = Number.isFinite(body?.teamId) ? Number(body.teamId) : null;
 
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -67,6 +79,8 @@ export async function POST(req: NextRequest) {
     usefulLifeMonths,
     location,
     notes,
+    projectId,
+    teamId,
   });
 
   const recipients = await getAdminLevelRecipientEmails("inventory");

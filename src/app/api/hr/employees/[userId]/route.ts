@@ -115,7 +115,7 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
     graduationDate,
     yearsExperience,
     recommendedBy,
-  });
+  }, { id: session.uid, username: session.username });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.notFound ? 404 : 400 });
   return NextResponse.json({ employee: result.employee });
 }

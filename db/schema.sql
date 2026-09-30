@@ -1366,3 +1366,87 @@ CREATE TABLE IF NOT EXISTS plan_shares (
   PRIMARY KEY (plan_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS plan_shares_user_id_idx ON plan_shares (user_id);
+
+-- v4 (0.3.5, 2026-09-29): audit trail, pulled forward from
+-- docs/structural-fixes.md. Logs changes to Users (account creation +
+-- role changes), Accounting (transaction create/approve/reject/delete,
+-- financial account create/update/delete, payroll run creation), and
+-- employee_details fields. One generic table, not per-table history
+-- (confirmed scope with the user).
+--
+-- entity_type/entity_id is deliberately polymorphic, NOT a real FK: the
+-- referenced row can later be deleted outright (a deleted transaction or
+-- financial account), and its audit trail must still resolve after that.
+-- changed_by IS a real FK (ON DELETE SET NULL, same convention as every
+-- other actor column in this schema). changed_by_username is ALSO stored
+-- as an immutable snapshot at write time — unlike accounting_transactions'
+-- created_by_username (a live LEFT JOIN alias), a stored snapshot is
+-- right here because an audit row must stay meaningful forever, including
+-- after changed_by goes NULL on account deletion.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id SERIAL PRIMARY KEY,
+  entity_type TEXT NOT NULL, -- 'user' | 'accounting_transaction' | 'financial_account' | 'payroll_run' | 'employee_details'
+  entity_id INTEGER NOT NULL,
+  field TEXT NOT NULL, -- column name changed, or a lifecycle marker: 'account_created' | 'created' | 'deleted'
+  old_value TEXT,
+  new_value TEXT,
+  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  changed_by_username TEXT,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_log_entity_idx ON audit_log (entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS audit_log_changed_at_idx ON audit_log (changed_at);
+
+-- v4: per-record Team/Project narrowing (docs/erp-v4-roadmap.md's
+-- "Visibility & access control" — confirmed 2026-09-30). Both nullable —
+-- untagged (the default, and every existing row) stays Department-wide
+-- visible, identical to today's behavior; nothing here changes visibility
+-- until the application code that reads these columns ships alongside it.
+-- When team_id is set, it belongs to that team's own project — the write
+-- path always fills both together from one Team/Project picker (never
+-- lets them independently contradict each other); project_id alone
+-- (team_id NULL) means "this Project as a whole, no specific Team."
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS purchase_orders_project_id_idx ON purchase_orders (project_id);
+CREATE INDEX IF NOT EXISTS purchase_orders_team_id_idx ON purchase_orders (team_id);
+
+ALTER TABLE purchase_requisitions ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE purchase_requisitions ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS purchase_requisitions_project_id_idx ON purchase_requisitions (project_id);
+CREATE INDEX IF NOT EXISTS purchase_requisitions_team_id_idx ON purchase_requisitions (team_id);
+
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS inventory_items_project_id_idx ON inventory_items (project_id);
+CREATE INDEX IF NOT EXISTS inventory_items_team_id_idx ON inventory_items (team_id);
+
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS accounting_transactions_project_id_idx ON accounting_transactions (project_id);
+CREATE INDEX IF NOT EXISTS accounting_transactions_team_id_idx ON accounting_transactions (team_id);
+
+ALTER TABLE capital_budgets ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE capital_budgets ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS capital_budgets_project_id_idx ON capital_budgets (project_id);
+CREATE INDEX IF NOT EXISTS capital_budgets_team_id_idx ON capital_budgets (team_id);
+
+ALTER TABLE issued_invoices ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE issued_invoices ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS issued_invoices_project_id_idx ON issued_invoices (project_id);
+CREATE INDEX IF NOT EXISTS issued_invoices_team_id_idx ON issued_invoices (team_id);
+
+ALTER TABLE recurring_expenses ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE recurring_expenses ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS recurring_expenses_project_id_idx ON recurring_expenses (project_id);
+CREATE INDEX IF NOT EXISTS recurring_expenses_team_id_idx ON recurring_expenses (team_id);
+
+ALTER TABLE recurring_income ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE recurring_income ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS recurring_income_project_id_idx ON recurring_income (project_id);
+CREATE INDEX IF NOT EXISTS recurring_income_team_id_idx ON recurring_income (team_id);
+
+ALTER TABLE expense_budgets ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE expense_budgets ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS expense_budgets_project_id_idx ON expense_budgets (project_id);
+CREATE INDEX IF NOT EXISTS expense_budgets_team_id_idx ON expense_budgets (team_id);

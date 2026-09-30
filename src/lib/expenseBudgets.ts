@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type ExpenseBudgetRow = {
   id: number;
@@ -9,6 +10,10 @@ export type ExpenseBudgetRow = {
   amount: string; // numeric comes back as a string from pg
   currency: string;
   actual: string; // live-computed, see the correlated subquery below
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -26,9 +31,12 @@ const BUDGET_SELECT = `
              AND t.category = b.category
              AND t.date >= b.period_start AND t.date <= b.period_end
          ), 0) AS actual,
+         b.project_id, pr.name AS project_name, b.team_id, tm.name AS team_name,
          b.created_by, u.username AS created_by_username, b.created_at
   FROM expense_budgets b
   LEFT JOIN users u ON u.id = b.created_by
+  LEFT JOIN projects pr ON pr.id = b.project_id
+  LEFT JOIN teams tm ON tm.id = b.team_id
 `;
 
 export async function listExpenseBudgets(): Promise<ExpenseBudgetRow[]> {
@@ -41,8 +49,12 @@ export async function listExpenseBudgets(): Promise<ExpenseBudgetRow[]> {
 // totalsByCurrency/blended aggregate tiles are computed over the *complete*
 // unpaginated list (same hidden-consumer shape as TransactionsListClient's
 // totals), so it keeps receiving whatever page.tsx gets from
-// listExpenseBudgets() above, threaded alongside this paginated slice.
+// listExpenseBudgets() above, threaded alongside this paginated slice. v4
+// per-record narrowing (lib/orgScope.ts) — `scope` narrows which budgets a
+// plain Officer/Team Lead/Project Head sees; pass `{kind: "all"}` for
+// Admin-level/Manager/Director.
 export async function listExpenseBudgetsPage(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<ExpenseBudgetRow>> {
@@ -51,9 +63,12 @@ export async function listExpenseBudgetsPage(
     "FROM expense_budgets b",
     ", COUNT(*) OVER() AS total_count FROM expense_budgets b"
   );
+  const scoped = scopeWhereClause(scope, "b", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<ExpenseBudgetRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY b.period_start DESC, b.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY b.period_start DESC, b.id DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -70,11 +85,26 @@ export async function createExpenseBudget(input: {
   amount: number;
   currency: string;
   createdBy: number;
+  // v4 per-record narrowing — no natural product/project link on this
+  // table, so just an optional explicit tag; defaults to untagged
+  // (Department-wide visible), same as every existing row. No picker UI
+  // wired to these yet (deliberately deferred to a later phase).
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<ExpenseBudgetRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO expense_budgets (category, period_start, period_end, amount, currency, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [input.category, input.periodStart, input.periodEnd, input.amount, input.currency, input.createdBy]
+    `INSERT INTO expense_budgets (category, period_start, period_end, amount, currency, created_by, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [
+      input.category,
+      input.periodStart,
+      input.periodEnd,
+      input.amount,
+      input.currency,
+      input.createdBy,
+      input.projectId ?? null,
+      input.teamId ?? null,
+    ]
   );
   const created = await getExpenseBudgetById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created expense budget");

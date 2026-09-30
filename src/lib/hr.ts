@@ -15,6 +15,7 @@ import { getSubordinateIds, loadOrgSnapshot } from "@/lib/orgHierarchy";
 import type { StructuralKey } from "@/lib/orgDisplay";
 import { isAdminLevel, type UserRole } from "@/lib/users";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { logFieldDiffs } from "@/lib/auditLog";
 
 // Single source of truth lives in hrDisplay.ts (client-safe — no server-only
 // imports), so client components can use it directly without pulling in `pg`.
@@ -127,6 +128,14 @@ export async function getEmployeeDetails(userId: number): Promise<EmployeeDetail
   return res.rows[0] ?? null;
 }
 
+const EMPLOYEE_DETAILS_AUDIT_FIELDS = [
+  "position", "department_id", "job_title_id", "reports_to_id", "join_date",
+  "salary", "salary_currency", "emergency_contact_name", "emergency_contact_phone",
+  "annual_leave_days", "civil_id", "civil_id_expiry", "passport_number", "passport_expiry",
+  "visa_expiry", "contract_expiry", "father_name", "religion", "country", "date_of_birth",
+  "gender", "education_level", "degree_field", "graduation_date", "years_experience", "recommended_by",
+];
+
 export async function upsertEmployeeDetails(
   userId: number,
   input: {
@@ -156,7 +165,8 @@ export async function upsertEmployeeDetails(
     graduationDate: string | null;
     yearsExperience: number | null;
     recommendedBy: string;
-  }
+  },
+  actor: { id: number; username: string }
 ): Promise<{ ok: true; employee: EmployeeDetails } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getEmployeeDetails(userId);
   if (!existing) return { ok: false, error: "User not found", notFound: true };
@@ -240,6 +250,19 @@ export async function upsertEmployeeDetails(
       input.recommendedBy,
     ]
   );
+  const newRow = {
+    position: input.position, department_id: org.departmentId, job_title_id: org.jobTitleId,
+    reports_to_id: org.reportsToId, join_date: input.joinDate, salary: input.salary,
+    salary_currency: input.salaryCurrency, emergency_contact_name: input.emergencyContactName,
+    emergency_contact_phone: input.emergencyContactPhone, annual_leave_days: input.annualLeaveDays,
+    civil_id: input.civilId, civil_id_expiry: input.civilIdExpiry, passport_number: input.passportNumber,
+    passport_expiry: input.passportExpiry, visa_expiry: input.visaExpiry, contract_expiry: input.contractExpiry,
+    father_name: input.fatherName, religion: input.religion, country: input.country,
+    date_of_birth: input.dateOfBirth, gender: input.gender, education_level: input.educationLevel,
+    degree_field: input.degreeField, graduation_date: input.graduationDate,
+    years_experience: input.yearsExperience, recommended_by: input.recommendedBy,
+  };
+  await logFieldDiffs("employee_details", userId, existing, newRow, EMPLOYEE_DETAILS_AUDIT_FIELDS, actor.id, actor.username);
   const employee = await getEmployeeDetails(userId);
   return employee ? { ok: true, employee } : { ok: false, error: "User not found", notFound: true };
 }

@@ -2,6 +2,7 @@ import { query } from "@/lib/db";
 import { getProductById, listVendorsForProduct } from "@/lib/procurement";
 import type { POStatus } from "@/lib/purchaseOrdersDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type { POStatus } from "@/lib/purchaseOrdersDisplay";
 export { PO_STATUSES, PO_STATUS_LABELS, isPOStatus } from "@/lib/purchaseOrdersDisplay";
@@ -30,6 +31,10 @@ export type PurchaseOrderRow = {
   tracking_reference: string;
   quantity_received: number | null;
   close_reason: string | null;
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -42,9 +47,12 @@ const PO_SELECT = `
          po.pricing, po.payment_terms, po.delivery_period, po.warranty, po.status,
          po.order_date, po.expected_arrival, po.received_at,
          po.carrier, po.tracking_reference, po.quantity_received, po.close_reason,
+         po.project_id, pr.name AS project_name, po.team_id, tm.name AS team_name,
          po.created_by, u.username AS created_by_username, po.created_at, po.updated_at
   FROM purchase_orders po
   LEFT JOIN users u ON u.id = po.created_by
+  LEFT JOIN projects pr ON pr.id = po.project_id
+  LEFT JOIN teams tm ON tm.id = po.team_id
 `;
 
 export async function listPurchaseOrders(): Promise<PurchaseOrderRow[]> {
@@ -55,8 +63,14 @@ export async function listPurchaseOrders(): Promise<PurchaseOrderRow[]> {
 // Paginated sibling — used only by the Procurement page's Purchase Orders
 // table (via its API route). The Dashboard's open-PO stat tile and
 // procurementReports.ts's computeProcurementReport() both need the
-// complete unpaginated list, so they keep calling listPurchaseOrders() above.
+// complete unpaginated list, so they keep calling listPurchaseOrders() above
+// — deliberately NOT scoped, since "per-record narrowing" (v4, confirmed
+// 2026-09-30) applies within an OPENED module's own list, not cross-module
+// aggregates. `scope` narrows which POs a plain Officer/Team Lead/Project
+// Head sees; omit it (or pass `{kind: "all"}`) for Admin-level/Manager/
+// Director, who see everything — see lib/orgScope.ts.
 export async function listPurchaseOrdersPage(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<PurchaseOrderRow>> {
@@ -65,9 +79,12 @@ export async function listPurchaseOrdersPage(
     "FROM purchase_orders po",
     ", COUNT(*) OVER() AS total_count FROM purchase_orders po"
   );
+  const scoped = scopeWhereClause(scope, "po", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<PurchaseOrderRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY po.created_at DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY po.created_at DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -88,7 +105,11 @@ export type CreatePurchaseOrderResult =
 // product limit), each call creates a separate PO.
 export async function createPurchaseOrderFromProduct(
   productId: number,
-  actorId: number
+  actorId: number,
+  // Defaults from the Product's own project_id (already-established
+  // precedent) when not given; a Team is optional even then — a PO can be
+  // project-level with no single Team, per lib/orgScope.ts's design.
+  teamId?: number | null
 ): Promise<CreatePurchaseOrderResult> {
   const product = await getProductById(productId);
   if (!product) return { ok: false, error: "Product not found" };
@@ -104,8 +125,8 @@ export async function createPurchaseOrderFromProduct(
     `INSERT INTO purchase_orders
        (product_id, product_name, vendor_id, vendor_name, quantity, quantity_unit,
         unit_price, shipping_cost, customs_cost, currency, pricing, payment_terms,
-        delivery_period, warranty, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        delivery_period, warranty, created_by, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      RETURNING id`,
     [
       product.id,
@@ -123,6 +144,8 @@ export async function createPurchaseOrderFromProduct(
       offering.delivery_period,
       offering.warranty,
       actorId,
+      product.project_id,
+      teamId ?? null,
     ]
   );
   const created = await getPurchaseOrderById(res.rows[0].id);

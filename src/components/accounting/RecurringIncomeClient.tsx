@@ -6,6 +6,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import RecurringIncomeFormModal from "@/components/accounting/RecurringIncomeFormModal";
 import type { RecurringIncomeRow } from "@/lib/recurringIncome";
 import type { PaginatedResult } from "@/lib/pagination";
+import type { ProjectWithTeams } from "@/lib/projects";
 import { RECURRING_EXPENSE_FREQUENCY_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -13,9 +14,13 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 
 export default function RecurringIncomeClient({
   initial,
+  projects,
   isAdmin,
 }: {
   initial: PaginatedResult<RecurringIncomeRow>;
+  // v4 per-record narrowing — feeds the New Recurring Income modal's
+  // Team/Project picker.
+  projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -116,6 +121,7 @@ export default function RecurringIncomeClient({
 
       {isAdmin && showCreate && (
         <RecurringIncomeFormModal
+          projects={projects}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);
@@ -126,6 +132,7 @@ export default function RecurringIncomeClient({
       {isAdmin && editing && (
         <RecurringIncomeFormModal
           recurring={editing}
+          projects={projects}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

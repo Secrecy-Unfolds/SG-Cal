@@ -20,10 +20,12 @@ import type { CapitalBudgetRow } from "@/lib/capitalBudgets";
 import type { InvestmentPayoutRow, InvestmentRow, InvestorRow } from "@/lib/investors";
 import type { GovernmentSupportRow, GovernmentSupporterRow } from "@/lib/governmentSupport";
 import type { ProductRow } from "@/lib/procurement";
+import type { ProjectWithTeams } from "@/lib/projects";
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
+import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
 
 type Tab = "ledger" | "payroll" | "capital" | "statements" | "invoices";
 
@@ -51,6 +53,8 @@ export default function AccountingTabs({
   invoices,
   customers,
   customersPage,
+  projects,
+  siblingTeams,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
@@ -79,6 +83,14 @@ export default function AccountingTabs({
   invoices: PaginatedResult<IssuedInvoiceRow>;
   customers: CustomerRow[];
   customersPage: PaginatedResult<CustomerRow>;
+  // v4 per-record narrowing — feeds every sub-tab's optional Team/Project
+  // picker.
+  projects: ProjectWithTeams[];
+  // v4 per-record narrowing — a Team Lead's aggregate-only summary of
+  // sibling Teams' combined counts across all 6 scoped Accounting tables
+  // (empty for anyone else). See lib/orgScope.ts's
+  // getSiblingTeamIds/getSiblingTeamCounts.
+  siblingTeams: { name: string; count: number }[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -91,6 +103,8 @@ export default function AccountingTabs({
   return (
     <div>
       <PageHeader label="ACCOUNTING" title="Accounting" />
+
+      <SiblingTeamsSummaryCard teams={siblingTeams} />
 
       <FolderTabs
         tabs={[
@@ -115,6 +129,7 @@ export default function AccountingTabs({
           financialAccounts={financialAccounts}
           financialAccountsPage={financialAccountsPage}
           closedPeriods={closedPeriods}
+          projects={projects}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           actorRole={actorRole}
@@ -129,6 +144,7 @@ export default function AccountingTabs({
           capitalBudgets={capitalBudgets}
           capitalBudgetsPage={capitalBudgetsPage}
           products={products}
+          projects={projects}
           investors={investors}
           investments={investments}
           payouts={payouts}
@@ -143,7 +159,13 @@ export default function AccountingTabs({
         <StatementsClient baseCurrency={baseCurrency} exchangeRateSnapshot={exchangeRateSnapshot} />
       )}
       {tab === "invoices" && (
-        <InvoicesPanel invoices={invoices} customers={customers} customersPage={customersPage} isAdmin={isAdmin} />
+        <InvoicesPanel
+          invoices={invoices}
+          customers={customers}
+          customersPage={customersPage}
+          projects={projects}
+          isAdmin={isAdmin}
+        />
       )}
     </div>
   );

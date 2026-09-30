@@ -1,11 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import type { ProjectWithTeams } from "@/lib/projects";
+import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
-export default function RequisitionFormModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export default function RequisitionFormModal({
+  projects,
+  onClose,
+  onSaved,
+}: {
+  projects: ProjectWithTeams[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [productName, setProductName] = useState("");
   const [description, setDescription] = useState("");
   const [quantityNeeded, setQuantityNeeded] = useState(1);
@@ -13,6 +23,7 @@ export default function RequisitionFormModal({ onClose, onSaved }: { onClose: ()
   const [justification, setJustification] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,6 +43,8 @@ export default function RequisitionFormModal({ onClose, onSaved }: { onClose: ()
           quantityNeeded,
           quantityUnit,
           justification,
+          projectId: teamProject.projectId,
+          teamId: teamProject.teamId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -109,6 +122,8 @@ export default function RequisitionFormModal({ onClose, onSaved }: { onClose: ()
             placeholder="Why this is needed"
           />
         </div>
+
+        <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 

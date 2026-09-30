@@ -3,6 +3,7 @@ import { getTransactionById } from "@/lib/accounting";
 import type { RecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type RecurringIncomeRow = {
   id: number;
@@ -13,6 +14,10 @@ export type RecurringIncomeRow = {
   frequency: RecurringExpenseFrequency;
   next_run_date: string; // "YYYY-MM-DD"
   active: boolean;
+  project_id: number | null;
+  project_name: string | null;
+  team_id: number | null;
+  team_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -21,15 +26,22 @@ export type RecurringIncomeRow = {
 
 const RECURRING_SELECT = `
   SELECT r.id, r.description, r.category, r.amount, r.currency, r.frequency, r.next_run_date, r.active,
+         r.project_id, pr.name AS project_name, r.team_id, tm.name AS team_name,
          r.created_by, u.username AS created_by_username, r.created_at, r.updated_at
   FROM recurring_income r
   LEFT JOIN users u ON u.id = r.created_by
+  LEFT JOIN projects pr ON pr.id = r.project_id
+  LEFT JOIN teams tm ON tm.id = r.team_id
 `;
 
 // No other call site needs the full list (verified by grep —
 // processRecurringIncome below runs its own due-rows query directly) —
-// converts in place, no `...Page` sibling needed.
+// converts in place, no `...Page` sibling needed. v4 per-record narrowing
+// (lib/orgScope.ts) — `scope` narrows which rows a plain Officer/Team
+// Lead/Project Head sees; pass `{kind: "all"}` for Admin-level/Manager/
+// Director.
 export async function listRecurringIncome(
+  scope: RecordScope,
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
 ): Promise<PaginatedResult<RecurringIncomeRow>> {
@@ -38,9 +50,12 @@ export async function listRecurringIncome(
     "FROM recurring_income r",
     ", COUNT(*) OVER() AS total_count FROM recurring_income r"
   );
+  const scoped = scopeWhereClause(scope, "r", 3);
+  const where = scoped ? `WHERE ${scoped.clause}` : "";
+  const params = scoped ? [limit, offset, ...scoped.params] : [limit, offset];
   const res = await query<RecurringIncomeRow & { total_count: string }>(
-    `${selectWithCount} ORDER BY r.next_run_date ASC, r.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset]
+    `${selectWithCount} ${where} ORDER BY r.next_run_date ASC, r.id DESC LIMIT $1 OFFSET $2`,
+    params
   );
   return fromWindowedRows(res.rows);
 }
@@ -58,11 +73,27 @@ export async function createRecurringIncome(input: {
   frequency: RecurringExpenseFrequency;
   nextRunDate: string;
   createdBy: number;
+  // v4 per-record narrowing — no natural product/project link on this
+  // table, so just an optional explicit tag; defaults to untagged
+  // (Department-wide visible), same as every existing row. No picker UI
+  // wired to these yet (deliberately deferred to a later phase).
+  projectId?: number | null;
+  teamId?: number | null;
 }): Promise<RecurringIncomeRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO recurring_income (description, category, amount, currency, frequency, next_run_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [input.description, input.category, input.amount, input.currency, input.frequency, input.nextRunDate, input.createdBy]
+    `INSERT INTO recurring_income (description, category, amount, currency, frequency, next_run_date, created_by, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [
+      input.description,
+      input.category,
+      input.amount,
+      input.currency,
+      input.frequency,
+      input.nextRunDate,
+      input.createdBy,
+      input.projectId ?? null,
+      input.teamId ?? null,
+    ]
   );
   const created = await getRecurringIncomeById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created recurring income");

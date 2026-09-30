@@ -4,7 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { getPlanById } from "@/lib/plans";
 import { listStepsForPlan } from "@/lib/planSteps";
 import { getMilestoneById, listMilestonesForStrategy, listStagesForMilestone } from "@/lib/planMilestones";
-import { getMilestoneProgressForMilestones, getPlanProgress } from "@/lib/planProgress";
+import { getMilestoneProgressForMilestones, getPlanProgress, getStrategyProgress } from "@/lib/planProgress";
 import { canUserViewPlan } from "@/lib/planShares";
 import { getFloorForMilestone, getFloorForPlanStart, getFloorForSteps } from "@/lib/planStartRules";
 import { buildStrategyGraph } from "@/lib/planGraphData";
@@ -29,16 +29,18 @@ export default async function PlanDetailPage({ params }: { params: { id: string 
 
   if (plan.plan_type === "strategy") {
     const milestones = await listMilestonesForStrategy(id);
-    const [progressByMilestone, graphMilestones, milestoneStartFloor] = await Promise.all([
+    const [progressByMilestone, graphMilestones, milestoneStartFloor, overall] = await Promise.all([
       getMilestoneProgressForMilestones(milestones.map((m) => m.id)),
       buildStrategyGraph(milestones),
       getFloorForMilestone(id),
+      getStrategyProgress(id),
     ]);
     return (
       <StrategyDetailClient
         plan={plan}
         milestones={milestones}
         progressByMilestone={progressByMilestone}
+        overall={overall}
         graphMilestones={graphMilestones}
         milestoneStartFloor={milestoneStartFloor}
         isAdmin={isAdmin}
