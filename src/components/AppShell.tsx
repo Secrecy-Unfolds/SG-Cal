@@ -24,11 +24,14 @@ import {
   User,
   UserCog,
   Users as UsersIcon,
+  ShoppingCart,
+  Target,
   Wallet,
   X,
 } from "lucide-react";
 import type { UserRole } from "@/lib/users";
 import type { DepartmentRow } from "@/lib/orgDisplay";
+import { GROUPED_CHIEF_VALUES, directorLabel } from "@/lib/orgDisplay";
 import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import type { ProjectRow, TeamRow } from "@/lib/projectDisplay";
 import RadarBackground from "@/components/hud/RadarBackground";
@@ -60,6 +63,11 @@ const GLOBAL_NAV_ITEMS = [
   { href: "/audit", label: "Audit Log", icon: History, adminOnly: true, superAdminOnly: false },
   { href: "/projects", label: "Projects", icon: FolderKanban, adminOnly: true, superAdminOnly: false },
   { href: "/plans", label: "Plans & Strategy", icon: GitBranch, adminOnly: false, superAdminOnly: false },
+  // Shown only to Admin-level or someone with at least one direct report
+  // (src/lib/kpi.ts's hasManagerialRole) — a per-user check the static
+  // adminOnly/superAdminOnly flags below can't express, so it's filtered
+  // separately in visibleItems using the canSeeKpis prop.
+  { href: "/kpis", label: "KPIs", icon: Target, adminOnly: false, superAdminOnly: false },
   { href: "/settings", label: "Settings", icon: SettingsIcon, adminOnly: false, superAdminOnly: true },
   { href: "/profile", label: "Profile", icon: User, adminOnly: false, superAdminOnly: false },
 ];
@@ -69,6 +77,7 @@ const MODULE_ICONS: Record<ModuleKey, typeof Package> = {
   inventory: Boxes,
   accounting: Wallet,
   hr: UserCog,
+  sales: ShoppingCart,
 };
 
 const MODULE_HREF: Record<ModuleKey, string> = {
@@ -76,6 +85,7 @@ const MODULE_HREF: Record<ModuleKey, string> = {
   inventory: "/inventory",
   accounting: "/accounting",
   hr: "/hr",
+  sales: "/sales",
 };
 
 function isActive(pathname: string, href: string): boolean {
@@ -155,6 +165,7 @@ function DepartmentSwitcher({
   onSwitch: (id: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -191,6 +202,34 @@ function DepartmentSwitcher({
 
   const active = departments.find((d) => d.id === activeDeptId) ?? null;
 
+  // Departments under a Director position (the CTO's and Head of Engineering's)
+  // show as one Director entry each, not as their departments. Each entry opens
+  // that Director's dashboard. Every other department stays a flat entry.
+  const isGrouped = (d: DepartmentRow) =>
+    d.director_position !== null && GROUPED_CHIEF_VALUES.includes(d.chief_officer ?? "");
+  const positions = [
+    ...new Set(departments.filter(isGrouped).map((d) => d.director_position as string)),
+  ];
+  const flatDepts = departments.filter((d) => !isGrouped(d));
+
+  const deptButton = (d: DepartmentRow) => (
+    <button
+      key={`dept-${d.id}`}
+      type="button"
+      onClick={() => {
+        setOpen(false);
+        onSwitch(d.id);
+      }}
+      className={`w-full text-left px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+        d.id === activeDeptId
+          ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
+          : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+      }`}
+    >
+      {d.name}
+    </button>
+  );
+
   return (
     <div ref={rootRef} className="relative inline-flex">
       <span className="btn-glow inline-flex">
@@ -207,23 +246,20 @@ function DepartmentSwitcher({
 
       {open && (
         <div className="absolute right-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1">
-          {departments.map((d) => (
+          {positions.map((position) => (
             <button
-              key={d.id}
+              key={`director-${position}`}
               type="button"
               onClick={() => {
                 setOpen(false);
-                onSwitch(d.id);
+                router.push(`/directors/${encodeURIComponent(position)}`);
               }}
-              className={`w-full text-left px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
-                d.id === activeDeptId
-                  ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
-                  : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
-              }`}
+              className="w-full text-left px-4 py-2 text-sm font-mono uppercase tracking-wide text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
             >
-              {d.name}
+              {directorLabel(position)}
             </button>
           ))}
+          {flatDepts.map((d) => deptButton(d))}
         </div>
       )}
     </div>
@@ -372,12 +408,17 @@ export default function AppShell({
   appVersion,
   moduleKeys = [],
   departments = [],
+  canSeeKpis = false,
   children,
 }: {
   session: { uid: number; username: string; role: UserRole };
   pictureUrl?: string | null;
   presentCount?: number;
   appVersion?: string;
+  // Whether the "KPIs" nav item shows: Admin-level, or a plain user with at
+  // least one direct report (src/lib/kpi.ts's hasManagerialRole) — computed
+  // in layout.tsx since it needs a DB check the static nav list can't do.
+  canSeeKpis?: boolean;
   // Organization structure Phase 4: the modules this person's own
   // Department maps to (empty for Admin-level — they bypass this
   // entirely below via `isAdmin`, and for a plain user with no
@@ -477,7 +518,10 @@ export default function AppShell({
   }
 
   const visibleItems = GLOBAL_NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || isAdmin) && (!item.superAdminOnly || isSuperAdmin)
+    (item) =>
+      (!item.adminOnly || isAdmin) &&
+      (!item.superAdminOnly || isSuperAdmin) &&
+      (item.href !== "/kpis" || canSeeKpis)
   );
   const activeItem = visibleItems.find((item) => isActive(pathname, item.href));
 

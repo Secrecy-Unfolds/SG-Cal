@@ -32,6 +32,12 @@ export type DepartmentRow = {
   manager_username: string | null;
   director_id: number | null;
   director_username: string | null;
+  // The hierarchy's Director position this Department sits under (e.g.
+  // "Director of AI & Data"), or null. The department switcher groups the
+  // departments that have one under a single entry per position.
+  director_position: string | null;
+  // The chief officer this Department reports up to (see CHIEF_OFFICERS).
+  chief_officer: string | null;
   member_count: number;
   // Organization structure Phase 4 — the ERP modules this Department's
   // plain (non-Admin-level) members get VIEW-only access to.
@@ -55,3 +61,27 @@ export type OrgChartNode = {
   department: string;
   children: OrgChartNode[];
 };
+
+// The four chief officers, keyed by the value stored in departments.chief_officer.
+// `slug` is the URL segment for /chief-officers/[slug].
+export const CHIEF_OFFICERS = [
+  { value: "CTO", slug: "cto", title: "Chief Technology Officer" },
+  { value: "Head of Engineering", slug: "head-of-engineering", title: "Head of Engineering" },
+  { value: "COO", slug: "coo", title: "Chief Operating Officer" },
+  { value: "CFO", slug: "cfo", title: "Chief Financial Officer" },
+] as const;
+
+export function chiefOfficerBySlug(slug: string) {
+  return CHIEF_OFFICERS.find((c) => c.slug === slug) ?? null;
+}
+
+// Only these chiefs' Departments are grouped under Director entries in the
+// department switcher. The COO's and CFO's Departments stay flat there.
+export const GROUPED_CHIEF_VALUES: readonly string[] = ["CTO", "Head of Engineering"];
+
+// A Director position as shown in the department switcher and on the Director
+// dashboard, without the word "Director": "Director of AI & Data" → "AI & Data",
+// "Director, Engineering & R&D" → "Engineering & R&D".
+export function directorLabel(position: string): string {
+  return position.replace(/^Director(,| of)?\s*/, "");
+}

@@ -7,6 +7,8 @@ import ProfileDetailsForm from "@/components/ProfileDetailsForm";
 import ProfileForm from "@/components/ProfileForm";
 import MyHRCard from "@/components/MyHRCard";
 import MyTeamCard from "@/components/hr/MyTeamCard";
+import MyKPIsCard from "@/components/kpi/MyKPIsCard";
+import { hasAnyKpis } from "@/lib/kpi";
 import NotificationPreferencesForm from "@/components/NotificationPreferencesForm";
 import PageHeader from "@/components/hud/PageHeader";
 
@@ -20,7 +22,10 @@ export default async function ProfilePage() {
   // "My Team" (0.2.17): shown only if this person has at least one
   // subordinate in the reporting chain — a Department's Manager/Director, a
   // Project Head, or a Team Lead. Most employees have none.
-  const subordinatesPage = await listSubordinatesWithDetailsPage(session.uid, 1, DEFAULT_PAGE_SIZE);
+  const [subordinatesPage, showKpis] = await Promise.all([
+    listSubordinatesWithDetailsPage(session.uid, 1, DEFAULT_PAGE_SIZE),
+    hasAnyKpis(session.uid),
+  ]);
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -28,6 +33,7 @@ export default async function ProfilePage() {
       <ProfileDetailsForm user={user} />
       <MyHRCard userId={user.id} />
       {subordinatesPage.total > 0 && <MyTeamCard initial={subordinatesPage} />}
+      {showKpis && <MyKPIsCard />}
       <ProfileForm />
       <NotificationPreferencesForm role={session.role} />
     </div>

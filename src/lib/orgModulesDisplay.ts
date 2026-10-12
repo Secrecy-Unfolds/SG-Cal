@@ -6,7 +6,7 @@
 // Deliberately only the four "line of business" modules — Organization and
 // Projects stay Admin-level-only regardless of department, since they're
 // structural/admin surfaces, not something a Department "does".
-export const MODULE_KEYS = ["procurement", "inventory", "accounting", "hr"] as const;
+export const MODULE_KEYS = ["procurement", "inventory", "accounting", "hr", "sales"] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -14,6 +14,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   inventory: "Inventory",
   accounting: "Accounting",
   hr: "HR",
+  sales: "Sales",
 };
 
 export function isModuleKey(value: unknown): value is ModuleKey {

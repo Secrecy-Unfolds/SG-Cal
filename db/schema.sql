@@ -1450,3 +1450,248 @@ ALTER TABLE expense_budgets ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENC
 ALTER TABLE expense_budgets ADD COLUMN IF NOT EXISTS team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS expense_budgets_project_id_idx ON expense_budgets (project_id);
 CREATE INDEX IF NOT EXISTS expense_budgets_team_id_idx ON expense_budgets (team_id);
+
+-- 0.3.13: Organization hierarchy v2 (docs/company-hierarchy.md) — the 43-department
+-- list. Adds the 23 new departments: 14 engineering departments under the
+-- Head of Engineering, which replace the seeded "Engineering" row, and 9
+-- software-side departments under the Chief Technology Officer.
+-- "Engineering" is removed only when nothing points at it (employees,
+-- projects); otherwise it is left in place for an Admin to reassign and delete.
+-- Named Chief Officer and Director roles are NOT new job titles: the
+-- structural `chief_officer` key is unique, so each person keeps the generic
+-- title and records their specific role in the free-text `position` field.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'org_hierarchy_v2_departments') THEN
+    INSERT INTO departments (name) VALUES
+      ('Research & Development'), ('Systems Engineering'), ('Marine & Mechanical Engineering'),
+      ('Embedded, Mission Computing, Software, Control & Communications'),
+      ('Precision Manufacturing & CNC'), ('Metal Fabrication & Structural Manufacturing'),
+      ('Composite Manufacturing'), ('Electronics & Embedded Hardware'),
+      ('Electrical, Power & Harness Systems'), ('Battery Assembly, Integration & Testing'),
+      ('Payload Integration'), ('System Integration'), ('Testing & Verification'),
+      ('Marine Validation & Field Testing'),
+      ('Software for Operations'), ('DevOps / Platform Engineering'), ('Software QA & Testing'),
+      ('Software R&D'), ('Digital Operating Systems'), ('Communication Systems'),
+      ('Data Engineering'), ('Swarm Intelligence'), ('Autonomous Navigation')
+    ON CONFLICT DO NOTHING;
+
+    DELETE FROM departments d
+      WHERE lower(d.name) = 'engineering'
+        AND NOT EXISTS (SELECT 1 FROM employee_details e WHERE e.department_id = d.id)
+        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.department_id = d.id);
+
+    INSERT INTO one_time_migrations (key) VALUES ('org_hierarchy_v2_departments');
+  END IF;
+END $$;
+
+-- 0.3.15: the 14 engineering departments carry an "(Eng)" prefix, and the
+-- "Embedded, Mission Computing, Software, Control & Communications" department
+-- is named by its abbreviation, EMSC. Renames the rows created by
+-- org_hierarchy_v2_departments. A rename only happens when the old name exists
+-- and the new one doesn't, so an existing department is never duplicated.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'org_hierarchy_v3_eng_prefix') THEN
+    UPDATE departments d SET name = m.new_name, updated_at = now()
+      FROM (VALUES
+        ('Research & Development', '(Eng) Research & Development'),
+        ('Systems Engineering', '(Eng) Systems Engineering'),
+        ('Marine & Mechanical Engineering', '(Eng) Marine & Mechanical Engineering'),
+        ('Embedded, Mission Computing, Software, Control & Communications', '(Eng) EMSC'),
+        ('Precision Manufacturing & CNC', '(Eng) Precision Manufacturing & CNC'),
+        ('Metal Fabrication & Structural Manufacturing', '(Eng) Metal Fabrication & Structural Manufacturing'),
+        ('Composite Manufacturing', '(Eng) Composite Manufacturing'),
+        ('Electronics & Embedded Hardware', '(Eng) Electronics & Embedded Hardware'),
+        ('Electrical, Power & Harness Systems', '(Eng) Electrical, Power & Harness Systems'),
+        ('Battery Assembly, Integration & Testing', '(Eng) Battery Assembly, Integration & Testing'),
+        ('Payload Integration', '(Eng) Payload Integration'),
+        ('System Integration', '(Eng) System Integration'),
+        ('Testing & Verification', '(Eng) Testing & Verification'),
+        ('Marine Validation & Field Testing', '(Eng) Marine Validation & Field Testing')
+      ) AS m(old_name, new_name)
+      WHERE d.name = m.old_name
+        AND NOT EXISTS (SELECT 1 FROM departments x WHERE lower(x.name) = lower(m.new_name));
+
+    INSERT INTO one_time_migrations (key) VALUES ('org_hierarchy_v3_eng_prefix');
+  END IF;
+END $$;
+
+-- 0.3.16: the Director position a Department sits under in the hierarchy
+-- (docs/company-hierarchy.md). Set only for the CTO's and Head of Engineering's
+-- departments; the department switcher groups those under one entry per
+-- Director position. Every other department leaves it NULL and stays flat.
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS director_position TEXT;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'org_hierarchy_v4_director_positions') THEN
+    UPDATE departments d SET director_position = m.position
+      FROM (VALUES
+        ('IT', 'Director of IT & Infrastructure'),
+        ('Cybersecurity', 'Director of IT & Infrastructure'),
+        ('Business Intelligence', 'Director of IT & Infrastructure'),
+        ('AI', 'Director of AI & Data'),
+        ('Data Engineering', 'Director of AI & Data'),
+        ('Swarm Intelligence', 'Director of AI & Data'),
+        ('Autonomous Navigation', 'Director of AI & Data'),
+        ('Software for Operations', 'Director of Enterprise Software'),
+        ('DevOps / Platform Engineering', 'Director of Enterprise Software'),
+        ('Software QA & Testing', 'Director of Enterprise Software'),
+        ('Software R&D', 'Director of Software R&D'),
+        ('Digital Operating Systems', 'Director of Software R&D'),
+        ('Communication Systems', 'Director of Software R&D'),
+        ('(Eng) Research & Development', 'Director, Engineering & R&D'),
+        ('(Eng) Systems Engineering', 'Director, Engineering & R&D'),
+        ('(Eng) Marine & Mechanical Engineering', 'Director, Engineering & R&D'),
+        ('(Eng) EMSC', 'Director, Engineering & R&D'),
+        ('(Eng) Precision Manufacturing & CNC', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Metal Fabrication & Structural Manufacturing', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Composite Manufacturing', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Electronics & Embedded Hardware', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Electrical, Power & Harness Systems', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Battery Assembly, Integration & Testing', 'Director, Manufacturing & Fabrication'),
+        ('(Eng) Payload Integration', 'Director, Integration, Test & Validation'),
+        ('(Eng) System Integration', 'Director, Integration, Test & Validation'),
+        ('(Eng) Testing & Verification', 'Director, Integration, Test & Validation'),
+        ('(Eng) Marine Validation & Field Testing', 'Director, Integration, Test & Validation')
+      ) AS m(dept_name, position)
+      WHERE lower(d.name) = lower(m.dept_name);
+
+    INSERT INTO one_time_migrations (key) VALUES ('org_hierarchy_v4_director_positions');
+  END IF;
+END $$;
+
+-- 0.3.18: Sales module. Customers and invoices already live in Accounting
+-- (customers, issued_invoices); a sales order is what turns into an invoice.
+-- Draft -> confirmed -> invoiced, or cancelled from draft/confirmed. Invoicing
+-- posts a real issued invoice through createInvoice() and links it back here.
+ALTER TABLE department_modules DROP CONSTRAINT IF EXISTS department_modules_module_key_check;
+ALTER TABLE department_modules ADD CONSTRAINT department_modules_module_key_check
+  CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales'));
+
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id SERIAL PRIMARY KEY,
+  order_number TEXT NOT NULL DEFAULT '',
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'invoiced', 'cancelled')),
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  order_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  notes TEXT NOT NULL DEFAULT '',
+  invoice_id INTEGER REFERENCES issued_invoices(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sales_orders_number_idx ON sales_orders (order_number);
+CREATE INDEX IF NOT EXISTS sales_orders_customer_idx ON sales_orders (customer_id);
+CREATE INDEX IF NOT EXISTS sales_orders_status_idx ON sales_orders (status);
+
+CREATE TABLE IF NOT EXISTS sales_order_items (
+  id SERIAL PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+  description TEXT NOT NULL DEFAULT '',
+  quantity NUMERIC(12, 2) NOT NULL DEFAULT 1,
+  unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  line_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS sales_order_items_order_idx ON sales_order_items (order_id);
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'sales_module_seed') THEN
+    INSERT INTO department_modules (department_id, module_key)
+      SELECT id, 'sales' FROM departments WHERE lower(name) = 'sales'
+    ON CONFLICT DO NOTHING;
+    INSERT INTO one_time_migrations (key) VALUES ('sales_module_seed');
+  END IF;
+END $$;
+
+-- 0.3.19: the chief officer each Department reports up to (docs/company-hierarchy.md),
+-- for the Chief Officer dashboards. director_position is also filled for the COO's
+-- and CFO's Departments (it was set only for CTO's and Head of Engineering's before).
+-- The department switcher still groups only the CTO's and Head of Engineering's.
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS chief_officer TEXT;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'org_hierarchy_v5_chief_officers') THEN
+    UPDATE departments d SET chief_officer = m.chief, director_position = COALESCE(d.director_position, m.position)
+      FROM (VALUES
+        ('Production', 'COO', 'Director of Operations'),
+        ('Maintenance', 'COO', 'Director of Operations'),
+        ('Quality Assurance', 'COO', 'Director of Operations'),
+        ('Logistics', 'COO', 'Director of Operations'),
+        ('HSE', 'COO', 'Director of Operations'),
+        ('HR', 'COO', 'Director of People'),
+        ('Marketing', 'COO', 'Director of Commercial & Customer'),
+        ('Sales', 'COO', 'Director of Commercial & Customer'),
+        ('Customer Service', 'COO', 'Director of Commercial & Customer'),
+        ('Accounting', 'CFO', 'Director of Finance'),
+        ('Procurement', 'CFO', 'Director of Supply Chain & Value'),
+        ('Inventory Management', 'CFO', 'Director of Supply Chain & Value'),
+        ('Investor & Government Relations', 'CFO', 'Director of Corporate Affairs & Governance'),
+        ('Legal', 'CFO', 'Director of Corporate Affairs & Governance'),
+        ('Public Relations', 'CFO', 'Director of Corporate Affairs & Governance'),
+        ('Internal Audit', 'CFO', 'Director of Corporate Affairs & Governance'),
+        ('IT', 'CTO', NULL), ('Cybersecurity', 'CTO', NULL), ('Business Intelligence', 'CTO', NULL),
+        ('AI', 'CTO', NULL), ('Data Engineering', 'CTO', NULL), ('Swarm Intelligence', 'CTO', NULL),
+        ('Autonomous Navigation', 'CTO', NULL), ('Software for Operations', 'CTO', NULL),
+        ('DevOps / Platform Engineering', 'CTO', NULL), ('Software QA & Testing', 'CTO', NULL),
+        ('Software R&D', 'CTO', NULL), ('Digital Operating Systems', 'CTO', NULL),
+        ('Communication Systems', 'CTO', NULL),
+        ('(Eng) Research & Development', 'Head of Engineering', NULL),
+        ('(Eng) Systems Engineering', 'Head of Engineering', NULL),
+        ('(Eng) Marine & Mechanical Engineering', 'Head of Engineering', NULL),
+        ('(Eng) EMSC', 'Head of Engineering', NULL),
+        ('(Eng) Precision Manufacturing & CNC', 'Head of Engineering', NULL),
+        ('(Eng) Metal Fabrication & Structural Manufacturing', 'Head of Engineering', NULL),
+        ('(Eng) Composite Manufacturing', 'Head of Engineering', NULL),
+        ('(Eng) Electronics & Embedded Hardware', 'Head of Engineering', NULL),
+        ('(Eng) Electrical, Power & Harness Systems', 'Head of Engineering', NULL),
+        ('(Eng) Battery Assembly, Integration & Testing', 'Head of Engineering', NULL),
+        ('(Eng) Payload Integration', 'Head of Engineering', NULL),
+        ('(Eng) System Integration', 'Head of Engineering', NULL),
+        ('(Eng) Testing & Verification', 'Head of Engineering', NULL),
+        ('(Eng) Marine Validation & Field Testing', 'Head of Engineering', NULL)
+      ) AS m(dept_name, chief, position)
+      WHERE lower(d.name) = lower(m.dept_name);
+
+    INSERT INTO one_time_migrations (key) VALUES ('org_hierarchy_v5_chief_officers');
+  END IF;
+END $$;
+
+-- 0.3.23: KPI system, Phase 1 (docs/erp-v5-roadmap.md "HR: KPI / Performance
+-- system"). `kpi_periods` is a fixed review cycle (e.g. "Q1 2027"), Admin-level
+-- opens one, Super-Admin-only reopens a closed one (same shape as Accounting's
+-- period closing). `kpis` is one goal for one employee in one period, set by
+-- their manager in the reporting chain (a DIRECT report only — see
+-- src/lib/kpi.ts's isDirectReportOf, not the whole subtree) or by Admin-level
+-- as a fallback. Scoring columns exist now but have no UI yet — that's Phase 2.
+CREATE TABLE IF NOT EXISTS kpi_periods (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS kpi_periods_name_lower_idx ON kpi_periods (lower(name));
+
+CREATE TABLE IF NOT EXISTS kpis (
+  id SERIAL PRIMARY KEY,
+  period_id INTEGER NOT NULL REFERENCES kpi_periods(id) ON DELETE CASCADE,
+  employee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  set_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  target TEXT NOT NULL DEFAULT '',
+  weight NUMERIC(6, 2),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scored')),
+  score NUMERIC(4, 2) CHECK (score IS NULL OR (score >= 1 AND score <= 5)),
+  score_comment TEXT NOT NULL DEFAULT '',
+  scored_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  scored_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS kpis_period_idx ON kpis (period_id);
+CREATE INDEX IF NOT EXISTS kpis_employee_idx ON kpis (employee_id);

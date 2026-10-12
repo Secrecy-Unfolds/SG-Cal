@@ -7,7 +7,8 @@ import OrgChartClient from "@/components/organization/OrgChartClient";
 import TeamsManager from "@/components/projects/TeamsManager";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
-import type { DepartmentRow, JobTitleRow, OrgChartNode } from "@/lib/orgDisplay";
+import Link from "next/link";
+import { CHIEF_OFFICERS, type DepartmentRow, type JobTitleRow, type OrgChartNode } from "@/lib/orgDisplay";
 import type { TeamRow } from "@/lib/projectDisplay";
 import type { PaginatedResult } from "@/lib/pagination";
 
@@ -42,6 +43,24 @@ export default function OrganizationTabs({
   return (
     <div>
       <PageHeader label="ORGANIZATION" title="Organization" />
+      <div className="flex flex-wrap gap-2 mb-4 text-xs">
+        <Link
+          href="/ceo"
+          className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
+        >
+          CEO overview
+        </Link>
+        <span className="text-black/40 dark:text-white/40 uppercase tracking-wide self-center mr-1">Chief Officers</span>
+        {CHIEF_OFFICERS.map((c) => (
+          <Link
+            key={c.slug}
+            href={`/chief-officers/${c.slug}`}
+            className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
+          >
+            {c.title}
+          </Link>
+        ))}
+      </div>
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
       {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
       {tab === "titles" && <JobTitlesClient titles={titles} />}

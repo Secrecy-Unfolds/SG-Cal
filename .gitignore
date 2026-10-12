@@ -8,3 +8,5 @@ docs/
 .vercel
 .env*
 gr*fy*ut
+C*.md
+.c*e

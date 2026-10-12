@@ -4,6 +4,7 @@ import { getUserById, isAdminLevel } from "@/lib/users";
 import { listAllAttendance } from "@/lib/hr";
 import { getModuleKeysForUser } from "@/lib/orgModules";
 import { getDepartmentById, getMyDepartmentId, listDepartments, listDepartmentsDirectedBy } from "@/lib/org";
+import { hasManagerialRole } from "@/lib/kpi";
 import { toMuscatDateInput } from "@/lib/time";
 import AppShell from "@/components/AppShell";
 import packageJson from "../../../package.json";
@@ -37,6 +38,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // via NAV_ITEMS' own isAdmin bypass), so skip the query for them.
   const moduleKeys = isAdminLevel(session.role) ? [] : await getModuleKeysForUser(session.uid);
 
+  // "KPIs" nav item: Admin-level always sees it; a plain user only if they
+  // hold a role that places someone directly under them.
+  const canSeeKpis = isAdminLevel(session.role) ? true : await hasManagerialRole(session.uid);
+
   // v4 Department-scoped navigation: the Department switcher's candidate
   // list. Admin-level gets every Department (a real switcher). A plain user
   // gets their own Department (if any) plus every Department they Direct —
@@ -65,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       appVersion={packageJson.version}
       moduleKeys={moduleKeys}
       departments={departments}
+      canSeeKpis={canSeeKpis}
     >
       {children}
     </AppShell>

@@ -253,7 +253,7 @@ export async function validateStructuralRoleHolder(
 
 const DEPARTMENT_SELECT = `
   SELECT d.id, d.name, d.description, d.manager_id, mu.username AS manager_username,
-         d.director_id, du.username AS director_username,
+         d.director_id, du.username AS director_username, d.director_position, d.chief_officer,
          (SELECT COUNT(*)::int FROM employee_details ed WHERE ed.department_id = d.id) AS member_count,
          COALESCE(
            (SELECT json_agg(dm.module_key ORDER BY dm.module_key) FROM department_modules dm WHERE dm.department_id = d.id),
