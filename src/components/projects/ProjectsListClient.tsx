@@ -21,10 +21,15 @@ export default function ProjectsListClient({
   initial,
   departments,
   users,
+  isAdmin,
 }: {
   initial: PaginatedResult<ProjectRow>;
   departments: Pick<DepartmentRow, "id" | "name">[];
   users: { id: number; username: string }[];
+  // Navigation redesign (2026-10-12): false for a non-admin viewer who
+  // reached this page via having more than one Department — view-only,
+  // no create.
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
@@ -46,15 +51,17 @@ export default function ProjectsListClient({
   return (
     <div>
       <PageHeader label="ORGANIZATION" title="Projects">
-        <span className="btn-glow inline-block">
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
-          >
-            + New project
-          </button>
-        </span>
+        {isAdmin && (
+          <span className="btn-glow inline-block">
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
+            >
+              + New project
+            </button>
+          </span>
+        )}
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap gap-1.5">
@@ -78,7 +85,11 @@ export default function ProjectsListClient({
 
       {pageItems.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
-          {statusFilter === "all" && totalCount === 0 ? "No projects yet — create the first one." : "No projects with that status."}
+          {statusFilter === "all" && totalCount === 0
+            ? isAdmin
+              ? "No projects yet — create the first one."
+              : "No projects yet."
+            : "No projects with that status."}
         </p>
       ) : (
         <>

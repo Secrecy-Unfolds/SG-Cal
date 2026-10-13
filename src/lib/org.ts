@@ -329,6 +329,21 @@ export async function listDepartmentsDirectedBy(userId: number): Promise<Departm
   return res.rows;
 }
 
+// A non-admin person's reachable Departments: their own (if any) plus every
+// one they Direct, deduplicated — a Director isn't placed in a Department
+// themselves, so without the directed half their directed Departments would
+// never appear here. Admin-level doesn't use this — they see every
+// Department via listDepartments(). Shared by layout.tsx's switcher and
+// anything else gating on "has more than one Department" (e.g. a
+// non-admin's access to the Projects list).
+export async function listDepartmentsForUser(userId: number): Promise<DepartmentRow[]> {
+  const [myDepartmentId, directed] = await Promise.all([getMyDepartmentId(userId), listDepartmentsDirectedBy(userId)]);
+  const own = myDepartmentId !== null ? await getDepartmentById(myDepartmentId) : null;
+  const all = own ? [own, ...directed] : directed;
+  const seen = new Set<number>();
+  return all.filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)));
+}
+
 // Naming a Manager places them in that Department and gives them the Manager
 // title; naming a Director gives the Director title (a Director sits above
 // several Departments, so no Department is set for them). Whoever held the

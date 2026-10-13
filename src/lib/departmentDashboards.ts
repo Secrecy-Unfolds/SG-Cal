@@ -11,9 +11,12 @@ import type { DepartmentRow } from "@/lib/orgDisplay";
 import type { ProjectRow } from "@/lib/projectDisplay";
 
 // Custom panels for the departments that have real data behind them: one per
-// module the Department maps to, plus a Projects panel when it has any. A
-// Department with neither keeps the generic page. Each panel is a title and a
-// list of figures; money is always shown per currency.
+// module the Department maps to, plus a Projects panel for every Department
+// (2026-10-12: always shown now, even with zero projects, same as the module
+// panels — previously hidden when a Department had none). A Department with
+// no mapped modules still gets the Projects panel and keeps the generic page
+// otherwise. Each panel is a title and a list of figures; money is always
+// shown per currency.
 
 export type PanelStat = { label: string; value: string | number };
 export type DepartmentPanel = { title: string; href?: string; stats: PanelStat[] };
@@ -157,6 +160,9 @@ export async function getDepartmentPanels(department: DepartmentRow, projects: P
   const order = ["hr", "accounting", "procurement", "inventory", "sales"];
   const modules = order.filter((k) => department.module_keys.includes(k as DepartmentRow["module_keys"][number]));
   const panels = await Promise.all(modules.map((k) => MODULE_PANEL[k]()));
-  if (projects.length > 0) panels.push(projectsPanel(projects));
+  // Shown for every Department, like the module panels above — projectsPanel
+  // already handles zero projects gracefully (0 counts, "—" budget), so no
+  // length check needed (2026-10-12, user's explicit request).
+  panels.push(projectsPanel(projects));
   return panels;
 }

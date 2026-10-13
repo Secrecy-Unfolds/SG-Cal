@@ -8,6 +8,8 @@ import type { ProjectWithTeams } from "@/lib/projects";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -34,6 +36,7 @@ export default function InvoiceFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [customerId, setCustomerId] = useState<string>(invoice ? String(invoice.customer_id) : customers[0] ? String(customers[0].id) : "");
   const [currency, setCurrency] = useState(invoice?.currency ?? "OMR");
   const [date, setDate] = useState(invoice?.date ?? toMuscatDateInput(new Date()));
@@ -213,7 +216,7 @@ export default function InvoiceFormModal({
 
         <div className="flex justify-end text-sm font-semibold">Total: {formatMoney(total, currency)}</div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

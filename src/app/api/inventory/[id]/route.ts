@@ -33,6 +33,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const currentValue = typeof body?.currentValue === "number" ? body.currentValue : null;
   const usefulLifeMonths = typeof body?.usefulLifeMonths === "number" ? body.usefulLifeMonths : null;
   const location = typeof body?.location === "string" ? body.location.trim() : "";
+  const facilityId = Number.isFinite(body?.facilityId) ? Number(body.facilityId) : null;
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
 
   if (!name) {
@@ -50,6 +51,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     currentValue,
     usefulLifeMonths,
     location,
+    facilityId,
     notes,
   });
   if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });

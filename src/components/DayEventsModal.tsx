@@ -3,6 +3,7 @@
 import { EventItem, EventType } from "@/components/EventModal";
 import { eventBadgeClass, eventGlowClass, eventTypeLabel, formatEventWhen } from "@/lib/eventDisplay";
 import { formatMuscat } from "@/lib/time";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export default function DayEventsModal({
   date,
@@ -17,6 +18,7 @@ export default function DayEventsModal({
   onSelectEvent: (ev: EventItem) => void;
   onAddNew: (type: EventType) => void;
 }) {
+  useCloseOnEscape(onClose);
   const dateLabel = formatMuscat(date, {
     weekday: "long",
     day: "2-digit",

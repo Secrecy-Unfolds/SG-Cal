@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { ProductVendorData } from "@/components/procurement/VendorFormModal";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 // v2 Procurement workflow Phase 1: evaluation scoring — a weighted
 // multi-criteria comparison across a product's linked vendors, replacing
@@ -57,6 +58,7 @@ export default function VendorEvaluationModal({
   onClose: () => void;
   onMarkPreferred: (vendor: ProductVendorData) => void;
 }) {
+  useCloseOnEscape(onClose);
   const [weights, setWeights] = useState<Weights>({ price: 25, quality: 25, delivery: 25, warranty: 25 });
 
   const ranked = useMemo(

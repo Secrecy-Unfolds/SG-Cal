@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import InventoryItemModal from "@/components/inventory/InventoryItemModal";
 import type { InventoryItemRow } from "@/lib/inventory";
 import type { ProjectWithTeams } from "@/lib/projects";
+import type { FacilityRow } from "@/lib/orgDisplay";
 import { ASSET_TYPE_BADGE_CLASS, ASSET_TYPE_LABELS } from "@/lib/inventoryDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
@@ -16,6 +17,7 @@ import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSumma
 export default function InventoryListClient({
   initial,
   projects,
+  facilities,
   siblingTeams,
   isAdmin,
 }: {
@@ -23,6 +25,9 @@ export default function InventoryListClient({
   // v4 per-record narrowing — feeds InventoryItemModal's optional
   // Team/Project picker (create only).
   projects: ProjectWithTeams[];
+  // Facilities scoping (2026-10-12) — feeds InventoryItemModal's optional
+  // Facility select, alongside the existing free-text Location field.
+  facilities: FacilityRow[];
   // v4 per-record narrowing — a Team Lead's aggregate-only summary of
   // sibling Teams' Inventory item counts (empty for anyone else). See
   // lib/orgScope.ts's getSiblingTeamIds/getSiblingTeamCounts.
@@ -99,6 +104,7 @@ export default function InventoryListClient({
                 <div className="text-xs text-black/50 dark:text-white/50">
                   {item.quantity} {item.quantity_unit}
                   {item.location ? ` · ${item.location}` : ""}
+                  {item.facility_name ? ` · ${item.facility_name}` : ""}
                 </div>
                 <div className="text-xs text-black/40 dark:text-white/40 mt-0.5">
                   Purchased {formatDateOnly(item.purchase_date)} · Current value{" "}
@@ -114,6 +120,7 @@ export default function InventoryListClient({
       {isAdmin && showCreate && (
         <InventoryItemModal
           projects={projects}
+          facilities={facilities}
           onClose={() => setShowCreate(false)}
           onSaved={afterChange}
           onDeleted={afterChange}
@@ -123,6 +130,7 @@ export default function InventoryListClient({
         <InventoryItemModal
           item={editing}
           projects={projects}
+          facilities={facilities}
           onClose={() => setEditing(null)}
           onSaved={afterChange}
           onDeleted={afterChange}

@@ -4,6 +4,8 @@ import { useState } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { MilestoneRow } from "@/lib/planMilestones";
 import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -27,6 +29,7 @@ export default function MilestoneFormModal({
   onSaved: () => void;
   onDeleted?: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!milestone;
   const selectableMilestones = otherMilestones.filter((m) => m.id !== milestone?.id);
 
@@ -166,7 +169,7 @@ export default function MilestoneFormModal({
           </div>
         )}
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex items-center justify-between pt-2">
           {isEdit && onDeleted ? (

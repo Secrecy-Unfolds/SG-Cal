@@ -57,6 +57,7 @@ export async function POST(req: NextRequest) {
   const currentValue = typeof body?.currentValue === "number" ? body.currentValue : null;
   const usefulLifeMonths = typeof body?.usefulLifeMonths === "number" ? body.usefulLifeMonths : null;
   const location = typeof body?.location === "string" ? body.location.trim() : "";
+  const facilityId = Number.isFinite(body?.facilityId) ? Number(body.facilityId) : null;
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
   // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
   // (a later phase); a future picker has something to call.
@@ -78,6 +79,7 @@ export async function POST(req: NextRequest) {
     currentValue,
     usefulLifeMonths,
     location,
+    facilityId,
     notes,
     projectId,
     teamId,

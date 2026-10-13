@@ -73,6 +73,11 @@ export type EmployeeDetails = {
   graduation_date: string | null;
   years_experience: string | null; // numeric comes back as a string
   recommended_by: string;
+  // Facilities (confirmed 2026-10-12) — the Facility a check-in defaults to
+  // for this employee. Optional, admin-settable; null = no default, so
+  // check-in asks every time (if any Facility exists at all).
+  usual_facility_id: number | null;
+  usual_facility_name: string | null;
   updated_at: Date | null;
 };
 
@@ -110,12 +115,14 @@ const EMPLOYEE_SELECT = `
          ed.graduation_date,
          ed.years_experience,
          COALESCE(ed.recommended_by, '') AS recommended_by,
+         ed.usual_facility_id, uf.name AS usual_facility_name,
          ed.updated_at
   FROM users u
   LEFT JOIN employee_details ed ON ed.user_id = u.id
   LEFT JOIN departments d ON d.id = ed.department_id
   LEFT JOIN job_titles jt ON jt.id = ed.job_title_id
   LEFT JOIN users ru ON ru.id = ed.reports_to_id
+  LEFT JOIN facilities uf ON uf.id = ed.usual_facility_id
 `;
 
 export async function listEmployeesWithDetails(): Promise<EmployeeDetails[]> {
@@ -134,6 +141,7 @@ const EMPLOYEE_DETAILS_AUDIT_FIELDS = [
   "annual_leave_days", "civil_id", "civil_id_expiry", "passport_number", "passport_expiry",
   "visa_expiry", "contract_expiry", "father_name", "religion", "country", "date_of_birth",
   "gender", "education_level", "degree_field", "graduation_date", "years_experience", "recommended_by",
+  "usual_facility_id",
 ];
 
 export async function upsertEmployeeDetails(
@@ -165,6 +173,7 @@ export async function upsertEmployeeDetails(
     graduationDate: string | null;
     yearsExperience: number | null;
     recommendedBy: string;
+    usualFacilityId: number | null;
   },
   actor: { id: number; username: string }
 ): Promise<{ ok: true; employee: EmployeeDetails } | { ok: false; error: string; notFound?: boolean }> {
@@ -205,8 +214,8 @@ export async function upsertEmployeeDetails(
         emergency_contact_name, emergency_contact_phone, annual_leave_days,
         civil_id, civil_id_expiry, passport_number, passport_expiry, visa_expiry, contract_expiry,
         father_name, religion, country, date_of_birth, gender, education_level, degree_field,
-        graduation_date, years_experience, recommended_by, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, now())
+        graduation_date, years_experience, recommended_by, usual_facility_id, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, now())
      ON CONFLICT (user_id) DO UPDATE SET
        position = $2, department_id = $3, job_title_id = $4, reports_to_id = $5, join_date = $6, salary = $7,
        salary_currency = $8, emergency_contact_name = $9, emergency_contact_phone = $10,
@@ -214,7 +223,7 @@ export async function upsertEmployeeDetails(
        civil_id = $12, civil_id_expiry = $13, passport_number = $14, passport_expiry = $15,
        visa_expiry = $16, contract_expiry = $17, father_name = $18, religion = $19, country = $20,
        date_of_birth = $21, gender = $22, education_level = $23, degree_field = $24,
-       graduation_date = $25, years_experience = $26, recommended_by = $27,
+       graduation_date = $25, years_experience = $26, recommended_by = $27, usual_facility_id = $28,
        ${resetIf(civilIdChanged, "civil_id_expiry_reminder_sent_at")},
        ${resetIf(passportChanged, "passport_expiry_reminder_sent_at")},
        ${resetIf(visaChanged, "visa_expiry_reminder_sent_at")},
@@ -248,6 +257,7 @@ export async function upsertEmployeeDetails(
       input.graduationDate,
       input.yearsExperience,
       input.recommendedBy,
+      input.usualFacilityId,
     ]
   );
   const newRow = {
@@ -261,6 +271,7 @@ export async function upsertEmployeeDetails(
     date_of_birth: input.dateOfBirth, gender: input.gender, education_level: input.educationLevel,
     degree_field: input.degreeField, graduation_date: input.graduationDate,
     years_experience: input.yearsExperience, recommended_by: input.recommendedBy,
+    usual_facility_id: input.usualFacilityId,
   };
   await logFieldDiffs("employee_details", userId, existing, newRow, EMPLOYEE_DETAILS_AUDIT_FIELDS, actor.id, actor.username);
   const employee = await getEmployeeDetails(userId);
@@ -662,14 +673,21 @@ export type AttendanceRecordRow = {
   edited_by: number | null;
   edited_by_username: string | null;
   edited_at: Date | null;
+  // Facilities (confirmed 2026-10-12) — picked at check-in time, defaults to
+  // the employee's usual_facility_id but can be overridden that day. Null if
+  // no Facility existed yet, or none was picked.
+  facility_id: number | null;
+  facility_name: string | null;
 };
 
 const ATTENDANCE_SELECT = `
   SELECT a.id, a.user_id, u.username, a.work_date, a.check_in_at, a.check_out_at,
-         a.edited_by, eu.username AS edited_by_username, a.edited_at
+         a.edited_by, eu.username AS edited_by_username, a.edited_at,
+         a.facility_id, f.name AS facility_name
   FROM attendance_records a
   JOIN users u ON u.id = a.user_id
   LEFT JOIN users eu ON eu.id = a.edited_by
+  LEFT JOIN facilities f ON f.id = a.facility_id
 `;
 
 export async function getAttendanceForDate(userId: number, workDate: string): Promise<AttendanceRecordRow | null> {
@@ -682,12 +700,12 @@ export async function getAttendanceForDate(userId: number, workDate: string): Pr
 
 // Idempotent: checking in twice on the same Muscat calendar day just returns
 // the existing record rather than erroring.
-export async function checkIn(userId: number, workDate: string): Promise<AttendanceRecordRow> {
+export async function checkIn(userId: number, workDate: string, facilityId: number | null): Promise<AttendanceRecordRow> {
   await query(
-    `INSERT INTO attendance_records (user_id, work_date, check_in_at)
-     VALUES ($1, $2, now())
+    `INSERT INTO attendance_records (user_id, work_date, check_in_at, facility_id)
+     VALUES ($1, $2, now(), $3)
      ON CONFLICT (user_id, work_date) DO NOTHING`,
-    [userId, workDate]
+    [userId, workDate, facilityId]
   );
   const record = await getAttendanceForDate(userId, workDate);
   if (!record) throw new Error("Failed to check in");

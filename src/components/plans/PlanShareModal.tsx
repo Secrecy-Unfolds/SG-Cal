@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 type BasicUser = { id: number; username: string };
 
@@ -18,6 +20,7 @@ export default function PlanShareModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [allUsers, setAllUsers] = useState<BasicUser[]>([]);
   const [shared, setShared] = useState<BasicUser[]>([]);
   const [query, setQuery] = useState("");
@@ -145,7 +148,7 @@ export default function PlanShareModal({
               )}
             </div>
 
-            {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+            <FormError message={error} />
 
             <div className="flex justify-end gap-2 pt-2">
               <span className="btn-glow inline-block">

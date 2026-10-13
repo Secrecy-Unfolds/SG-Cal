@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canManageEmployeeKpis, getKpiById, getKpiPeriodById, scoreKpi } from "@/lib/kpi";
+import { getEmailsByIds } from "@/lib/users";
+import { sendMailInBackground } from "@/lib/mailer";
+import { kpiScoredEmail } from "@/lib/kpiEmailTemplates";
 
 export const runtime = "nodejs";
 
@@ -31,5 +34,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   await scoreKpi(id, { score, comment, scoredBy: session.uid });
+
+  const scored = await getKpiById(id);
+  if (scored) {
+    const recipients = await getEmailsByIds([scored.employee_id]);
+    const { subject, html } = kpiScoredEmail(scored, period.name, session.username);
+    sendMailInBackground({ to: recipients, subject, html });
+  }
+
   return NextResponse.json({ ok: true });
 }

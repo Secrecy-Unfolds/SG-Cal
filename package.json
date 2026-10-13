@@ -1,12 +1,14 @@
 {
   "name": "sg-erp",
-  "version": "0.3.27",
+  "version": "0.4.10",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "setup": "tsx scripts/setup.ts",
     "setup:dev": "tsx scripts/setup.ts dotenv_config_path=.env.development.local"
   },
@@ -36,6 +38,7 @@
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
     "tsx": "^4.19.1",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.7"
   }
 }

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { VendorWithProductsRow } from "@/lib/procurement";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export default function EditVendorModal({
   vendor,
@@ -12,6 +14,7 @@ export default function EditVendorModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [name, setName] = useState(vendor.name);
   const [country, setCountry] = useState(vendor.country);
   const [niche, setNiche] = useState(vendor.niche);
@@ -144,7 +147,7 @@ export default function EditVendorModal({
           />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

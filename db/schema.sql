@@ -1695,3 +1695,58 @@ CREATE TABLE IF NOT EXISTS kpis (
 );
 CREATE INDEX IF NOT EXISTS kpis_period_idx ON kpis (period_id);
 CREATE INDEX IF NOT EXISTS kpis_employee_idx ON kpis (employee_id);
+
+-- Facilities (docs/erp-v5-roadmap.md "Organization structure" — scoped and
+-- confirmed 2026-10-12). Physical sites/locations only (offices, warehouses,
+-- vessels), not a broader "assets" concept. Two links, both OPTIONAL
+-- references that sit alongside the existing free-text fields rather than
+-- replacing them: Inventory's `location` (untouched, still free text) and
+-- Attendance's check-in (previously no location at all). No migration of
+-- existing Inventory rows was attempted — confirmed: too easy to false-match
+-- on typos/abbreviations; only new/edited rows ever get a facility_id.
+CREATE TABLE IF NOT EXISTS facilities (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  facility_type TEXT NOT NULL DEFAULT 'office', -- office | warehouse | vessel
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS facilities_name_lower_idx ON facilities (lower(name));
+
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS facility_id INTEGER REFERENCES facilities(id) ON DELETE SET NULL;
+-- One check-in's Facility, picked at check-in time (defaults to the
+-- employee's usual_facility_id below, but can be overridden per day).
+ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS facility_id INTEGER REFERENCES facilities(id) ON DELETE SET NULL;
+-- The Facility a check-in defaults to for this employee; null means no
+-- default, so check-in asks every time (if any Facility exists at all).
+ALTER TABLE employee_details ADD COLUMN IF NOT EXISTS usual_facility_id INTEGER REFERENCES facilities(id) ON DELETE SET NULL;
+
+-- Error reports (0.3.45) — the "Report the issue" button on the error
+-- boundary page (src/app/error.tsx). Same shape/conventions as audit_log
+-- above: reported_by is a real FK (ON DELETE SET NULL) paired with a
+-- stored reported_by_username snapshot, since a report must stay
+-- meaningful even after the reporting account is later deleted.
+-- error_message/error_digest/path/user_agent are captured automatically
+-- from the error boundary and the browser; user_message is the reporter's
+-- own optional note. status/resolved_* added same day, before this table
+-- ever shipped — without it the Super Admin's dashboard panel would just
+-- accumulate every report forever with no way to clear fixed/noise ones.
+-- Same resolved_by/resolved_by_username snapshot pairing as reported_by.
+CREATE TABLE IF NOT EXISTS error_reports (
+  id SERIAL PRIMARY KEY,
+  error_message TEXT NOT NULL,
+  error_digest TEXT,
+  path TEXT,
+  user_agent TEXT,
+  user_message TEXT,
+  reported_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reported_by_username TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'ignored')),
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_by_username TEXT,
+  resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS error_reports_created_at_idx ON error_reports (created_at);
+CREATE INDEX IF NOT EXISTS error_reports_status_idx ON error_reports (status);

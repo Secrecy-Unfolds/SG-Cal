@@ -24,6 +24,30 @@ export type JobTitleRow = {
   member_count: number;
 };
 
+export const FACILITY_TYPES = ["office", "warehouse", "vessel"] as const;
+export type FacilityType = (typeof FACILITY_TYPES)[number];
+export const FACILITY_TYPE_LABELS: Record<FacilityType, string> = {
+  office: "Office",
+  warehouse: "Warehouse",
+  vessel: "Vessel",
+};
+export function isFacilityType(value: string): value is FacilityType {
+  return (FACILITY_TYPES as readonly string[]).includes(value);
+}
+
+export type FacilityRow = {
+  id: number;
+  name: string;
+  address: string;
+  facility_type: FacilityType;
+  // How many Inventory items, Attendance check-ins, and employees (via
+  // usual_facility_id) currently reference this Facility — shown in the
+  // delete confirmation, same pattern as JobTitleRow.member_count.
+  usage_count: number;
+  created_at: Date;
+  updated_at: Date;
+};
+
 export type DepartmentRow = {
   id: number;
   name: string;
@@ -74,10 +98,6 @@ export const CHIEF_OFFICERS = [
 export function chiefOfficerBySlug(slug: string) {
   return CHIEF_OFFICERS.find((c) => c.slug === slug) ?? null;
 }
-
-// Only these chiefs' Departments are grouped under Director entries in the
-// department switcher. The COO's and CFO's Departments stay flat there.
-export const GROUPED_CHIEF_VALUES: readonly string[] = ["CTO", "Head of Engineering"];
 
 // A Director position as shown in the department switcher and on the Director
 // dashboard, without the word "Director": "Director of AI & Data" → "AI & Data",

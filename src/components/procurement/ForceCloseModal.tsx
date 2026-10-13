@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 // v2 Procurement workflow Phase 2 — Closure's explicit override path, for
 // write-offs / disputed or abandoned orders that will never fully
@@ -12,6 +13,7 @@ export default function ForceCloseModal({
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
+  useCloseOnEscape(onClose);
   const [reason, setReason] = useState("");
 
   return (

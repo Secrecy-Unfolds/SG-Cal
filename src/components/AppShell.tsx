@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -19,6 +20,7 @@ import {
   Moon,
   Network,
   Package,
+  Search,
   Settings as SettingsIcon,
   Sun,
   User,
@@ -31,7 +33,7 @@ import {
 } from "lucide-react";
 import type { UserRole } from "@/lib/users";
 import type { DepartmentRow } from "@/lib/orgDisplay";
-import { GROUPED_CHIEF_VALUES, directorLabel } from "@/lib/orgDisplay";
+import { directorLabel } from "@/lib/orgDisplay";
 import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import type { ProjectRow, TeamRow } from "@/lib/projectDisplay";
 import RadarBackground from "@/components/hud/RadarBackground";
@@ -56,20 +58,32 @@ const ROLE_BADGE_CLASS: Record<UserRole, string> = {
 // `DepartmentNav` below) — their routes are unchanged, only their nav
 // location. Everything left here is cross-cutting/global, reachable
 // regardless of which Department (if any) is active.
+//
+// Navigation redesign Phase 1 (docs/erp-v4-roadmap.md), revised 2026-10-12
+// at the user's explicit request: `inAccountMenu` marks the items that
+// render in the top-right AccountMenu dropdown instead of the sidebar.
+// Originally only the personal own-account pages (Dashboard/Calendar/
+// Plans & Strategy/Settings/Profile); Organization/Audit Log/KPIs moved in
+// next, still gated the same as before (adminOnly, or canSeeKpis for KPIs).
+// Projects moved in last — Admin-level as before, now ALSO a non-admin
+// person with more than one Department (a Director over several), a wider
+// audience the static adminOnly flag can't express, so it's filtered
+// separately in gatedItems using `hasChoice` (same value the Department
+// switcher already uses for "this person has a real choice to make").
 const GLOBAL_NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, adminOnly: false, superAdminOnly: false },
-  { href: "/calendar", label: "Calendar", icon: CalendarIcon, adminOnly: false, superAdminOnly: false },
-  { href: "/organization", label: "Organization", icon: Network, adminOnly: true, superAdminOnly: false },
-  { href: "/audit", label: "Audit Log", icon: History, adminOnly: true, superAdminOnly: false },
-  { href: "/projects", label: "Projects", icon: FolderKanban, adminOnly: true, superAdminOnly: false },
-  { href: "/plans", label: "Plans & Strategy", icon: GitBranch, adminOnly: false, superAdminOnly: false },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
+  { href: "/calendar", label: "Calendar", icon: CalendarIcon, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
+  { href: "/organization", label: "Organization", icon: Network, adminOnly: true, superAdminOnly: false, inAccountMenu: true },
+  { href: "/audit", label: "Audit Log", icon: History, adminOnly: true, superAdminOnly: false, inAccountMenu: true },
+  { href: "/projects", label: "Projects", icon: FolderKanban, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
+  { href: "/plans", label: "Plans & Strategy", icon: GitBranch, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
   // Shown only to Admin-level or someone with at least one direct report
   // (src/lib/kpi.ts's hasManagerialRole) — a per-user check the static
   // adminOnly/superAdminOnly flags below can't express, so it's filtered
   // separately in visibleItems using the canSeeKpis prop.
-  { href: "/kpis", label: "KPIs", icon: Target, adminOnly: false, superAdminOnly: false },
-  { href: "/settings", label: "Settings", icon: SettingsIcon, adminOnly: false, superAdminOnly: true },
-  { href: "/profile", label: "Profile", icon: User, adminOnly: false, superAdminOnly: false },
+  { href: "/kpis", label: "KPIs", icon: Target, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
+  { href: "/settings", label: "Settings", icon: SettingsIcon, adminOnly: false, superAdminOnly: true, inAccountMenu: true },
+  { href: "/profile", label: "Profile", icon: User, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
 ];
 
 const MODULE_ICONS: Record<ModuleKey, typeof Package> = {
@@ -142,30 +156,337 @@ function NavLink({
   );
 }
 
-// A real dropdown across every Department the viewer can reach (a native
-// <select>'s popup is drawn by the OS on Windows/Chrome and ignores the
-// page's own dark mode via CSS `color-scheme`, so this is hand-built instead
-// — a button that toggles a Tailwind-styled options list, fully themed like
-// the rest of the app). Admin-level always gets the full switcher. A plain
-// user gets it too if they have more than one Department (a Director
-// directing several, even though they hold no admin-level role) — only a
-// plain user with *exactly* one gets a static label with no control, since
-// their one Department is always active (see the resolution effect in
-// AppShell) and there's nothing to switch between. A plain user with none:
-// renders nothing (handled by the caller).
+// Navigation redesign Phase 2 (docs/erp-v4-roadmap.md): lives at the top of
+// the sidebar now (both the fixed desktop one and the mobile slide-out
+// panel — one component, reused as-is, `renderSidebar()` calls this for
+// both). Three modes:
+//  - "fixed": exactly one reachable Department and no real choice (and not
+//    Admin-level) — a plain label, nothing to click.
+//  - "list": a real choice (`hasChoice`) but nothing resolved yet — every
+//    reachable Department shown inline as buttons, not hidden behind a
+//    closed dropdown someone has to open first (the user's own words: "the
+//    sidebar initially shows the list... in the list of buttons"). Skipped
+//    when the sidebar is collapsed to its icon rail — there's no room for a
+//    list of names in 64px, so collapsed always falls through to "dropdown"
+//    instead, even with nothing chosen yet.
+//  - "dropdown": a Department is already active, or the sidebar is
+//    collapsed — the original compact closed-by-default control (a native
+//    <select>'s popup ignores the page's own dark mode via CSS
+//    `color-scheme` on Windows/Chrome, so this is hand-built instead).
+//
+// Sidebar/department-list redesign (2026-10-12, scoped via
+// `AskUserQuestion`): every Department now has a `director_position`
+// (confirmed against real data — 43/43, not just the CTO's/Head of
+// Engineering's), so for Admin-level the list/dropdown panel groups every
+// Department under its Director instead of one long flat 43-row list.
+// Admin-only (`showTree` below) — a non-admin with a real choice (a
+// Director of more than one Department) keeps the old plain flat list,
+// too few rows to need grouping or search. A Director group expands
+// inline on HOVER to reveal its Departments as sub-rows — not a click —
+// and collapses again once the mouse leaves it (or moves onto another
+// group, so only one is ever open from hovering); clicking the Director
+// heading itself still navigates straight to `/directors/[position]`,
+// unaffected by hover, exactly like before. At rest (nothing hovered,
+// not searching), only the group containing the active Department stays
+// expanded, so the full 43-row list never has to be open at once just to
+// show where you are. Typing in the search box (Admin only) overrides
+// hover entirely: every group with a matching Department auto-expands,
+// everything else is hidden.
 function DepartmentSwitcher({
   departments,
   activeDeptId,
   isAdmin,
+  collapsedView,
   onSwitch,
 }: {
   departments: DepartmentRow[];
   activeDeptId: number | null;
   isAdmin: boolean;
+  collapsedView: boolean;
   onSwitch: (id: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [hoveredPosition, setHoveredPosition] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const router = useRouter();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // Collapsed sidebar only: the floating panel is portaled to <body> (see
+  // below) to escape the sidebar's own `overflow-y-auto`, which otherwise
+  // clips it invisible — confirmed via the accessibility tree that the
+  // panel really was open, just not visually reachable. A portaled panel
+  // needs its own ref (it's no longer a DOM descendant of rootRef, so the
+  // outside-click check below needs both) and its position computed in
+  // screen coordinates.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelPos, setPanelPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      const insideTrigger = rootRef.current?.contains(target);
+      const insidePanel = panelRef.current?.contains(target);
+      if (!insideTrigger && !insidePanel) setOpen(false);
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (open && collapsedView && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      setPanelPos({ top: rect.top, left: rect.right + 8 });
+    }
+  }, [open, collapsedView]);
+
+  // Every fresh open starts clean — no leftover search text or
+  // hover-expanded group from the last time this was opened.
+  useEffect(() => {
+    if (open) {
+      setSearch("");
+      setHoveredPosition(null);
+    }
+  }, [open]);
+
+  if (departments.length === 0) return null;
+
+  const active = departments.find((d) => d.id === activeDeptId) ?? null;
+  const hasChoice = isAdmin || departments.length > 1;
+  const showTree = isAdmin;
+
+  const positionButton = (position: string, expanded: boolean) => (
+    <button
+      key={`director-${position}`}
+      type="button"
+      onMouseEnter={() => setHoveredPosition(position)}
+      onClick={() => {
+        setOpen(false);
+        router.push(`/directors/${encodeURIComponent(position)}`);
+      }}
+      className="w-full flex items-center gap-1.5 text-left px-4 py-2 text-sm font-mono uppercase tracking-wide text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+    >
+      <ChevronRight
+        size={12}
+        className={`shrink-0 text-black/30 dark:text-white/30 transition-transform ${expanded ? "rotate-90" : ""}`}
+      />
+      <span className="truncate">{directorLabel(position)}</span>
+    </button>
+  );
+
+  const deptButton = (d: DepartmentRow, indented: boolean) => (
+    <button
+      key={`dept-${d.id}`}
+      type="button"
+      onClick={() => {
+        setOpen(false);
+        onSwitch(d.id);
+      }}
+      className={`w-full text-left py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+        indented ? "pl-9 pr-4" : "px-4"
+      } ${
+        d.id === activeDeptId
+          ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
+          : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+      }`}
+    >
+      {d.name}
+    </button>
+  );
+
+  // Shared body for both the inline "list" panel and the "dropdown" panel —
+  // same content, just a different container around it.
+  function panelBody() {
+    if (!showTree) {
+      return <>{departments.map((d) => deptButton(d, false))}</>;
+    }
+
+    const byPosition = new Map<string, DepartmentRow[]>();
+    const noPosition: DepartmentRow[] = [];
+    for (const d of departments) {
+      if (d.director_position) {
+        const list = byPosition.get(d.director_position) ?? [];
+        list.push(d);
+        byPosition.set(d.director_position, list);
+      } else {
+        noPosition.push(d);
+      }
+    }
+    const positions = [...byPosition.keys()].sort();
+    const activePosition = active?.director_position ?? null;
+    const query = search.trim().toLowerCase();
+    const isSearching = query.length > 0;
+    const matchesDept = (d: DepartmentRow) => d.name.toLowerCase().includes(query);
+    // A query can also match the Director heading itself (visible text in
+    // the same list, e.g. typing "finance" should find the "FINANCE"
+    // heading even though its one department is actually named
+    // "Accounting") — when it does, that whole group counts as a match and
+    // shows every one of its departments, not just the ones whose own name
+    // happens to match too.
+    const labelMatches = (position: string) => directorLabel(position).toLowerCase().includes(query);
+    const positionHasMatch = (position: string) =>
+      labelMatches(position) || (byPosition.get(position) ?? []).some(matchesDept);
+
+    const visiblePositions = isSearching ? positions.filter(positionHasMatch) : positions;
+    const visibleNoPosition = isSearching ? noPosition.filter(matchesDept) : noPosition;
+    const nothingFound = isSearching && visiblePositions.length === 0 && visibleNoPosition.length === 0;
+
+    function isExpanded(position: string): boolean {
+      if (isSearching) return positionHasMatch(position);
+      if (hoveredPosition !== null) return hoveredPosition === position;
+      return activePosition === position;
+    }
+
+    return (
+      <>
+        <div className="sticky top-0 z-10 bg-white dark:bg-neutral-900 px-3 pt-2 pb-2 border-b border-black/5 dark:border-white/10">
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-black/30 dark:text-white/30 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search departments…"
+              className="w-full pl-8 pr-2 py-1.5 text-sm bg-black/[0.03] dark:bg-white/5 rounded-lg border border-black/10 dark:border-white/10 outline-none focus:border-accent/50"
+            />
+          </div>
+        </div>
+        <div onMouseLeave={() => setHoveredPosition(null)}>
+          {visiblePositions.map((position) => {
+            const expanded = isExpanded(position);
+            return (
+              <div key={position} onMouseEnter={() => setHoveredPosition(position)}>
+                {positionButton(position, expanded)}
+                {expanded && (
+                  <div>
+                    {(byPosition.get(position) ?? [])
+                      .filter((d) => !isSearching || labelMatches(position) || matchesDept(d))
+                      .map((d) => deptButton(d, true))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {visibleNoPosition.map((d) => deptButton(d, false))}
+          {nothingFound && (
+            <div className="px-4 py-3 text-sm text-black/40 dark:text-white/40">No departments match &ldquo;{search}&rdquo;.</div>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  // "fixed"
+  if (!hasChoice) {
+    const dept = departments[0];
+    if (collapsedView) {
+      return (
+        <div className="px-3 pb-3 flex justify-center" title={dept.name}>
+          <Building2 size={18} className="text-accent" />
+        </div>
+      );
+    }
+    return (
+      <div className="px-3 pb-3">
+        <span className="btn-glow flex w-full">
+          <div className="relative flex w-full items-center gap-2 bg-accent text-ink btn-skew pl-4 pr-5 py-2 text-sm font-mono font-semibold uppercase tracking-wide">
+            <Building2 size={16} className="text-ink/70 shrink-0" />
+            <span className="truncate">{dept.name}</span>
+          </div>
+        </span>
+      </div>
+    );
+  }
+
+  // "list"
+  if (!active && !collapsedView) {
+    return (
+      <div className="px-3 pb-3">
+        <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wide text-black/30 dark:text-white/30">
+          Select a Department
+        </div>
+        <div className="max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 py-1">
+          {panelBody()}
+        </div>
+      </div>
+    );
+  }
+
+  // "dropdown"
+  return (
+    <div ref={rootRef} className={`relative ${collapsedView ? "px-3 pb-3 flex justify-center" : "px-3 pb-3"}`}>
+      <span className="btn-glow flex w-full" style={collapsedView ? { width: "auto" } : undefined}>
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          title={collapsedView ? (active ? active.name : "Select Department") : undefined}
+          className={`relative flex items-center gap-2 bg-accent text-ink btn-skew text-sm font-mono font-semibold uppercase tracking-wide ${
+            collapsedView ? "justify-center p-2" : "w-full pl-4 pr-5 py-2"
+          }`}
+        >
+          <Building2 size={16} className="text-ink/70 shrink-0" />
+          {!collapsedView && <span className="truncate">{active ? active.name : "Select Department…"}</span>}
+          {!collapsedView && (
+            <ChevronDown size={14} className={`text-ink/70 transition-transform shrink-0 ${open ? "rotate-180" : ""}`} />
+          )}
+        </button>
+      </span>
+
+      {open && !collapsedView && (
+        <div
+          ref={panelRef}
+          className="absolute left-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1"
+        >
+          {panelBody()}
+        </div>
+      )}
+
+      {open && collapsedView && panelPos && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={panelRef}
+            style={{ position: "fixed", top: panelPos.top, left: panelPos.left }}
+            className="w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-50 py-1"
+          >
+            {panelBody()}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
+// Navigation redesign Phase 1: the top-right profile-picture button and its
+// dropdown — the `inAccountMenu` nav items, an account-info header
+// (avatar/username/role/version, what used to sit at the sidebar's bottom),
+// and Log out. Same hand-built-dropdown pattern as DepartmentSwitcher, for
+// the same dark-mode reason (a native <select>/<details> popup ignores the
+// page's own theme on Windows/Chrome).
+function AccountMenu({
+  session,
+  pictureUrl,
+  appVersion,
+  items,
+  pathname,
+  onLogout,
+}: {
+  session: { uid: number; username: string; role: UserRole };
+  pictureUrl: string | null;
+  appVersion?: string;
+  items: { href: string; label: string; icon: typeof Package }[];
+  pathname: string;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -186,80 +507,66 @@ function DepartmentSwitcher({
     };
   }, [open]);
 
-  if (departments.length === 0) return null;
-
-  if (!isAdmin && departments.length === 1) {
-    const dept = departments[0];
-    return (
-      <span className="btn-glow inline-flex">
-        <div className="relative inline-flex items-center gap-2 bg-accent text-ink btn-skew pl-4 pr-5 py-2 text-sm font-mono font-semibold uppercase tracking-wide">
-          <Building2 size={16} className="text-ink/70" />
-          {dept.name}
-        </div>
-      </span>
-    );
-  }
-
-  const active = departments.find((d) => d.id === activeDeptId) ?? null;
-
-  // Departments under a Director position (the CTO's and Head of Engineering's)
-  // show as one Director entry each, not as their departments. Each entry opens
-  // that Director's dashboard. Every other department stays a flat entry.
-  const isGrouped = (d: DepartmentRow) =>
-    d.director_position !== null && GROUPED_CHIEF_VALUES.includes(d.chief_officer ?? "");
-  const positions = [
-    ...new Set(departments.filter(isGrouped).map((d) => d.director_position as string)),
-  ];
-  const flatDepts = departments.filter((d) => !isGrouped(d));
-
-  const deptButton = (d: DepartmentRow) => (
-    <button
-      key={`dept-${d.id}`}
-      type="button"
-      onClick={() => {
-        setOpen(false);
-        onSwitch(d.id);
-      }}
-      className={`w-full text-left px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
-        d.id === activeDeptId
-          ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
-          : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
-      }`}
-    >
-      {d.name}
-    </button>
-  );
-
   return (
     <div ref={rootRef} className="relative inline-flex">
-      <span className="btn-glow inline-flex">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="relative inline-flex items-center gap-2 bg-accent text-ink btn-skew pl-4 pr-5 py-2 text-sm font-mono font-semibold uppercase tracking-wide"
-        >
-          <Building2 size={16} className="text-ink/70" />
-          {active ? active.name : "Select Department…"}
-          <ChevronDown size={14} className={`text-ink/70 transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
-      </span>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Account menu"
+        title={session.username}
+        className="rounded-full ring-1 ring-black/10 dark:ring-white/10 hover:ring-accent/40 transition-shadow"
+      >
+        <SidebarAvatar url={pictureUrl} size={32} />
+      </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1">
-          {positions.map((position) => (
+        <div className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 overflow-hidden">
+          <div className="px-4 py-3 border-b border-black/5 dark:border-white/10 flex items-center gap-2.5">
+            <SidebarAvatar url={pictureUrl} size={36} />
+            <div className="min-w-0">
+              <div className="text-sm font-medium truncate">{session.username}</div>
+              {appVersion && (
+                <div className="text-[10px] font-mono text-black/40 dark:text-white/40">v{appVersion}</div>
+              )}
+              <span
+                className={`inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${ROLE_BADGE_CLASS[session.role]}`}
+              >
+                {ROLE_LABELS[session.role]}
+              </span>
+            </div>
+          </div>
+
+          <div className="py-1">
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setOpen(false)}
+                className={`flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+                  isActive(pathname, item.href)
+                    ? "text-accent dark:text-blue-300 bg-accent/10 dark:bg-accent/15"
+                    : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+                }`}
+              >
+                <item.icon size={16} />
+                {item.label}
+              </Link>
+            ))}
+          </div>
+
+          <div className="border-t border-black/5 dark:border-white/10 py-1">
             <button
-              key={`director-${position}`}
               type="button"
               onClick={() => {
                 setOpen(false);
-                router.push(`/directors/${encodeURIComponent(position)}`);
+                onLogout();
               }}
-              className="w-full text-left px-4 py-2 text-sm font-mono uppercase tracking-wide text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+              className="w-full flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide text-red-600 dark:text-red-400 hover:bg-black/[0.03] dark:hover:bg-white/5"
             >
-              {directorLabel(position)}
+              <LogOut size={16} />
+              Log out
             </button>
-          ))}
-          {flatDepts.map((d) => deptButton(d))}
+          </div>
         </div>
       )}
     </div>
@@ -401,6 +708,14 @@ function DepartmentNav({
 
 const DEPARTMENT_PATH_RE = /^\/departments\/(\d+)/;
 
+// The pages that moved into the top-right AccountMenu (Phase 1) — none of
+// them are "inside" any Department, so the sidebar's Department picker
+// resets to the full list there instead of keeping a stale remembered
+// Department active (docs/erp-v4-roadmap.md, caught after Phase 2: a
+// returning user with something already picked would otherwise never see
+// the list again, anywhere).
+const ACCOUNT_MENU_HREFS = GLOBAL_NAV_ITEMS.filter((item) => item.inAccountMenu).map((item) => item.href);
+
 export default function AppShell({
   session,
   pictureUrl = null,
@@ -444,6 +759,25 @@ export default function AppShell({
     } catch {}
   }, []);
 
+  // Every /api/* 401 means "no valid session" (middleware.ts's only use of
+  // 401 inside the app — /api/auth/login's own 401 for bad credentials
+  // lives outside AppShell, on the login page, so it's never caught here).
+  // Without this, a session that expires mid-use (JWT expiry, or a server
+  // restart invalidating the cookie) leaves every fetch-based action
+  // showing a raw "Unauthorized" error instead of sending the user back to
+  // sign in.
+  useEffect(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      if (response.status === 401) router.push("/login");
+      return response;
+    };
+    return () => {
+      window.fetch = originalFetch;
+    };
+  }, [router]);
+
   const isAdmin = session.role !== "user";
   const isSuperAdmin = session.role === "super_admin";
   // A plain user can still face a real choice — a Director directs several
@@ -456,8 +790,10 @@ export default function AppShell({
   // Resolve which Department's sidebar section is active. Order: the URL
   // itself names one this viewer can see; else a plain user's own single
   // Department is always active (so their module links stay highlighted
-  // from any page, not just /departments/*); else (anyone with a real
-  // choice) whatever was last picked, persisted per-browser; else none.
+  // from any page, not just /departments/*); else, unless this is one of
+  // the account-level pages (see ACCOUNT_MENU_HREFS above), whatever was
+  // last picked, persisted per-browser; else none — which is what puts the
+  // sidebar's Department picker back into its full-list mode.
   useEffect(() => {
     const urlMatch = pathname.match(DEPARTMENT_PATH_RE);
     if (urlMatch) {
@@ -471,7 +807,8 @@ export default function AppShell({
       setActiveDeptId(fixedDept.id);
       return;
     }
-    if (hasChoice) {
+    const onAccountMenuPage = ACCOUNT_MENU_HREFS.some((href) => isActive(pathname, href));
+    if (hasChoice && !onAccountMenuPage) {
       try {
         const stored = Number(localStorage.getItem("activeDepartmentId"));
         if (stored && departments.some((d) => d.id === stored)) {
@@ -517,13 +854,20 @@ export default function AppShell({
     router.refresh();
   }
 
-  const visibleItems = GLOBAL_NAV_ITEMS.filter(
+  // Phase 1: the sidebar's own list (visibleItems) and the AccountMenu
+  // dropdown's list (accountMenuItems) are two slices of the same gated set,
+  // so the mobile header's page title (activeItem) still finds a match
+  // whichever group the current route belongs to.
+  const gatedItems = GLOBAL_NAV_ITEMS.filter(
     (item) =>
       (!item.adminOnly || isAdmin) &&
       (!item.superAdminOnly || isSuperAdmin) &&
-      (item.href !== "/kpis" || canSeeKpis)
+      (item.href !== "/kpis" || canSeeKpis) &&
+      (item.href !== "/projects" || hasChoice)
   );
-  const activeItem = visibleItems.find((item) => isActive(pathname, item.href));
+  const visibleItems = gatedItems.filter((item) => !item.inAccountMenu);
+  const accountMenuItems = gatedItems.filter((item) => item.inAccountMenu);
+  const activeItem = gatedItems.find((item) => isActive(pathname, item.href));
 
   function renderSidebar(collapsedView: boolean) {
     return (
@@ -554,19 +898,16 @@ export default function AppShell({
           </button>
         </div>
 
-        {!collapsedView && (
-          <div className="sm:hidden px-5 pb-3">
-            <DepartmentSwitcher
-              departments={departments}
-              activeDeptId={activeDeptId}
-              isAdmin={isAdmin}
-              onSwitch={(id) => {
-                handleSwitchDepartment(id);
-                setMobileOpen(false);
-              }}
-            />
-          </div>
-        )}
+        <DepartmentSwitcher
+          departments={departments}
+          activeDeptId={activeDeptId}
+          isAdmin={isAdmin}
+          collapsedView={collapsedView}
+          onSwitch={(id) => {
+            handleSwitchDepartment(id);
+            setMobileOpen(false);
+          }}
+        />
 
         <div className="flex-1 overflow-y-auto">
           <nav className="px-3 space-y-1">
@@ -592,64 +933,6 @@ export default function AppShell({
             />
           )}
         </div>
-
-        <div className="px-3 py-4 border-t border-black/5 dark:border-white/10 space-y-3">
-          {collapsedView ? (
-            <>
-              <div className="flex justify-center" title={session.username}>
-                <SidebarAvatar url={pictureUrl} size={32} />
-              </div>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label="Toggle dark mode"
-                title="Toggle dark mode"
-                className="w-full flex items-center justify-center rounded-lg border border-black/10 dark:border-white/10 p-2 hover:bg-black/[0.03] dark:hover:bg-white/5"
-              >
-                {isDark ? <Sun size={16} /> : <Moon size={16} />}
-              </button>
-            </>
-          ) : (
-            <div className="flex items-center justify-between px-3">
-              <div className="min-w-0 flex items-center gap-2">
-                <SidebarAvatar url={pictureUrl} size={36} />
-                <div className="min-w-0">
-                  <div className="text-sm font-medium truncate">{session.username}</div>
-                  {appVersion && (
-                    <div className="text-[10px] font-mono text-black/40 dark:text-white/40">v{appVersion}</div>
-                  )}
-                  <span
-                    className={`inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${ROLE_BADGE_CLASS[session.role]}`}
-                  >
-                    {ROLE_LABELS[session.role]}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label="Toggle dark mode"
-                title="Toggle dark mode"
-                className="shrink-0 rounded-lg border border-black/10 dark:border-white/10 p-2 hover:bg-black/[0.03] dark:hover:bg-white/5"
-              >
-                {isDark ? <Sun size={16} /> : <Moon size={16} />}
-              </button>
-            </div>
-          )}
-          <span className="btn-glow block w-full">
-            <button
-              type="button"
-              onClick={handleLogout}
-              title={collapsedView ? "Log out" : undefined}
-              className={`w-full flex items-center btn-skew border border-black/10 dark:border-white/10 px-3 py-2 text-sm hover:bg-black/[0.03] dark:hover:bg-white/5 ${
-                collapsedView ? "justify-center" : "gap-2"
-              }`}
-            >
-              <LogOut size={16} />
-              {!collapsedView && "Log out"}
-            </button>
-          </span>
-        </div>
       </div>
     );
   }
@@ -667,8 +950,26 @@ export default function AppShell({
         >
           <Menu size={22} />
         </button>
-        <span className="font-heading font-semibold text-sm uppercase tracking-wide">{activeItem?.label ?? "SG-ERP"}</span>
-        <span className="w-[22px]" />
+        <span className="font-heading font-semibold text-sm uppercase tracking-wide truncate px-2">{activeItem?.label ?? "SG-ERP"}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
+            className="rounded-lg p-1.5 text-black/50 dark:text-white/50 hover:bg-black/[0.03] dark:hover:bg-white/5"
+          >
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <AccountMenu
+            session={session}
+            pictureUrl={pictureUrl}
+            appVersion={appVersion}
+            items={accountMenuItems}
+            pathname={pathname}
+            onLogout={handleLogout}
+          />
+        </div>
       </div>
 
       {mobileOpen && (
@@ -698,16 +999,28 @@ export default function AppShell({
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {departments.length > 0 && (
-          <div className="hidden sm:flex items-center justify-end px-8 py-3 sticky top-0 z-20">
-            <DepartmentSwitcher
-              departments={departments}
-              activeDeptId={activeDeptId}
-              isAdmin={isAdmin}
-              onSwitch={handleSwitchDepartment}
-            />
-          </div>
-        )}
+        {/* Navigation redesign Phase 2: the Department switcher moved to the
+            sidebar's top (renderSidebar, above) — this row is account-level
+            controls only now, top-right as asked for. */}
+        <div className="hidden sm:flex items-center justify-end gap-3 px-8 py-3 sticky top-0 z-20">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
+            className="rounded-lg border border-black/10 dark:border-white/10 p-2 hover:bg-black/[0.03] dark:hover:bg-white/5"
+          >
+            {isDark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <AccountMenu
+            session={session}
+            pictureUrl={pictureUrl}
+            appVersion={appVersion}
+            items={accountMenuItems}
+            pathname={pathname}
+            onLogout={handleLogout}
+          />
+        </div>
         <main className="flex-1 min-w-0 px-4 sm:px-8 py-6">
           <div className="max-w-6xl mx-auto">{children}</div>
         </main>

@@ -14,6 +14,8 @@ import { formatMuscat } from "@/lib/time";
 import type { UserRole, UserSummary } from "@/lib/users";
 import type { EmployeeDetails } from "@/lib/hr";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 // Mirrors lib/users.ts's canEditUserDetails — duplicated here for the same
 // client-bundle reason as ROLE_LABELS below.
@@ -55,6 +57,7 @@ function Avatar({ user, size = 40 }: { user: Pick<UserSummary, "picture_url" | "
 }
 
 function ViewUserModal({ user, onClose }: { user: UserSummary; onClose: () => void }) {
+  useCloseOnEscape(onClose);
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
       <div className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -122,6 +125,7 @@ function UpdateRoleModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const options: UserRole[] = actorRole === "super_admin" ? ["user", "admin"] : ["user"];
   const [role, setRole] = useState<UserRole>(options.includes(user.role) ? user.role : options[0]);
   const [saving, setSaving] = useState(false);
@@ -184,7 +188,7 @@ function UpdateRoleModal({
           ))}
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

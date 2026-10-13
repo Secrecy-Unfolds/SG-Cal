@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -20,6 +22,7 @@ export default function DeliveryDetailsModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [carrier, setCarrier] = useState(po.carrier);
   const [trackingReference, setTrackingReference] = useState(po.tracking_reference);
   const [expectedArrival, setExpectedArrival] = useState(po.expected_arrival ?? "");
@@ -111,7 +114,7 @@ export default function DeliveryDetailsModal({
           </p>
         )}
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

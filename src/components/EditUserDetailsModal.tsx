@@ -4,6 +4,9 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User as UserIcon } from "lucide-react";
 import type { UserSummary } from "@/lib/users";
+import { FormError } from "@/components/FormError";
+import ConfirmModal from "@/components/ConfirmModal";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export default function EditUserDetailsModal({
   user,
@@ -14,6 +17,7 @@ export default function EditUserDetailsModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const router = useRouter();
   const [name, setName] = useState(user.name);
   const [username, setUsername] = useState(user.username);
@@ -25,6 +29,7 @@ export default function EditUserDetailsModal({
   const [pictureUrl, setPictureUrl] = useState(user.picture_url);
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
+  const [confirmingRemovePicture, setConfirmingRemovePicture] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handlePictureChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -60,6 +65,7 @@ export default function EditUserDetailsModal({
         return;
       }
       setPictureUrl(null);
+      setConfirmingRemovePicture(false);
       router.refresh();
     } finally {
       setUploadingPicture(false);
@@ -99,6 +105,7 @@ export default function EditUserDetailsModal({
   }
 
   return (
+    <>
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
       <form
         onSubmit={handleSubmit}
@@ -138,7 +145,7 @@ export default function EditUserDetailsModal({
               {pictureUrl && !uploadingPicture && (
                 <button
                   type="button"
-                  onClick={handleRemovePicture}
+                  onClick={() => setConfirmingRemovePicture(true)}
                   className="text-xs text-red-600 dark:text-red-400 hover:underline"
                 >
                   Remove
@@ -191,7 +198,7 @@ export default function EditUserDetailsModal({
           />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">
@@ -215,5 +222,16 @@ export default function EditUserDetailsModal({
         </div>
       </form>
     </div>
+    {confirmingRemovePicture && (
+      <ConfirmModal
+        title="Remove picture"
+        message="Remove this profile picture?"
+        confirmLabel="Remove"
+        loading={uploadingPicture}
+        onConfirm={handleRemovePicture}
+        onCancel={() => setConfirmingRemovePicture(false)}
+      />
+    )}
+    </>
   );
 }

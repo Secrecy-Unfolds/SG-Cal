@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User as UserIcon } from "lucide-react";
 import { HudFrame } from "@/components/hud/HudFrame";
+import ConfirmModal from "@/components/ConfirmModal";
 import type { UserSummary } from "@/lib/users";
 
 type ProfileFields = {
@@ -127,6 +128,7 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
   const [pictureUrl, setPictureUrl] = useState(user.picture_url);
   const [uploading, setUploading] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
+  const [confirmingRemovePicture, setConfirmingRemovePicture] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function saveField(field: keyof ProfileFields, newValue: string): Promise<string | null> {
@@ -180,6 +182,7 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
         return;
       }
       setPictureUrl(null);
+      setConfirmingRemovePicture(false);
       router.refresh();
     } finally {
       setUploading(false);
@@ -187,6 +190,7 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
   }
 
   return (
+    <>
     <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6">
       <h2 className="font-heading font-semibold text-sm uppercase tracking-wide mb-4">Account details</h2>
 
@@ -213,7 +217,7 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
             {pictureUrl && !uploading && (
               <button
                 type="button"
-                onClick={handleRemovePicture}
+                onClick={() => setConfirmingRemovePicture(true)}
                 className="text-xs text-red-600 dark:text-red-400 hover:underline"
               >
                 Remove
@@ -241,5 +245,16 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
       />
       <EditableField label="Phone number" value={profile.phone} onSave={(v) => saveField("phone", v)} type="tel" />
     </HudFrame>
+    {confirmingRemovePicture && (
+      <ConfirmModal
+        title="Remove picture"
+        message="Remove your profile picture?"
+        confirmLabel="Remove"
+        loading={uploading}
+        onConfirm={handleRemovePicture}
+        onCancel={() => setConfirmingRemovePicture(false)}
+      />
+    )}
+    </>
   );
 }

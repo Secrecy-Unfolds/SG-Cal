@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 type UserRole = "user" | "admin";
 
@@ -12,6 +14,7 @@ export default function AddUserForm({
   actorRole: "admin" | "super_admin";
   onClose: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const router = useRouter();
   const canPickRole = actorRole === "super_admin";
 
@@ -140,7 +143,7 @@ export default function AddUserForm({
           </p>
         )}
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

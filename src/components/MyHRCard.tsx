@@ -13,6 +13,7 @@ import {
   formatDays,
   type LeaveBalance,
 } from "@/lib/hrDisplay";
+import type { FacilityRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { formatMuscatDateTime, toMuscatDateInput } from "@/lib/time";
 
@@ -22,6 +23,8 @@ export default function MyHRCard({ userId }: { userId: number }) {
   const [attendance, setAttendance] = useState<AttendanceRecordRow[]>([]);
   const [balance, setBalance] = useState<LeaveBalance | null>(null);
   const [holidays, setHolidays] = useState<string[]>([]);
+  const [facilities, setFacilities] = useState<FacilityRow[]>([]);
+  const [checkInFacilityId, setCheckInFacilityId] = useState<number | "">("");
   const [loading, setLoading] = useState(true);
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
@@ -32,21 +35,26 @@ export default function MyHRCard({ userId }: { userId: number }) {
   async function loadAll() {
     setLoading(true);
     try {
-      const [empRes, reqRes, attRes, balRes] = await Promise.all([
+      const [empRes, reqRes, attRes, balRes, facRes] = await Promise.all([
         fetch(`/api/hr/employees/${userId}`),
         fetch("/api/hr/leave-requests"),
         fetch("/api/hr/attendance"),
         fetch("/api/hr/leave-balance"),
+        fetch("/api/org/facilities"),
       ]);
       const empData = await empRes.json().catch(() => ({}));
       const reqData = await reqRes.json().catch(() => ({}));
       const attData = await attRes.json().catch(() => ({}));
       const balData = await balRes.json().catch(() => ({}));
+      const facData = await facRes.json().catch(() => ({}));
       setBalance(balRes.ok ? balData.balance ?? null : null);
       setHolidays(balRes.ok ? balData.holidays ?? [] : []);
       setEmployee(empRes.ok ? empData.employee ?? null : null);
       setRequests(reqRes.ok ? reqData.requests ?? [] : []);
       setAttendance(attRes.ok ? attData.records ?? [] : []);
+      const loadedFacilities: FacilityRow[] = facRes.ok ? facData.facilities ?? [] : [];
+      setFacilities(loadedFacilities);
+      setCheckInFacilityId((prev) => (prev !== "" ? prev : empData.employee?.usual_facility_id ?? ""));
     } finally {
       setLoading(false);
     }
@@ -64,7 +72,11 @@ export default function MyHRCard({ userId }: { userId: number }) {
     setWorking(true);
     setError(null);
     try {
-      const res = await fetch("/api/hr/attendance/check-in", { method: "POST" });
+      const res = await fetch("/api/hr/attendance/check-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facilityId: checkInFacilityId === "" ? null : checkInFacilityId }),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to check in");
@@ -249,16 +261,32 @@ export default function MyHRCard({ userId }: { userId: number }) {
             Attendance
           </h3>
           {!today ? (
-            <span className="btn-glow inline-block">
-              <button
-                type="button"
-                onClick={handleCheckIn}
-                disabled={working}
-                className="bg-accent text-ink btn-skew px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-              >
-                Check in
-              </button>
-            </span>
+            <div className="flex items-center gap-2">
+              {facilities.length > 0 && (
+                <select
+                  value={checkInFacilityId}
+                  onChange={(e) => setCheckInFacilityId(e.target.value ? Number(e.target.value) : "")}
+                  className="rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-accent [color-scheme:light] dark:[color-scheme:dark]"
+                >
+                  <option value="">No facility</option>
+                  {facilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="btn-glow inline-block">
+                <button
+                  type="button"
+                  onClick={handleCheckIn}
+                  disabled={working}
+                  className="bg-accent text-ink btn-skew px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                >
+                  Check in
+                </button>
+              </span>
+            </div>
           ) : !today.check_out_at ? (
             <span className="btn-glow inline-block">
               <button

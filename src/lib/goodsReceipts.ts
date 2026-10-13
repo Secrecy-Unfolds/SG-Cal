@@ -70,6 +70,7 @@ export async function createGoodsReceipt(input: {
     currentValue: cost,
     usefulLifeMonths: null,
     location: "",
+    facilityId: null,
     notes: `Received from Purchase Order #${po.id} (GRN)`,
     // v4 per-record narrowing (lib/orgScope.ts): defaults from the source
     // PO's own project/team — same precedent as

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 // One vendor's offering on one product (procurement_product_vendors joined
 // with its vendor's identity) — vendors are global and can be linked to
@@ -73,6 +75,7 @@ export default function VendorFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!vendorLink;
 
   // Add flow: "search" (pick or create a vendor) -> "offering" (per-product details).
@@ -413,7 +416,7 @@ export default function VendorFormModal({
               <StarPicker label="Warranty rating" value={warrantyRating} onChange={setWarrantyRating} />
             </div>
 
-            {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+            <FormError message={error} />
 
             <div className="flex justify-between items-center pt-2">
               {!isEdit ? (

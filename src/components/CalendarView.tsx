@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import EventModal, { EventItem, EventType } from "@/components/EventModal";
 import EventViewModal from "@/components/EventViewModal";
 import DayEventsModal from "@/components/DayEventsModal";
@@ -50,7 +49,6 @@ export default function CalendarView({
 }: {
   currentUser: (CurrentUser & { username: string }) | null;
 }) {
-  const router = useRouter();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,10 +68,6 @@ export default function CalendarView({
       const res = await fetch(
         `/api/events?from=${rangeFrom.toISOString()}&to=${rangeTo.toISOString()}`
       );
-      if (res.status === 401) {
-        router.push("/login");
-        return;
-      }
       const data = await res.json();
       setEvents(data.events ?? []);
     } finally {

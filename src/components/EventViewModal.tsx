@@ -10,6 +10,7 @@ import {
   TASK_STATUS_LABELS,
   type CurrentUser,
 } from "@/lib/eventDisplay";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export default function EventViewModal({
   event,
@@ -22,6 +23,7 @@ export default function EventViewModal({
   onClose: () => void;
   onEdit: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const editable = canEditEvent(currentUser, event);
 
   return (

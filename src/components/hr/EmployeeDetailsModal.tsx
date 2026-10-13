@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import CurrencySelect from "@/components/CurrencySelect";
 import EmployeeDocumentsPanel from "@/components/hr/EmployeeDocumentsPanel";
 import type { EmployeeDetails } from "@/lib/hr";
-import { isStructureControlled, type DepartmentRow, type JobTitleRow } from "@/lib/orgDisplay";
+import { isStructureControlled, type DepartmentRow, type FacilityRow, type JobTitleRow } from "@/lib/orgDisplay";
 import { isExpatCountry } from "@/lib/hrDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -29,6 +31,7 @@ export default function EmployeeDetailsModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [position, setPosition] = useState(employee.position);
   const [departmentId, setDepartmentId] = useState<number | null>(employee.department_id);
   const [jobTitleId, setJobTitleId] = useState<number | null>(employee.job_title_id);
@@ -36,6 +39,8 @@ export default function EmployeeDetailsModal({
   const [departments, setDepartments] = useState<DepartmentRow[]>([]);
   const [titles, setTitles] = useState<JobTitleRow[]>([]);
   const [chiefOfficers, setChiefOfficers] = useState<{ id: number; username: string }[]>([]);
+  const [facilities, setFacilities] = useState<FacilityRow[]>([]);
+  const [usualFacilityId, setUsualFacilityId] = useState<number | null>(employee.usual_facility_id);
   const [joinDate, setJoinDate] = useState(employee.join_date ?? "");
   const [salary, setSalary] = useState(employee.salary ?? "");
   const [salaryCurrency, setSalaryCurrency] = useState(employee.salary_currency);
@@ -72,11 +77,13 @@ export default function EmployeeDetailsModal({
       fetch("/api/org/departments").then((r) => (r.ok ? r.json() : { departments: [] })),
       fetch("/api/org/job-titles").then((r) => (r.ok ? r.json() : { titles: [] })),
       fetch("/api/org/chief-officers").then((r) => (r.ok ? r.json() : { chiefOfficers: [] })),
+      fetch("/api/org/facilities").then((r) => (r.ok ? r.json() : { facilities: [] })),
     ])
-      .then(([d, t, c]) => {
+      .then(([d, t, c, f]) => {
         setDepartments(d.departments ?? []);
         setTitles(t.titles ?? []);
         setChiefOfficers(c.chiefOfficers ?? []);
+        setFacilities(f.facilities ?? []);
       })
       .catch(() => {});
   }, []);
@@ -133,6 +140,7 @@ export default function EmployeeDetailsModal({
           graduationDate: graduationDate || null,
           yearsExperience: yearsExperience === "" ? null : Number(yearsExperience),
           recommendedBy,
+          usualFacilityId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -308,6 +316,29 @@ export default function EmployeeDetailsModal({
           </p>
         </div>
 
+        {facilities.length > 0 && (
+          <div className="space-y-1">
+            <label className="text-sm font-medium">Usual facility</label>
+            <select
+              className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`}
+              value={usualFacilityId ?? ""}
+              onChange={(e) => setUsualFacilityId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option className={optionClass} value="">
+                No default
+              </option>
+              {facilities.map((f) => (
+                <option key={f.id} className={optionClass} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-black/40 dark:text-white/40">
+              What their Attendance check-in defaults to — they can still pick a different one that day.
+            </p>
+          </div>
+        )}
+
         <div className="border-t border-black/5 dark:border-white/10 pt-3 space-y-3">
           <SectionLabel>Personal &amp; compliance</SectionLabel>
           <p className="text-xs text-black/40 dark:text-white/40 -mt-2">
@@ -453,7 +484,7 @@ export default function EmployeeDetailsModal({
           <EmployeeDocumentsPanel userId={employee.user_id} canManage />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

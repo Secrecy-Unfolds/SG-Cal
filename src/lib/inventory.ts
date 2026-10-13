@@ -19,6 +19,10 @@ export type InventoryItemRow = {
   current_value: string | null;
   useful_life_months: number | null;
   location: string;
+  // Optional reference alongside `location` (confirmed 2026-10-12, Facilities
+  // scoping) — never a replacement; `location` stays free text, untouched.
+  facility_id: number | null;
+  facility_name: string | null;
   notes: string;
   purchase_order_id: number | null;
   project_id: number | null;
@@ -32,11 +36,13 @@ export type InventoryItemRow = {
 const ITEM_SELECT = `
   SELECT i.id, i.name, i.asset_type, i.quantity, i.quantity_unit, i.purchase_cost, i.currency,
          i.purchase_date, i.current_value, i.useful_life_months, i.location, i.notes,
+         i.facility_id, f.name AS facility_name,
          i.purchase_order_id, i.project_id, pr.name AS project_name, i.team_id, tm.name AS team_name,
          i.created_at, i.updated_at
   FROM inventory_items i
   LEFT JOIN projects pr ON pr.id = i.project_id
   LEFT JOIN teams tm ON tm.id = i.team_id
+  LEFT JOIN facilities f ON f.id = i.facility_id
 `;
 
 // For asset_type = "depreciating", current_value is computed live from
@@ -108,6 +114,7 @@ export type InventoryItemInput = {
   currentValue: number | null;
   usefulLifeMonths: number | null;
   location: string;
+  facilityId: number | null;
   notes: string;
   // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
   // (a later phase); a future picker has something to call. Only used on
@@ -119,8 +126,8 @@ export type InventoryItemInput = {
 export async function createInventoryItem(input: InventoryItemInput): Promise<InventoryItemRow> {
   const res = await query<{ id: number }>(
     `INSERT INTO inventory_items
-       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, notes, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, facility_id, notes, project_id, team_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
     [
       input.name,
       input.assetType,
@@ -132,6 +139,7 @@ export async function createInventoryItem(input: InventoryItemInput): Promise<In
       input.currentValue,
       input.usefulLifeMonths,
       input.location,
+      input.facilityId ?? null,
       input.notes,
       input.projectId ?? null,
       input.teamId ?? null,
@@ -147,8 +155,8 @@ export async function updateInventoryItem(id: number, input: InventoryItemInput)
     `UPDATE inventory_items
      SET name = $1, asset_type = $2, quantity = $3, quantity_unit = $4, purchase_cost = $5,
          currency = $6, purchase_date = $7, current_value = $8, useful_life_months = $9,
-         location = $10, notes = $11, updated_at = now()
-     WHERE id = $12`,
+         location = $10, facility_id = $11, notes = $12, updated_at = now()
+     WHERE id = $13`,
     [
       input.name,
       input.assetType,
@@ -160,6 +168,7 @@ export async function updateInventoryItem(id: number, input: InventoryItemInput)
       input.currentValue,
       input.usefulLifeMonths,
       input.location,
+      input.facilityId ?? null,
       input.notes,
       id,
     ]

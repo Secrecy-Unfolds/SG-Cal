@@ -7,6 +7,8 @@ import type { StepRow } from "@/lib/planSteps";
 import type { EventType } from "@/lib/events";
 import type { DeliverableKind } from "@/lib/planDeliverablesDisplay";
 import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -34,6 +36,7 @@ export default function StepFormModal({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!step;
   const initialStart = step ? new Date(step.start_at) : new Date();
   const initialEnd = step?.end_at ? new Date(step.end_at) : null;
@@ -418,7 +421,7 @@ export default function StepFormModal({
           </div>
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex items-center justify-between pt-2">
           {isEdit ? (

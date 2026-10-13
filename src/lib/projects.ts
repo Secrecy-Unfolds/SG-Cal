@@ -37,6 +37,21 @@ export async function listProjects(departmentId?: number): Promise<ProjectRow[]>
   return res.rows;
 }
 
+// Navigation redesign (2026-10-12): a non-admin person with more than one
+// Department (a Director) sees Projects scoped to only the Departments
+// they belong to/direct, never the whole company — same precedent as
+// every other per-Department view in this app. Used by GET
+// /api/projects's no-`page` branch for that audience; the `page` branch
+// uses listProjectsPage's own `departmentIds` param instead.
+export async function listProjectsForDepartments(departmentIds: number[]): Promise<ProjectRow[]> {
+  if (departmentIds.length === 0) return [];
+  const res = await query<ProjectRow>(
+    `${PROJECT_SELECT} WHERE p.department_id = ANY($1) ORDER BY p.created_at DESC`,
+    [departmentIds]
+  );
+  return res.rows;
+}
+
 // Paginated sibling with an optional status filter (matching
 // ProjectsListClient's own status-tab filter, which moves server-side with
 // this migration) — used only by GET /api/projects when called with a
@@ -44,23 +59,33 @@ export async function listProjects(departmentId?: number): Promise<ProjectRow[]>
 // the org chart's team picker, the department sidebar's project tree, and
 // the two dropdown-picker uses of plain GET /api/projects) needs the
 // complete list, filtered or not, so they keep calling listProjects()
-// above.
+// above. `departmentIds`, when passed, additionally scopes to those
+// Departments — the non-admin "more than one Department" viewer's own
+// narrowing (2026-10-12); omitted entirely for Admin-level.
 export async function listProjectsPage(
   status?: ProjectStatus,
   page = 1,
-  pageSize = DEFAULT_PAGE_SIZE
+  pageSize = DEFAULT_PAGE_SIZE,
+  departmentIds?: number[]
 ): Promise<PaginatedResult<ProjectRow>> {
   const { limit, offset } = toLimitOffset(page, pageSize);
   const selectWithCount = PROJECT_SELECT.replace("FROM projects p", ", COUNT(*) OVER() AS total_count FROM projects p");
-  const res = status
-    ? await query<ProjectRow & { total_count: string }>(
-        `${selectWithCount} WHERE p.status = $1 ORDER BY p.created_at DESC LIMIT $2 OFFSET $3`,
-        [status, limit, offset]
-      )
-    : await query<ProjectRow & { total_count: string }>(
-        `${selectWithCount} ORDER BY p.created_at DESC LIMIT $1 OFFSET $2`,
-        [limit, offset]
-      );
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (status) {
+    params.push(status);
+    conditions.push(`p.status = $${params.length}`);
+  }
+  if (departmentIds) {
+    params.push(departmentIds);
+    conditions.push(`p.department_id = ANY($${params.length})`);
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limit, offset);
+  const res = await query<ProjectRow & { total_count: string }>(
+    `${selectWithCount} ${where} ORDER BY p.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params
+  );
   return fromWindowedRows(res.rows);
 }
 

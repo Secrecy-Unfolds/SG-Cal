@@ -7,6 +7,9 @@ import type { InventoryItemRow } from "@/lib/inventory";
 import type { ProjectWithTeams } from "@/lib/projects";
 import { ASSET_TYPES, ASSET_TYPE_LABELS, computeDepreciatedValue, type AssetType } from "@/lib/inventoryDisplay";
 import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
+import { FACILITY_TYPE_LABELS, type FacilityRow } from "@/lib/orgDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -14,6 +17,7 @@ const inputClass =
 export default function InventoryItemModal({
   item,
   projects,
+  facilities,
   onClose,
   onSaved,
   onDeleted,
@@ -24,10 +28,14 @@ export default function InventoryItemModal({
   // re-tag an existing row (see lib/inventory.ts), so editing an item
   // doesn't offer this picker.
   projects: ProjectWithTeams[];
+  // Facilities scoping (2026-10-12) — feeds the optional Facility select,
+  // alongside (not replacing) the free-text Location field below.
+  facilities: FacilityRow[];
   onClose: () => void;
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!item;
 
   const [name, setName] = useState(item?.name ?? "");
@@ -40,6 +48,7 @@ export default function InventoryItemModal({
   const [currentValue, setCurrentValue] = useState(item?.current_value ?? "");
   const [usefulLifeMonths, setUsefulLifeMonths] = useState(item?.useful_life_months ?? "");
   const [location, setLocation] = useState(item?.location ?? "");
+  const [facilityId, setFacilityId] = useState(item?.facility_id ? String(item.facility_id) : "");
   const [notes, setNotes] = useState(item?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -84,6 +93,7 @@ export default function InventoryItemModal({
             : Number(currentValue),
           usefulLifeMonths: isDepreciating && usefulLifeMonths !== "" ? Number(usefulLifeMonths) : null,
           location,
+          facilityId: facilityId === "" ? null : Number(facilityId),
           notes,
           ...(isEdit ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
         }),
@@ -255,13 +265,38 @@ export default function InventoryItemModal({
         </div>
 
         <div className="space-y-1">
+          <label className="text-sm font-medium">Facility</label>
+          <select
+            className={`${inputClass} [color-scheme:light] dark:[color-scheme:dark]`}
+            value={facilityId}
+            onChange={(e) => setFacilityId(e.target.value)}
+          >
+            <option value="" className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+              No facility
+            </option>
+            {facilities.map((f) => (
+              <option
+                key={f.id}
+                value={f.id}
+                className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100"
+              >
+                {f.name} ({FACILITY_TYPE_LABELS[f.facility_type]})
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-black/40 dark:text-white/40">
+            Optional — alongside Location above, not a replacement for it.
+          </p>
+        </div>
+
+        <div className="space-y-1">
           <label className="text-sm font-medium">Notes</label>
           <textarea className={`${inputClass} min-h-[60px]`} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
 
         {!isEdit && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex items-center justify-between pt-2">
           {isEdit ? (

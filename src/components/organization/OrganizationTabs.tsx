@@ -3,20 +3,22 @@
 import { useState } from "react";
 import DepartmentsClient from "@/components/organization/DepartmentsClient";
 import JobTitlesClient from "@/components/organization/JobTitlesClient";
+import FacilitiesClient from "@/components/organization/FacilitiesClient";
 import OrgChartClient from "@/components/organization/OrgChartClient";
 import TeamsManager from "@/components/projects/TeamsManager";
 import PageHeader from "@/components/hud/PageHeader";
 import FolderTabs from "@/components/hud/FolderTabs";
 import Link from "next/link";
-import { CHIEF_OFFICERS, type DepartmentRow, type JobTitleRow, type OrgChartNode } from "@/lib/orgDisplay";
+import { CHIEF_OFFICERS, type DepartmentRow, type FacilityRow, type JobTitleRow, type OrgChartNode } from "@/lib/orgDisplay";
 import type { TeamRow } from "@/lib/projectDisplay";
 import type { PaginatedResult } from "@/lib/pagination";
 
-type Tab = "departments" | "titles" | "teams" | "chart";
+type Tab = "departments" | "titles" | "facilities" | "teams" | "chart";
 
 export default function OrganizationTabs({
   departmentsInitial,
   titles,
+  facilities,
   users,
   teams,
   projects,
@@ -25,6 +27,7 @@ export default function OrganizationTabs({
 }: {
   departmentsInitial: PaginatedResult<DepartmentRow>;
   titles: JobTitleRow[];
+  facilities: FacilityRow[];
   users: { id: number; username: string }[];
   teams: TeamRow[];
   projects: { id: number; name: string }[];
@@ -36,6 +39,7 @@ export default function OrganizationTabs({
   const tabs: { key: Tab; label: string }[] = [
     { key: "departments", label: "Departments" },
     { key: "titles", label: "Job Titles" },
+    { key: "facilities", label: "Facilities" },
     { key: "teams", label: "Teams" },
     { key: "chart", label: "Org Chart" },
   ];
@@ -64,7 +68,8 @@ export default function OrganizationTabs({
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
       {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
       {tab === "titles" && <JobTitlesClient titles={titles} />}
-      {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} />}
+      {tab === "facilities" && <FacilitiesClient facilities={facilities} />}
+      {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} isAdmin />}
       {tab === "chart" && <OrgChartClient roots={roots} unplaced={unplaced} />}
     </div>
   );

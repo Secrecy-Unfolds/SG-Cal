@@ -1,5 +1,7 @@
 "use client";
 
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+
 export default function ConfirmModal({
   title,
   message,
@@ -17,6 +19,10 @@ export default function ConfirmModal({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  useCloseOnEscape(() => {
+    if (!loading) onCancel();
+  });
+
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-[60]">
       <div className="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">

@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
@@ -15,10 +15,10 @@ export default async function PurchaseOrderDetailPage({ params }: { params: { id
   if (!isAdmin && !(await canAccessModule(session, "procurement"))) redirect("/");
 
   const id = Number(params.id);
-  if (!Number.isInteger(id) || id <= 0) redirect("/procurement");
+  if (!Number.isInteger(id) || id <= 0) notFound();
 
   const po = await getPurchaseOrderById(id);
-  if (!po) redirect("/procurement");
+  if (!po) notFound();
 
   const [receipts, invoices] = await Promise.all([listGoodsReceiptsForPO(id), listVendorInvoicesForPO(id)]);
   const paymentLists = await Promise.all(invoices.map((inv) => listPaymentsForInvoice(inv.id)));

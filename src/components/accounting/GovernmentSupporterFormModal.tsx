@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { GovernmentSupporterRow } from "@/lib/governmentSupport";
 import type { SupporterType } from "@/lib/governmentSupportDisplay";
 import { SUPPORTER_TYPES, SUPPORTER_TYPE_LABELS } from "@/lib/governmentSupportDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -17,6 +19,7 @@ export default function GovernmentSupporterFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const [name, setName] = useState(supporter?.name ?? "");
   const [supporterType, setSupporterType] = useState<SupporterType>(supporter?.supporter_type ?? "ministry");
   const [contact, setContact] = useState(supporter?.contact ?? "");
@@ -90,7 +93,7 @@ export default function GovernmentSupporterFormModal({
           <input className={inputClass} value={contact} onChange={(e) => setContact(e.target.value)} />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

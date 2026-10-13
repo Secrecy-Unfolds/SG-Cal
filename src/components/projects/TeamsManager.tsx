@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
+import { FormError } from "@/components/FormError";
 import type { TeamRow } from "@/lib/projectDisplay";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -27,6 +29,7 @@ function TeamFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!team;
   const [projectId, setProjectId] = useState<number | null>(team?.project_id ?? fixedProjectId ?? null);
   const [name, setName] = useState(team?.name ?? "");
@@ -130,7 +133,7 @@ function TeamFormModal({
           </p>
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">
@@ -220,11 +223,18 @@ export default function TeamsManager({
   projects,
   users,
   fixedProjectId,
+  isAdmin,
 }: {
   teams: TeamRow[];
   projects: { id: number; name: string }[];
   users: User[];
   fixedProjectId?: number;
+  // Navigation redesign (2026-10-12): the Organization page's own Teams
+  // tab is Admin-only already, so that caller always passes true.
+  // ProjectDetailClient passes its own isAdmin through — false for a
+  // non-admin viewer (more than one Department), view-only: no create/
+  // edit/delete team, no add/remove member.
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
@@ -279,7 +289,8 @@ export default function TeamsManager({
     }
   }
 
-  const canCreate = fixedProjectId !== undefined || projects.length > 0;
+  const hasProjectContext = fixedProjectId !== undefined || projects.length > 0;
+  const canCreate = isAdmin && hasProjectContext;
 
   return (
     <div>
@@ -303,7 +314,7 @@ export default function TeamsManager({
 
       {teams.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">
-          {canCreate ? "No teams yet." : "No teams yet — create a project first."}
+          {!isAdmin || hasProjectContext ? "No teams yet." : "No teams yet — create a project first."}
         </p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -322,14 +333,16 @@ export default function TeamsManager({
                     Lead: <span className="font-medium">{t.team_lead_username ?? "— none —"}</span>
                   </div>
                 </div>
-                <div className="shrink-0 flex gap-3">
-                  <button type="button" onClick={() => setEditing(t)} className="text-xs text-accent dark:text-blue-300 hover:underline">
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => setDeleting(t)} className="text-xs text-red-600 dark:text-red-400 hover:underline">
-                    Delete
-                  </button>
-                </div>
+                {isAdmin && (
+                  <div className="shrink-0 flex gap-3">
+                    <button type="button" onClick={() => setEditing(t)} className="text-xs text-accent dark:text-blue-300 hover:underline">
+                      Edit
+                    </button>
+                    <button type="button" onClick={() => setDeleting(t)} className="text-xs text-red-600 dark:text-red-400 hover:underline">
+                      Delete
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="mt-3">
@@ -343,19 +356,23 @@ export default function TeamsManager({
                         className="inline-flex items-center gap-1 rounded-full text-xs px-2.5 py-1 bg-black/5 dark:bg-white/10"
                       >
                         {m.username}
-                        <button
-                          type="button"
-                          onClick={() => removeMember(t.id, m.id)}
-                          aria-label={`Remove ${m.username}`}
-                          className="text-black/40 dark:text-white/40 hover:text-red-600"
-                        >
-                          ✕
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => removeMember(t.id, m.id)}
+                            aria-label={`Remove ${m.username}`}
+                            className="text-black/40 dark:text-white/40 hover:text-red-600"
+                          >
+                            ✕
+                          </button>
+                        )}
                       </span>
                     ))}
                   </div>
                 )}
-                <AddMemberRow users={users} placeholder="Add a member…" onAdd={(uid) => addMember(t.id, uid)} />
+                {isAdmin && (
+                  <AddMemberRow users={users} placeholder="Add a member…" onAdd={(uid) => addMember(t.id, uid)} />
+                )}
               </div>
             </div>
           ))}

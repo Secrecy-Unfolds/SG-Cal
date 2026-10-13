@@ -5,6 +5,8 @@ import ConfirmModal from "@/components/ConfirmModal";
 import type { PlanRow } from "@/lib/plans";
 import { PLAN_TYPES, PLAN_TYPE_LABELS, type PlanType } from "@/lib/planDisplay";
 import { startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -29,6 +31,7 @@ export default function PlanFormModal({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!plan;
 
   const [planType, setPlanType] = useState<PlanType>(plan?.plan_type ?? defaultPlanType);
@@ -227,7 +230,7 @@ export default function PlanFormModal({
           </div>
         )}
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex items-center justify-between pt-2">
           {isEdit ? (

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
+import { FormError } from "@/components/FormError";
 import { isStructureControlled, type JobTitleRow } from "@/lib/orgDisplay";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -17,6 +19,7 @@ function TitleFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!title;
   const [name, setName] = useState(title?.name ?? "");
   const [level, setLevel] = useState(String(title?.level ?? 8));
@@ -94,7 +97,7 @@ function TitleFormModal({
           Show with the department, e.g. &ldquo;HR {name.trim() || "Officer"}&rdquo;
         </label>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

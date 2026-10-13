@@ -5,6 +5,7 @@ import type { KpiPeriodRow, KpiRow } from "@/lib/kpi";
 import type { Employee } from "@/components/kpi/KpiPageClient";
 import KpiGoalForm, { type KpiGoalFormValues } from "@/components/kpi/KpiGoalForm";
 import KpiScoreForm, { type KpiScoreFormValues } from "@/components/kpi/KpiScoreForm";
+import ConfirmModal from "@/components/ConfirmModal";
 
 const selectClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -35,6 +36,8 @@ export default function KpiGoalsPanel({
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [scoringId, setScoringId] = useState<number | null>(null);
+  const [deletingGoal, setDeletingGoal] = useState<KpiRow | null>(null);
+  const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const period = periods.find((p) => p.id === periodId) ?? null;
@@ -115,13 +118,19 @@ export default function KpiGoalsPanel({
 
   async function removeGoal(id: number) {
     setError(null);
-    const res = await fetch(`/api/kpis/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "Could not delete the goal");
-      return;
+    setWorking(true);
+    try {
+      const res = await fetch(`/api/kpis/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Could not delete the goal");
+        return;
+      }
+      setDeletingGoal(null);
+      await load();
+    } finally {
+      setWorking(false);
     }
-    await load();
   }
 
   if (employees.length === 0) {
@@ -230,7 +239,7 @@ export default function KpiGoalsPanel({
                         {k.status === "scored" ? "Re-score" : "Score"}
                       </button>
                       {k.status === "pending" && (
-                        <button type="button" onClick={() => removeGoal(k.id)} className="text-red-600 dark:text-red-400">
+                        <button type="button" onClick={() => setDeletingGoal(k)} className="text-red-600 dark:text-red-400">
                           Delete
                         </button>
                       )}
@@ -254,7 +263,18 @@ export default function KpiGoalsPanel({
           </button>
         )
       ) : (
-        <p className="text-xs text-black/40 dark:text-white/40">This period is closed — goals can't be added, changed, or scored.</p>
+        <p className="text-xs text-black/40 dark:text-white/40">This period is closed — goals can&apos;t be added, changed, or scored.</p>
+      )}
+
+      {deletingGoal && (
+        <ConfirmModal
+          title="Delete goal"
+          message={`Delete "${deletingGoal.title}"? This can't be undone.`}
+          confirmLabel="Delete"
+          loading={working}
+          onConfirm={() => removeGoal(deletingGoal.id)}
+          onCancel={() => setDeletingGoal(null)}
+        />
       )}
     </div>
   );

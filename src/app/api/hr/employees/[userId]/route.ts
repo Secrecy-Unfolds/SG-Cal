@@ -87,6 +87,7 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
     return NextResponse.json({ error: "Years of experience must be between 0 and 80" }, { status: 400 });
   }
   const recommendedBy = str("recommendedBy");
+  const usualFacilityId = typeof body?.usualFacilityId === "number" ? body.usualFacilityId : null;
 
   const result = await upsertEmployeeDetails(userId, {
     position,
@@ -115,6 +116,7 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
     graduationDate,
     yearsExperience,
     recommendedBy,
+    usualFacilityId,
   }, { id: session.uid, username: session.username });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.notFound ? 404 : 400 });
   return NextResponse.json({ employee: result.employee });

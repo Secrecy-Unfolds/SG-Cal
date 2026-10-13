@@ -14,6 +14,7 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export default function TransactionsListClient({
   transactions,
@@ -50,6 +51,10 @@ export default function TransactionsListClient({
   const [decidingId, setDecidingId] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useCloseOnEscape(() => {
+    if (!working && decidingId !== null) setDecidingId(null);
+  });
 
   const pendingCount = useMemo(() => transactions.filter((t) => t.status === "pending").length, [transactions]);
 

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { Boxes, CalendarCheck, CalendarClock, GitBranch, Package, UserCheck, Wallet } from "lucide-react";
+import { Boxes, CalendarCheck, CalendarClock, GitBranch, Package, TriangleAlert, UserCheck, Wallet } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel, listUsers } from "@/lib/users";
 import { listEventsForRecipient } from "@/lib/events";
@@ -11,6 +11,7 @@ import { listPurchaseOrders } from "@/lib/purchaseOrders";
 import { listInventoryItems } from "@/lib/inventory";
 import { listTransactions } from "@/lib/accounting";
 import { listPlans } from "@/lib/plans";
+import { listOpenErrorReports } from "@/lib/errorReports";
 import { toMuscatDateInput } from "@/lib/time";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { getBaseCurrency } from "@/lib/settings";
@@ -20,6 +21,7 @@ import PageHeader from "@/components/hud/PageHeader";
 import SectionLabel from "@/components/hud/SectionLabel";
 import { HudFrame } from "@/components/hud/HudFrame";
 import StatTile from "@/components/hud/StatTile";
+import ErrorReportsPanel from "@/components/ErrorReportsPanel";
 
 type Tile = { icon: LucideIcon; value: string | number; label: string };
 
@@ -29,10 +31,11 @@ export default async function HomePage() {
 
   const { uid, role } = session;
   const admin = isAdminLevel(role);
+  const isSuperAdmin = role === "super_admin";
   const todayKey = toMuscatDateInput(new Date());
   const sevenDaysOut = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  const [agenda, myLeaveRequests, myAttendanceToday, adminData] = await Promise.all([
+  const [agenda, myLeaveRequests, myAttendanceToday, adminData, openErrorReports] = await Promise.all([
     listEventsForRecipient(new Date(), sevenDaysOut, uid, role),
     listLeaveRequestsForUser(uid),
     getAttendanceForDate(uid, todayKey),
@@ -49,6 +52,7 @@ export default async function HomePage() {
           getExchangeRateSnapshot(),
         ])
       : Promise.resolve(null),
+    isSuperAdmin ? listOpenErrorReports(10) : Promise.resolve([]),
   ]);
 
   const myPendingLeave = myLeaveRequests.filter((r) => r.status === "pending").length;
@@ -142,6 +146,10 @@ export default async function HomePage() {
     );
   }
 
+  if (isSuperAdmin) {
+    tiles.push({ icon: TriangleAlert, value: openErrorReports.length, label: "Open issue reports" });
+  }
+
   return (
     <div>
       <PageHeader label="OVERVIEW" title="Dashboard" />
@@ -187,6 +195,18 @@ export default async function HomePage() {
           View full calendar →
         </Link>
       </HudFrame>
+
+      {isSuperAdmin && (
+        <>
+          <SectionLabel className="mb-2 mt-8">Issue reports</SectionLabel>
+          <HudFrame
+            corners="tl-br"
+            className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4"
+          >
+            <ErrorReportsPanel reports={openErrorReports} />
+          </HudFrame>
+        </>
+      )}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
+import { getEmailsByIds, isAdminLevel } from "@/lib/users";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { createKpi, getDirectReportIds, getKpiPeriodById, isDirectReportOf, listKpisForPeriod } from "@/lib/kpi";
+import { sendMailInBackground } from "@/lib/mailer";
+import { kpiGoalSetEmail } from "@/lib/kpiEmailTemplates";
 
 export const runtime = "nodejs";
 
@@ -69,5 +71,10 @@ export async function POST(req: NextRequest) {
   }
 
   const kpi = await createKpi({ periodId, employeeId, title, description, target, weight, setBy: session.uid });
+
+  const recipients = await getEmailsByIds([employeeId]);
+  const { subject, html } = kpiGoalSetEmail(kpi, period.name, session.username);
+  sendMailInBackground({ to: recipients, subject, html });
+
   return NextResponse.json({ kpi }, { status: 201 });
 }

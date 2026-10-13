@@ -5,6 +5,8 @@ import CurrencySelect from "@/components/CurrencySelect";
 import type { CapitalSource } from "@/lib/capitalDisplay";
 import { CAPITAL_SOURCE_LABELS } from "@/lib/capitalDisplay";
 import { toMuscatDateInput } from "@/lib/time";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -15,6 +17,7 @@ const inputClass =
 const MANUAL_SOURCES: CapitalSource[] = ["owner", "loan", "grant", "other"];
 
 export default function CapitalEntryFormModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  useCloseOnEscape(onClose);
   const [source, setSource] = useState<CapitalSource>("owner");
   const [date, setDate] = useState(toMuscatDateInput(new Date()));
   const [description, setDescription] = useState("");
@@ -110,7 +113,7 @@ export default function CapitalEntryFormModal({ onClose, onSaved }: { onClose: (
           <input type="number" step="0.01" className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} required />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

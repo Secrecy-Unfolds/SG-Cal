@@ -9,6 +9,8 @@ import {
   TaskStatus,
   type CurrentUser,
 } from "@/lib/eventDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export type EventType = "meeting" | "task";
 
@@ -62,6 +64,7 @@ export default function EventModal({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!event;
   const initialStart = event ? new Date(event.start_at) : defaultDate ?? new Date();
   const initialEnd = event?.end_at ? new Date(event.end_at) : null;
@@ -531,7 +534,7 @@ export default function EventModal({
           />
         </div>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex items-center justify-between pt-2">
           {isEdit ? (

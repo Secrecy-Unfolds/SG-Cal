@@ -28,10 +28,15 @@ export default function ProjectDetailClient({
   project,
   departments,
   users,
+  isAdmin,
 }: {
   project: ProjectDetail;
   departments: Pick<DepartmentRow, "id" | "name">[];
   users: { id: number; username: string }[];
+  // Navigation redesign (2026-10-12): false for a non-admin viewer who
+  // reached this page via having more than one Department — view-only, no
+  // edit/delete/team or member management.
+  isAdmin: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -85,26 +90,28 @@ export default function ProjectDetailClient({
         ← Back to Projects
       </Link>
       <PageHeader label={`PROJECT · ${project.department_name.toUpperCase()}`} title={project.name}>
-        <div className="flex gap-2">
-          <span className="btn-glow inline-block">
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
-            >
-              Edit
-            </button>
-          </span>
-          <span className="btn-glow-red inline-block">
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(true)}
-              className="btn-skew border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 px-4 py-2 text-sm font-medium"
-            >
-              Delete
-            </button>
-          </span>
-        </div>
+        {isAdmin && (
+          <div className="flex gap-2">
+            <span className="btn-glow inline-block">
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
+              >
+                Edit
+              </button>
+            </span>
+            <span className="btn-glow-red inline-block">
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="btn-skew border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 px-4 py-2 text-sm font-medium"
+              >
+                Delete
+              </button>
+            </span>
+          </div>
+        )}
       </PageHeader>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
@@ -139,6 +146,7 @@ export default function ProjectDetailClient({
           projects={[{ id: project.id, name: project.name }]}
           users={users}
           fixedProjectId={project.id}
+          isAdmin={isAdmin}
         />
       </div>
 
@@ -157,19 +165,21 @@ export default function ProjectDetailClient({
                 className="inline-flex items-center gap-1 rounded-full text-xs px-2.5 py-1 bg-black/5 dark:bg-white/10"
               >
                 {m.username}
-                <button
-                  type="button"
-                  onClick={() => removeDirectMember(m.id)}
-                  aria-label={`Remove ${m.username}`}
-                  className="text-black/40 dark:text-white/40 hover:text-red-600"
-                >
-                  ✕
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => removeDirectMember(m.id)}
+                    aria-label={`Remove ${m.username}`}
+                    className="text-black/40 dark:text-white/40 hover:text-red-600"
+                  >
+                    ✕
+                  </button>
+                )}
               </span>
             ))}
           </div>
         )}
-        <AddMemberRow users={users} placeholder="Add a person…" onAdd={addDirectMember} />
+        {isAdmin && <AddMemberRow users={users} placeholder="Add a person…" onAdd={addDirectMember} />}
       </div>
 
       {editing && (

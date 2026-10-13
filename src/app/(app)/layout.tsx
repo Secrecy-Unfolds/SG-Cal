@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { getUserById, isAdminLevel } from "@/lib/users";
 import { listAllAttendance } from "@/lib/hr";
 import { getModuleKeysForUser } from "@/lib/orgModules";
-import { getDepartmentById, getMyDepartmentId, listDepartments, listDepartmentsDirectedBy } from "@/lib/org";
+import { listDepartments, listDepartmentsForUser } from "@/lib/org";
 import { hasManagerialRole } from "@/lib/kpi";
 import { toMuscatDateInput } from "@/lib/time";
 import AppShell from "@/components/AppShell";
@@ -51,16 +51,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // AppShell renders this as a fixed label only when there's exactly one.
   const departments = isAdminLevel(session.role)
     ? await listDepartments()
-    : await (async () => {
-        const [myDepartmentId, directed] = await Promise.all([
-          getMyDepartmentId(session.uid),
-          listDepartmentsDirectedBy(session.uid),
-        ]);
-        const own = myDepartmentId !== null ? await getDepartmentById(myDepartmentId) : null;
-        const all = own ? [own, ...directed] : directed;
-        const seen = new Set<number>();
-        return all.filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)));
-      })();
+    : await listDepartmentsForUser(session.uid);
 
   return (
     <AppShell

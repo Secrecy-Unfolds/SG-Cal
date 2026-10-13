@@ -9,6 +9,8 @@ import {
   PROCUREMENT_STATUS_LABELS,
   ProcurementStatus,
 } from "@/lib/procurementDisplay";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 export type ProductData = {
   id: number;
@@ -42,6 +44,7 @@ export default function ProductFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!product;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const originalPictureUrl = product?.picture_url ?? null;
@@ -412,7 +415,7 @@ export default function ProductFormModal({
           Mute notifications for this product (no emails on create/update/delete or vendor changes)
         </label>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">

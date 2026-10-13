@@ -163,4 +163,55 @@
       transform: translate(-50%, -50%) scale(1.3);
     }
   }
+
+  /* HUD full-bleed pages (404/error) — CRT-style scanline texture, drifting
+     slowly, plus an occasional signal-flicker on the headline and a
+     blinking terminal cursor. Kept here (not scoped to those two files)
+     since globals.css's utilities layer is where every other animated HUD
+     texture already lives (radar-sweep/radar-blip above). */
+  .hud-scanlines {
+    background: repeating-linear-gradient(
+      to bottom,
+      rgb(var(--radar-rgb) / 0.16) 0px,
+      rgb(var(--radar-rgb) / 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    animation: hud-scan-drift 12s linear infinite;
+  }
+  @keyframes hud-scan-drift {
+    to {
+      background-position: 0 240px;
+    }
+  }
+  .hud-flicker {
+    animation: hud-flicker 7s ease-in-out infinite;
+  }
+  @keyframes hud-flicker {
+    0%,
+    91%,
+    100% {
+      opacity: 1;
+    }
+    92% {
+      opacity: 0.4;
+    }
+    93% {
+      opacity: 1;
+    }
+    95% {
+      opacity: 0.55;
+    }
+    96% {
+      opacity: 1;
+    }
+  }
+  .hud-cursor {
+    animation: hud-blink 1s step-end infinite;
+  }
+  @keyframes hud-blink {
+    50% {
+      opacity: 0;
+    }
+  }
 }

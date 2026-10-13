@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import RequisitionFormModal from "@/components/procurement/RequisitionFormModal";
+import ConfirmModal from "@/components/ConfirmModal";
 import type { PurchaseRequisitionRow } from "@/lib/purchaseRequisitions";
 import type { ProjectWithTeams } from "@/lib/projects";
 import { REQUISITION_STATUS_BADGE_CLASS, REQUISITION_STATUS_LABELS } from "@/lib/purchaseRequisitionsDisplay";
@@ -27,6 +28,7 @@ export default function RequisitionsListClient({
   const router = useRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [workingId, setWorkingId] = useState<number | null>(null);
+  const [withdrawing, setWithdrawing] = useState<PurchaseRequisitionRow | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
@@ -72,7 +74,10 @@ export default function RequisitionsListClient({
     setError(null);
     try {
       const res = await fetch(`/api/procurement/requisitions/${id}`, { method: "DELETE" });
-      if (res.ok) router.refresh();
+      if (res.ok) {
+        setWithdrawing(null);
+        router.refresh();
+      }
     } finally {
       setWorkingId(null);
     }
@@ -156,7 +161,7 @@ export default function RequisitionsListClient({
                         <button
                           type="button"
                           disabled={workingId === r.id}
-                          onClick={() => withdraw(r.id)}
+                          onClick={() => setWithdrawing(r)}
                           className="text-xs text-black/40 dark:text-white/40 hover:underline disabled:opacity-50"
                         >
                           Withdraw
@@ -180,6 +185,17 @@ export default function RequisitionsListClient({
             setShowCreate(false);
             router.refresh();
           }}
+        />
+      )}
+
+      {withdrawing && (
+        <ConfirmModal
+          title="Withdraw requisition"
+          message={`Withdraw the request for "${withdrawing.product_name}"? This permanently deletes it.`}
+          confirmLabel="Withdraw"
+          loading={workingId === withdrawing.id}
+          onConfirm={() => withdraw(withdrawing.id)}
+          onCancel={() => setWithdrawing(null)}
         />
       )}
     </div>

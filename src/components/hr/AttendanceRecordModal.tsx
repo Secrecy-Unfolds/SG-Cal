@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { AttendanceRecordRow } from "@/lib/hr";
 import { muscatInputToUTC, toMuscatDateInput, toMuscatTimeInput } from "@/lib/time";
+import { FormError } from "@/components/FormError";
+import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent dark:[color-scheme:dark]";
@@ -21,6 +23,7 @@ export default function AttendanceRecordModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useCloseOnEscape(onClose);
   const isEdit = !!record;
   const today = toMuscatDateInput(new Date());
   const [userId, setUserId] = useState<number | null>(record?.user_id ?? null);
@@ -142,7 +145,7 @@ export default function AttendanceRecordModal({
           their record for that day instead.
         </p>
 
-        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <FormError message={error} />
 
         <div className="flex justify-end gap-2 pt-2">
           <span className="btn-glow inline-block">
