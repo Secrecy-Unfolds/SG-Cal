@@ -51,8 +51,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "productId is required" }, { status: 400 });
   }
   const teamId = typeof body?.teamId === "number" ? body.teamId : null;
+  const departmentId = typeof body?.departmentId === "number" ? body.departmentId : null;
 
-  const result = await createPurchaseOrderFromProduct(productId, session.uid, teamId);
+  const result = await createPurchaseOrderFromProduct(productId, session.uid, teamId, departmentId);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }

@@ -3,9 +3,11 @@ import { Boxes, Building2, CalendarCheck, Package, ShoppingCart, Target, UserChe
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
 import SectionLabel from "@/components/hud/SectionLabel";
+import PanelChart, { type ChartPoint } from "@/components/hud/PanelChart";
 import { formatMoney } from "@/lib/procurementDisplay";
 import type { SalesDashboardData } from "@/lib/sales";
 import type { KpiCompletionStats } from "@/lib/kpi";
+import type { DisciplineCompletionStats } from "@/lib/disciplineKpi";
 
 export type CeoOverviewData = {
   headcount: number;
@@ -21,8 +23,21 @@ export type CeoOverviewData = {
   ledger: { currency: string; income: number; expense: number }[];
   ledgerBlendedNet: { total: number } | null;
   baseCurrency: string;
-  // Phase 5 of the KPI system — null if no review period has ever been opened.
-  kpiStats: KpiCompletionStats | null;
+  // Phase 5 of the Goal-Based KPI system — null if no Goals review period
+  // has ever been opened. Shown separately from disciplineStats below:
+  // the two completion rates mean different things (goal rows an explicit
+  // manager action creates vs. every employee's full rated-dimension
+  // matrix) and merging them into one number would misrepresent both.
+  goalStats: KpiCompletionStats | null;
+  // Employee Productivity & Discipline KPIs, Phase 1 — null if no
+  // Discipline period has ever been opened.
+  disciplineStats: DisciplineCompletionStats | null;
+  // Org-hierarchy dashboard redesign — company-wide monthly record counts
+  // (not summed amounts, so a currency never gets silently blended into
+  // this chart — see departmentDashboards.ts's monthlyCounts).
+  transactionsChart: ChartPoint[];
+  purchaseOrdersChart: ChartPoint[];
+  salesOrdersChart: ChartPoint[];
 };
 
 // Sum of one status's value across currencies, shown per currency on its own
@@ -44,6 +59,7 @@ export default function CeoOverviewView({ data }: { data: CeoOverviewData }) {
   const salesInvoicedCount = data.sales.byStatus
     .filter((r) => r.status === "invoiced")
     .reduce((sum, r) => sum + r.count, 0);
+  const chiefChart: ChartPoint[] = data.chiefs.map((c) => ({ label: c.title, value: c.people }));
 
   return (
     <div>
@@ -59,6 +75,11 @@ export default function CeoOverviewView({ data }: { data: CeoOverviewData }) {
       </div>
 
       <SectionLabel>Chief officers</SectionLabel>
+      {chiefChart.some((c) => c.value > 0) && (
+        <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 mb-3 bg-white dark:bg-neutral-900">
+          <PanelChart type="bar" points={chiefChart} valueLabel="people" />
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-8">
         {data.chiefs.map((c) => (
           <Link
@@ -122,28 +143,60 @@ export default function CeoOverviewView({ data }: { data: CeoOverviewData }) {
 
       <SectionLabel>KPIs</SectionLabel>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 mb-8">
-        {data.kpiStats ? (
+        {data.goalStats ? (
           <>
             <StatTile
               icon={Target}
-              value={`${data.kpiStats.completionRate}%`}
-              label={`Scored (${data.kpiStats.period.name}) · ${data.kpiStats.scored}/${data.kpiStats.total}`}
+              value={`${data.goalStats.completionRate}%`}
+              label={`Goals scored (${data.goalStats.period.name}) · ${data.goalStats.scored}/${data.goalStats.total}`}
             />
             <StatTile
               icon={Target}
-              value={data.kpiStats.averageScore === null ? "—" : `${data.kpiStats.averageScore.toFixed(1)}/5`}
-              label="Average score"
+              value={data.goalStats.averageScore === null ? "—" : `${data.goalStats.averageScore.toFixed(1)}/5`}
+              label="Average goal score"
             />
-            <Link
-              href="/kpis"
-              className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900 hover:bg-black/[0.02] dark:hover:bg-white/5 flex items-center justify-center text-sm font-semibold text-accent dark:text-blue-300"
-            >
-              Open KPIs →
-            </Link>
           </>
         ) : (
-          <StatTile icon={Target} value="—" label="No KPI period opened yet" />
+          <StatTile icon={Target} value="—" label="No Goals period opened yet" />
         )}
+        {data.disciplineStats ? (
+          <>
+            <StatTile
+              icon={Target}
+              value={`${data.disciplineStats.completionRate}%`}
+              label={`Discipline scored (${data.disciplineStats.period.name}) · ${data.disciplineStats.scored}/${data.disciplineStats.total}`}
+            />
+            <StatTile
+              icon={Target}
+              value={data.disciplineStats.averageScore === null ? "—" : `${data.disciplineStats.averageScore.toFixed(1)}/5`}
+              label="Average discipline score"
+            />
+          </>
+        ) : (
+          <StatTile icon={Target} value="—" label="No Discipline period opened yet" />
+        )}
+        <Link
+          href="/kpis"
+          className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900 hover:bg-black/[0.02] dark:hover:bg-white/5 flex items-center justify-center text-sm font-semibold text-accent dark:text-blue-300"
+        >
+          Open KPIs →
+        </Link>
+      </div>
+
+      <SectionLabel>Trends (last 6 months, company-wide)</SectionLabel>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 mb-8">
+        <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900">
+          <div className="text-sm font-semibold">Transactions</div>
+          <PanelChart type="line" points={data.transactionsChart} valueLabel="transactions" />
+        </div>
+        <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900">
+          <div className="text-sm font-semibold">Purchase orders</div>
+          <PanelChart type="bar" points={data.purchaseOrdersChart} valueLabel="POs" />
+        </div>
+        <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900">
+          <div className="text-sm font-semibold">Sales orders</div>
+          <PanelChart type="bar" points={data.salesOrdersChart} valueLabel="orders" />
+        </div>
       </div>
     </div>
   );

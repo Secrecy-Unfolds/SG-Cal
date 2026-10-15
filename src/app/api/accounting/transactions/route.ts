@@ -54,6 +54,7 @@ export async function POST(req: NextRequest) {
   const vatRate = typeof body?.vatRate === "number" ? body.vatRate : null;
   const projectId = typeof body?.projectId === "number" ? body.projectId : null;
   const teamId = typeof body?.teamId === "number" ? body.teamId : null;
+  const departmentId = typeof body?.departmentId === "number" ? body.departmentId : null;
 
   if (!type) {
     return NextResponse.json({ error: "type must be 'income' or 'expense'" }, { status: 400 });
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
       vatRate,
       projectId,
       teamId,
+      departmentId,
     });
   } catch (err: any) {
     if (err?.message === "PERIOD_CLOSED") {

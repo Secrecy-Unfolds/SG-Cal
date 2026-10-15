@@ -1,13 +1,14 @@
 import Link from "next/link";
 import SectionLabel from "@/components/hud/SectionLabel";
+import PanelChart from "@/components/hud/PanelChart";
 import type { DepartmentPanel } from "@/lib/departmentDashboards";
 
 // The department's custom panels, one card per module or project set it has.
-export default function DepartmentPanels({ panels }: { panels: DepartmentPanel[] }) {
+export default function DepartmentPanels({ panels, label = "Department figures" }: { panels: DepartmentPanel[]; label?: string }) {
   if (panels.length === 0) return null;
   return (
     <div className="mt-8">
-      <SectionLabel>Department figures</SectionLabel>
+      <SectionLabel>{label}</SectionLabel>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {panels.map((panel) => (
           <div key={panel.title} className="rounded-2xl border border-black/5 dark:border-white/10 p-4 bg-white dark:bg-neutral-900">
@@ -28,6 +29,7 @@ export default function DepartmentPanels({ panels }: { panels: DepartmentPanel[]
                 </div>
               ))}
             </dl>
+            {panel.chart && <PanelChart type={panel.chart.type} points={panel.chart.points} valueLabel={panel.chart.valueLabel} />}
           </div>
         ))}
       </div>

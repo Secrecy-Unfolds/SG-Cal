@@ -5,9 +5,11 @@ import { listDepartments } from "@/lib/org";
 import { listPurchaseOrders } from "@/lib/purchaseOrders";
 import { listInventoryItems } from "@/lib/inventory";
 import { listTransactions } from "@/lib/accounting";
-import { listAllAttendance, listAllLeaveRequests } from "@/lib/hr";
+import { getEmployeeDetails, listAllAttendance, listAllLeaveRequests } from "@/lib/hr";
 import { getSalesDashboard } from "@/lib/sales";
 import { getCurrentKpiCompletionStats } from "@/lib/kpi";
+import { getCurrentDisciplineCompletionStats } from "@/lib/disciplineKpi";
+import { monthlyCounts } from "@/lib/departmentDashboards";
 import { getBaseCurrency } from "@/lib/settings";
 import { getExchangeRateSnapshot } from "@/lib/exchangeRates";
 import { sumBlendedByDate } from "@/lib/currencyDisplay";
@@ -17,29 +19,57 @@ import CeoOverviewView, { type CeoOverviewData } from "@/components/ceo/CeoOverv
 
 // The company-wide overview for the CEO: the structure by chief officer, plus
 // the headline figures from Procurement, Inventory, Sales, Accounting and HR.
-// Admin-level only, the same as the main dashboard's admin tiles. Money is
-// shown per currency; the blended figure appears only when more than one
-// currency is in use, and uses the same exchange rates as the main dashboard.
+// Admin-level, or the specific person who holds the CEO title (same
+// "person, not just a role" pattern now used by the Director and
+// Chief-Officer dashboards — needed so `/`'s CEO/Chief-Officer auto-redirect
+// can't loop back here only to bounce straight out for a non-admin CEO).
+// Money is shown per currency; the blended figure appears only when more
+// than one currency is in use, and uses the same exchange rates as the main
+// dashboard.
 export default async function CeoOverviewPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!isAdminLevel(session.role)) redirect("/");
+  const isAdmin = isAdminLevel(session.role);
+  const myDetails = await getEmployeeDetails(session.uid);
+  if (!isAdmin && myDetails?.job_title_key !== "ceo") redirect("/");
 
   const todayKey = toMuscatDateInput(new Date());
-  const [departments, users, purchaseOrders, inventoryItems, transactions, allLeave, allAttendance, sales, baseCurrency, rates, kpiStats] =
-    await Promise.all([
-      listDepartments(),
-      listUsers(),
-      listPurchaseOrders(),
-      listInventoryItems(),
-      listTransactions(),
-      listAllLeaveRequests(),
-      listAllAttendance(),
-      getSalesDashboard(),
-      getBaseCurrency(),
-      getExchangeRateSnapshot(),
-      getCurrentKpiCompletionStats(),
-    ]);
+  const [
+    departments,
+    users,
+    purchaseOrders,
+    inventoryItems,
+    transactions,
+    allLeave,
+    allAttendance,
+    sales,
+    baseCurrency,
+    rates,
+    goalStats,
+    disciplineStats,
+    transactionsChart,
+    purchaseOrdersChart,
+    salesOrdersChart,
+  ] = await Promise.all([
+    listDepartments(),
+    listUsers(),
+    listPurchaseOrders(),
+    listInventoryItems(),
+    listTransactions(),
+    listAllLeaveRequests(),
+    listAllAttendance(),
+    getSalesDashboard(),
+    getBaseCurrency(),
+    getExchangeRateSnapshot(),
+    getCurrentKpiCompletionStats(),
+    getCurrentDisciplineCompletionStats(),
+    // Company-wide (no departmentIds) — counts, not summed amounts, so a
+    // chart never silently blends currencies together (same rule the
+    // Department/Director/Chief Officer tiers' charts follow).
+    monthlyCounts("accounting_transactions", "date"),
+    monthlyCounts("purchase_orders", "order_date"),
+    monthlyCounts("sales_orders", "order_date"),
+  ]);
 
   const checkedInToday = new Set(allAttendance.filter((a) => a.work_date === todayKey).map((a) => a.user_id)).size;
 
@@ -104,7 +134,11 @@ export default async function CeoOverviewPage() {
     ledger: Array.from(ledgerByCurrency, ([currency, { income, expense }]) => ({ currency, income, expense })),
     ledgerBlendedNet: blendedLedger ? { total: blendedLedger.total } : null,
     baseCurrency,
-    kpiStats,
+    goalStats,
+    disciplineStats,
+    transactionsChart,
+    purchaseOrdersChart,
+    salesOrdersChart,
   };
 
   return <CeoOverviewView data={data} />;

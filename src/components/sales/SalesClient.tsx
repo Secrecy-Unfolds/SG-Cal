@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { EMPTY_LINE, todayIso, toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
+import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { SalesOrderRow, SalesOrderStatus } from "@/lib/sales";
 
 export type CustomerOption = { id: number; name: string; contact: string; email: string };
@@ -29,17 +30,25 @@ const EMPTY_VALUES: OrderFormValues = {
   orderDate: todayIso(),
   notes: "",
   lines: [{ ...EMPTY_LINE }],
+  departmentId: "",
 };
 
 export default function SalesClient({
   orders,
   total,
   customers,
+  departments,
+  myDepartmentId,
   isAdmin,
 }: {
   orders: SalesOrderRow[];
   total: number;
   customers: CustomerOption[];
+  // Org-hierarchy dashboard redesign — feeds SalesOrderForm's new
+  // Department field; myDepartmentId pre-selects the creating user's own
+  // department when they have one.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -105,7 +114,8 @@ export default function SalesClient({
           ) : (
             <SalesOrderForm
               customers={customers}
-              initial={EMPTY_VALUES}
+              departments={departments}
+              initial={{ ...EMPTY_VALUES, departmentId: myDepartmentId ? String(myDepartmentId) : "" }}
               submitLabel="Create order"
               onSubmit={createOrder}
               onCancel={() => setCreating(false)}

@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import { getProductById, listVendorsForProduct } from "@/lib/procurement";
 import type { POStatus } from "@/lib/purchaseOrdersDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
-import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
+import { resolveDepartmentId, scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type { POStatus } from "@/lib/purchaseOrdersDisplay";
 export { PO_STATUSES, PO_STATUS_LABELS, isPOStatus } from "@/lib/purchaseOrdersDisplay";
@@ -35,6 +35,13 @@ export type PurchaseOrderRow = {
   project_name: string | null;
   team_id: number | null;
   team_name: string | null;
+  // Org-hierarchy dashboard redesign — derived from the Product's own
+  // project_id when set (see createPurchaseOrderFromProduct), else from
+  // team_id, else the explicit value picked at creation; null means
+  // "unattributed" (a record from before this column existed, or created
+  // with no Project/Team/explicit Department).
+  department_id: number | null;
+  department_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -48,11 +55,13 @@ const PO_SELECT = `
          po.order_date, po.expected_arrival, po.received_at,
          po.carrier, po.tracking_reference, po.quantity_received, po.close_reason,
          po.project_id, pr.name AS project_name, po.team_id, tm.name AS team_name,
+         po.department_id, dept.name AS department_name,
          po.created_by, u.username AS created_by_username, po.created_at, po.updated_at
   FROM purchase_orders po
   LEFT JOIN users u ON u.id = po.created_by
   LEFT JOIN projects pr ON pr.id = po.project_id
   LEFT JOIN teams tm ON tm.id = po.team_id
+  LEFT JOIN departments dept ON dept.id = po.department_id
 `;
 
 export async function listPurchaseOrders(): Promise<PurchaseOrderRow[]> {
@@ -109,7 +118,11 @@ export async function createPurchaseOrderFromProduct(
   // Defaults from the Product's own project_id (already-established
   // precedent) when not given; a Team is optional even then — a PO can be
   // project-level with no single Team, per lib/orgScope.ts's design.
-  teamId?: number | null
+  teamId?: number | null,
+  // Org-hierarchy dashboard redesign — explicit Department, used only when
+  // the Product has no project_id to derive one from (see
+  // resolveDepartmentId: a Project's department always wins when present).
+  departmentId?: number | null
 ): Promise<CreatePurchaseOrderResult> {
   const product = await getProductById(productId);
   if (!product) return { ok: false, error: "Product not found" };
@@ -121,12 +134,18 @@ export async function createPurchaseOrderFromProduct(
   const offering = vendorLinks.find((v) => v.vendor_id === product.preferred_vendor_id);
   if (!offering) return { ok: false, error: "Preferred vendor's offering not found" };
 
+  const resolvedDepartmentId = await resolveDepartmentId({
+    departmentId,
+    projectId: product.project_id,
+    teamId: teamId ?? null,
+  });
+
   const res = await query<{ id: number }>(
     `INSERT INTO purchase_orders
        (product_id, product_name, vendor_id, vendor_name, quantity, quantity_unit,
         unit_price, shipping_cost, customs_cost, currency, pricing, payment_terms,
-        delivery_period, warranty, created_by, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        delivery_period, warranty, created_by, project_id, team_id, department_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      RETURNING id`,
     [
       product.id,
@@ -146,6 +165,7 @@ export async function createPurchaseOrderFromProduct(
       actorId,
       product.project_id,
       teamId ?? null,
+      resolvedDepartmentId,
     ]
   );
   const created = await getPurchaseOrderById(res.rows[0].id);

@@ -71,6 +71,36 @@ export async function getSiblingTeamCounts(teamIds: number[], tables: string[]):
   return result;
 }
 
+// Org-hierarchy dashboard redesign — resolves the real department_id for a
+// record being created in one of the four modules that previously had no
+// department attribution at all (Purchase Orders, Inventory Items,
+// Accounting Transactions). A record already tagged with a Project is
+// already transitively department-attributable (projects.department_id is
+// NOT NULL), so that always wins over whatever `departmentId` was passed —
+// a scoped record can never silently disagree with its own Project/Team.
+// Falls through to Team (via the team's own Project), then to the
+// caller-supplied `departmentId` (the explicit picker, used only when
+// nothing else determines it). Sales has no Project/Team concept, so it
+// never calls this — its department_id is always the explicit value.
+export async function resolveDepartmentId(input: {
+  departmentId?: number | null;
+  projectId?: number | null;
+  teamId?: number | null;
+}): Promise<number | null> {
+  if (input.projectId) {
+    const res = await query<{ department_id: number }>(`SELECT department_id FROM projects WHERE id = $1`, [input.projectId]);
+    if (res.rows[0]) return res.rows[0].department_id;
+  }
+  if (input.teamId) {
+    const res = await query<{ department_id: number }>(
+      `SELECT p.department_id FROM teams t JOIN projects p ON p.id = t.project_id WHERE t.id = $1`,
+      [input.teamId]
+    );
+    if (res.rows[0]) return res.rows[0].department_id;
+  }
+  return input.departmentId ?? null;
+}
+
 // SQL fragment + params for filtering a listX() query by a RecordScope —
 // shared across every scoped table so the "untagged rows stay visible to
 // everyone" rule (today's default) can't drift between call sites.

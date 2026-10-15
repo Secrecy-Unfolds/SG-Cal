@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { KpiPeriodRow } from "@/lib/kpi";
+import type { KpiPeriodKind, KpiPeriodRow } from "@/lib/kpi";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -10,10 +10,15 @@ export default function KpiPeriodsPanel({
   periods,
   onPeriodsChange,
   isSuperAdmin,
+  kind = "goals",
 }: {
   periods: KpiPeriodRow[];
   onPeriodsChange: (periods: KpiPeriodRow[]) => void;
   isSuperAdmin: boolean;
+  // Employee Productivity & Discipline KPIs (Phase 1) reuse this exact
+  // component for its own periods — same open/closed pattern, just a
+  // different `kind` — rather than a near-duplicate file.
+  kind?: KpiPeriodKind;
 }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -23,7 +28,7 @@ export default function KpiPeriodsPanel({
   const [busyId, setBusyId] = useState<number | null>(null);
 
   async function refresh() {
-    const res = await fetch("/api/kpi-periods");
+    const res = await fetch(`/api/kpi-periods?kind=${kind}`);
     if (res.ok) onPeriodsChange((await res.json()).periods);
   }
 
@@ -33,7 +38,7 @@ export default function KpiPeriodsPanel({
     const res = await fetch("/api/kpi-periods", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, startDate, endDate }),
+      body: JSON.stringify({ name, startDate, endDate, kind }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -104,15 +109,15 @@ export default function KpiPeriodsPanel({
               <th className="px-4 py-3">Start</th>
               <th className="px-4 py-3">End</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Goals</th>
+              {kind === "goals" && <th className="px-4 py-3 text-right">Goals</th>}
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
             {periods.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-black/50 dark:text-white/50">
-                  No KPI periods yet.
+                <td colSpan={kind === "goals" ? 6 : 5} className="px-4 py-6 text-center text-black/50 dark:text-white/50">
+                  No {kind === "goals" ? "KPI" : "Discipline"} periods yet.
                 </td>
               </tr>
             )}
@@ -122,7 +127,7 @@ export default function KpiPeriodsPanel({
                 <td className="px-4 py-3">{p.start_date}</td>
                 <td className="px-4 py-3">{p.end_date}</td>
                 <td className="px-4 py-3 capitalize">{p.status}</td>
-                <td className="px-4 py-3 text-right">{p.goal_count}</td>
+                {kind === "goals" && <td className="px-4 py-3 text-right">{p.goal_count}</td>}
                 <td className="px-4 py-3 text-right">
                   {p.status === "open" ? (
                     <button

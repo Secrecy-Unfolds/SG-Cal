@@ -23,7 +23,15 @@ export default async function KpiPage() {
     employees = allUsers.filter((u) => reportIds.has(u.id)).map((u) => ({ id: u.id, username: u.username }));
   }
 
-  const periods = await listKpiPeriods();
+  const [periods, disciplinePeriods] = await Promise.all([listKpiPeriods("goals"), listKpiPeriods("discipline")]);
 
-  return <KpiPageClient periods={periods} employees={employees} isAdmin={isAdmin} isSuperAdmin={session.role === "super_admin"} />;
+  return (
+    <KpiPageClient
+      periods={periods}
+      disciplinePeriods={disciplinePeriods}
+      employees={employees}
+      isAdmin={isAdmin}
+      isSuperAdmin={session.role === "super_admin"}
+    />
+  );
 }

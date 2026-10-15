@@ -195,12 +195,18 @@ function NavLink({
 function DepartmentSwitcher({
   departments,
   activeDeptId,
+  activeDirectorPosition,
   isAdmin,
   collapsedView,
   onSwitch,
 }: {
   departments: DepartmentRow[];
   activeDeptId: number | null;
+  // Org-hierarchy dashboard redesign — set when the current page is a
+  // Director's own dashboard (/directors/[position]), independent of any
+  // Department being active. Expands and highlights that Director's
+  // heading with no Department row highlighted underneath it.
+  activeDirectorPosition: string | null;
   isAdmin: boolean;
   collapsedView: boolean;
   onSwitch: (id: number) => void;
@@ -263,7 +269,21 @@ function DepartmentSwitcher({
   const hasChoice = isAdmin || departments.length > 1;
   const showTree = isAdmin;
 
-  const positionButton = (position: string, expanded: boolean) => (
+  // Both styled to match NavLink (the plain sidebar nav buttons) exactly —
+  // rounded-lg, border-l-2 accent indicator, px-3 — only used by the
+  // always-visible "list" mode below; the "dropdown"'s own floating popover
+  // panel (a one-off click-to-open overlay, same pattern as AccountMenu's)
+  // keeps its border/shadow, since a floating panel needs a visible edge to
+  // read as a popup the way an inline sidebar section doesn't.
+  //
+  // In `plain` mode, a Director heading is deliberately a touch smaller,
+  // bolder and more muted than a Department row (text-xs/semibold/50%
+  // opacity vs. text-sm/medium/70%) — the user's own ask: "a small
+  // difference between the Department and the directors post on the
+  // sidebar." Reads as a group label (Director) vs. an actual clickable
+  // destination (Department), same distinction "Select a Department"'s own
+  // small muted label above the list already makes.
+  const positionButton = (position: string, expanded: boolean, plain: boolean, isDirectlyActive: boolean) => (
     <button
       key={`director-${position}`}
       type="button"
@@ -272,7 +292,19 @@ function DepartmentSwitcher({
         setOpen(false);
         router.push(`/directors/${encodeURIComponent(position)}`);
       }}
-      className="w-full flex items-center gap-1.5 text-left px-4 py-2 text-sm font-mono uppercase tracking-wide text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+      className={
+        plain
+          ? `w-full flex items-center gap-1.5 text-left rounded-lg border-l-2 py-2 px-3 text-xs font-mono font-semibold uppercase tracking-wide transition-colors ${
+              isDirectlyActive
+                ? "border-accent bg-accent/10 text-accent dark:bg-accent/15"
+                : "border-transparent text-black/50 dark:text-white/50 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            }`
+          : `w-full flex items-center gap-1.5 text-left px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+              isDirectlyActive
+                ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
+                : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            }`
+      }
     >
       <ChevronRight
         size={12}
@@ -282,7 +314,7 @@ function DepartmentSwitcher({
     </button>
   );
 
-  const deptButton = (d: DepartmentRow, indented: boolean) => (
+  const deptButton = (d: DepartmentRow, indented: boolean, plain: boolean) => (
     <button
       key={`dept-${d.id}`}
       type="button"
@@ -290,23 +322,35 @@ function DepartmentSwitcher({
         setOpen(false);
         onSwitch(d.id);
       }}
-      className={`w-full text-left py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
-        indented ? "pl-9 pr-4" : "px-4"
-      } ${
-        d.id === activeDeptId
-          ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
-          : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
-      }`}
+      className={
+        plain
+          ? `w-full text-left rounded-lg border-l-2 py-2 text-sm font-mono font-medium uppercase tracking-wide transition-colors ${
+              indented ? "pl-8 pr-3" : "px-3"
+            } ${
+              d.id === activeDeptId
+                ? "border-accent bg-accent/10 text-accent dark:bg-accent/15"
+                : "border-transparent text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            }`
+          : `w-full text-left py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+              indented ? "pl-9 pr-4" : "px-4"
+            } ${
+              d.id === activeDeptId
+                ? "bg-accent/10 dark:bg-accent/15 text-accent dark:text-blue-300"
+                : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            }`
+      }
     >
       {d.name}
     </button>
   );
 
   // Shared body for both the inline "list" panel and the "dropdown" panel —
-  // same content, just a different container around it.
-  function panelBody() {
+  // same content, just different styling/container around it (`plain` for
+  // the always-visible inline "list" mode, matching NavLink; bordered
+  // panel chrome for the floating "dropdown" popover).
+  function panelBody(plain: boolean) {
     if (!showTree) {
-      return <>{departments.map((d) => deptButton(d, false))}</>;
+      return <>{departments.map((d) => deptButton(d, false, plain))}</>;
     }
 
     const byPosition = new Map<string, DepartmentRow[]>();
@@ -321,7 +365,11 @@ function DepartmentSwitcher({
       }
     }
     const positions = [...byPosition.keys()].sort();
-    const activePosition = active?.director_position ?? null;
+    // Either an active Department's own Director position (unchanged), or
+    // the Director position being viewed directly on its own dashboard —
+    // never both at once (AppShell's effect clears activeDeptId whenever
+    // activeDirectorPosition is set, and vice versa).
+    const activePosition = active?.director_position ?? activeDirectorPosition ?? null;
     const query = search.trim().toLowerCase();
     const isSearching = query.length > 0;
     const matchesDept = (d: DepartmentRow) => d.name.toLowerCase().includes(query);
@@ -347,7 +395,13 @@ function DepartmentSwitcher({
 
     return (
       <>
-        <div className="sticky top-0 z-10 bg-white dark:bg-neutral-900 px-3 pt-2 pb-2 border-b border-black/5 dark:border-white/10">
+        <div
+          className={
+            plain
+              ? "px-3 pb-2"
+              : "sticky top-0 z-10 bg-white dark:bg-neutral-900 px-3 pt-2 pb-2 border-b border-black/5 dark:border-white/10"
+          }
+        >
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-black/30 dark:text-white/30 pointer-events-none" />
             <input
@@ -364,18 +418,18 @@ function DepartmentSwitcher({
             const expanded = isExpanded(position);
             return (
               <div key={position} onMouseEnter={() => setHoveredPosition(position)}>
-                {positionButton(position, expanded)}
+                {positionButton(position, expanded, plain, activeDirectorPosition === position)}
                 {expanded && (
                   <div>
                     {(byPosition.get(position) ?? [])
                       .filter((d) => !isSearching || labelMatches(position) || matchesDept(d))
-                      .map((d) => deptButton(d, true))}
+                      .map((d) => deptButton(d, true, plain))}
                   </div>
                 )}
               </div>
             );
           })}
-          {visibleNoPosition.map((d) => deptButton(d, false))}
+          {visibleNoPosition.map((d) => deptButton(d, false, plain))}
           {nothingFound && (
             <div className="px-4 py-3 text-sm text-black/40 dark:text-white/40">No departments match &ldquo;{search}&rdquo;.</div>
           )}
@@ -406,16 +460,17 @@ function DepartmentSwitcher({
     );
   }
 
-  // "list"
+  // "list" — no bordered/boxed container: the department buttons sit
+  // directly in the sidebar's own flow, styled identically to the plain
+  // NavLink items below them (the user's explicit ask: "should not have a
+  // container in sidebar, they should be like other buttons").
   if (!active && !collapsedView) {
     return (
-      <div className="px-3 pb-3">
-        <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wide text-black/30 dark:text-white/30">
+      <div className="px-3 pb-3 space-y-1">
+        <div className="px-3 pb-1 text-[10px] font-mono uppercase tracking-wide text-black/30 dark:text-white/30">
           Select a Department
         </div>
-        <div className="max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 py-1">
-          {panelBody()}
-        </div>
+        {panelBody(true)}
       </div>
     );
   }
@@ -446,7 +501,7 @@ function DepartmentSwitcher({
           ref={panelRef}
           className="absolute left-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1"
         >
-          {panelBody()}
+          {panelBody(false)}
         </div>
       )}
 
@@ -457,7 +512,7 @@ function DepartmentSwitcher({
             style={{ position: "fixed", top: panelPos.top, left: panelPos.left }}
             className="w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-50 py-1"
           >
-            {panelBody()}
+            {panelBody(false)}
           </div>,
           document.body
         )}
@@ -707,6 +762,14 @@ function DepartmentNav({
 }
 
 const DEPARTMENT_PATH_RE = /^\/departments\/(\d+)/;
+// Org-hierarchy dashboard redesign — a Director position isn't a
+// Department, so it needs its own "what's active" URL match (see
+// activeDirectorPosition below); previously visiting /directors/[position]
+// matched neither this nor DEPARTMENT_PATH_RE, so the sidebar fell through
+// to whatever Department was last picked, persisted in localStorage — a
+// stale, unrelated Department staying highlighted instead of the Director
+// actually being viewed.
+const DIRECTOR_PATH_RE = /^\/directors\/([^/]+)/;
 
 // The pages that moved into the top-right AccountMenu (Phase 1) — none of
 // them are "inside" any Department, so the sidebar's Department picker
@@ -751,6 +814,12 @@ export default function AppShell({
   const [isDark, setIsDark] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [activeDeptId, setActiveDeptId] = useState<number | null>(null);
+  // Org-hierarchy dashboard redesign — which Director position's sidebar
+  // group is active, independent of activeDeptId (a Director position
+  // isn't a Department, so it needs its own highlight state; see
+  // DIRECTOR_PATH_RE above). Purely a UI highlight, not an access check —
+  // the Director page itself already gates who can actually view it.
+  const [activeDirectorPosition, setActiveDirectorPosition] = useState<string | null>(null);
 
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains("dark"));
@@ -795,6 +864,14 @@ export default function AppShell({
   // last picked, persisted per-browser; else none — which is what puts the
   // sidebar's Department picker back into its full-list mode.
   useEffect(() => {
+    const directorMatch = pathname.match(DIRECTOR_PATH_RE);
+    if (directorMatch) {
+      setActiveDirectorPosition(decodeURIComponent(directorMatch[1]));
+      setActiveDeptId(null);
+      return;
+    }
+    setActiveDirectorPosition(null);
+
     const urlMatch = pathname.match(DEPARTMENT_PATH_RE);
     if (urlMatch) {
       const id = Number(urlMatch[1]);
@@ -901,6 +978,7 @@ export default function AppShell({
         <DepartmentSwitcher
           departments={departments}
           activeDeptId={activeDeptId}
+          activeDirectorPosition={activeDirectorPosition}
           isAdmin={isAdmin}
           collapsedView={collapsedView}
           onSwitch={(id) => {

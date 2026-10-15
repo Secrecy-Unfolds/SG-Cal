@@ -27,6 +27,12 @@ export type SalesOrderRow = {
   invoice_number: string | null;
   total: number;
   item_count: number;
+  // Org-hierarchy dashboard redesign — the department this order is
+  // attributed to. Sales has no Project/Team concept, so this is always
+  // the explicit value picked at creation, never derived; null means
+  // unattributed (created before this column existed and never tagged).
+  department_id: number | null;
+  department_name: string | null;
   created_by_username: string | null;
   created_at: Date;
 };
@@ -47,11 +53,13 @@ const ORDER_SELECT = `
          i.invoice_number,
          COALESCE((SELECT SUM(li.line_amount) FROM sales_order_items li WHERE li.order_id = so.id), 0)::float8 AS total,
          (SELECT COUNT(*)::int FROM sales_order_items li WHERE li.order_id = so.id) AS item_count,
+         so.department_id, dept.name AS department_name,
          u.username AS created_by_username, so.created_at
   FROM sales_orders so
   JOIN customers c ON c.id = so.customer_id
   LEFT JOIN issued_invoices i ON i.id = so.invoice_id
   LEFT JOIN users u ON u.id = so.created_by
+  LEFT JOIN departments dept ON dept.id = so.department_id
 `;
 
 export async function listSalesOrdersPage(
@@ -95,15 +103,22 @@ async function insertItems(client: PoolClient, orderId: number, items: SalesOrde
 }
 
 export async function createSalesOrder(
-  input: { customerId: number; currency: string; orderDate: string; notes: string; items: SalesOrderItemInput[] },
+  input: {
+    customerId: number;
+    currency: string;
+    orderDate: string;
+    notes: string;
+    items: SalesOrderItemInput[];
+    departmentId: number | null;
+  },
   createdBy: number
 ): Promise<number> {
   if (!(await getCustomerById(input.customerId))) throw new Error("Customer not found");
   return withTransaction(async (client) => {
     const res = await client.query<{ id: number }>(
-      `INSERT INTO sales_orders (customer_id, currency, order_date, notes, created_by)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [input.customerId, input.currency, input.orderDate, input.notes, createdBy]
+      `INSERT INTO sales_orders (customer_id, currency, order_date, notes, created_by, department_id)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [input.customerId, input.currency, input.orderDate, input.notes, createdBy, input.departmentId]
     );
     const id = res.rows[0].id;
     await client.query(`UPDATE sales_orders SET order_number = $1 WHERE id = $2`, [`SO-${String(id).padStart(5, "0")}`, id]);
@@ -116,7 +131,14 @@ export async function createSalesOrder(
 // throws NOT_DRAFT for any other status.
 export async function updateSalesOrderDraft(
   id: number,
-  input: { customerId: number; currency: string; orderDate: string; notes: string; items: SalesOrderItemInput[] }
+  input: {
+    customerId: number;
+    currency: string;
+    orderDate: string;
+    notes: string;
+    items: SalesOrderItemInput[];
+    departmentId: number | null;
+  }
 ): Promise<boolean> {
   const current = await query<{ status: SalesOrderStatus }>(`SELECT status FROM sales_orders WHERE id = $1`, [id]);
   if (!current.rows[0]) return false;
@@ -125,8 +147,8 @@ export async function updateSalesOrderDraft(
 
   await withTransaction(async (client) => {
     await client.query(
-      `UPDATE sales_orders SET customer_id = $1, currency = $2, order_date = $3, notes = $4, updated_at = now() WHERE id = $5`,
-      [input.customerId, input.currency, input.orderDate, input.notes, id]
+      `UPDATE sales_orders SET customer_id = $1, currency = $2, order_date = $3, notes = $4, department_id = $5, updated_at = now() WHERE id = $6`,
+      [input.customerId, input.currency, input.orderDate, input.notes, input.departmentId, id]
     );
     await client.query(`DELETE FROM sales_order_items WHERE order_id = $1`, [id]);
     await insertItems(client, id, input.items);

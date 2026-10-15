@@ -5,17 +5,22 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
+import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { SalesOrderAction, SalesOrderItemRow, SalesOrderRow } from "@/lib/sales";
 
 export default function SalesOrderDetailClient({
   order,
   items,
   customers,
+  departments,
   isAdmin,
 }: {
   order: SalesOrderRow;
   items: SalesOrderItemRow[];
   customers: { id: number; name: string }[];
+  // Org-hierarchy dashboard redesign — feeds SalesOrderForm's Department
+  // field; the order's own department_id is the initial value.
+  departments: DepartmentOption[];
   isAdmin: boolean;
 }) {
   const router = useRouter();
@@ -123,6 +128,7 @@ export default function SalesOrderDetailClient({
         <div className="rounded-2xl border border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 p-5">
           <SalesOrderForm
             customers={customers}
+            departments={departments}
             initial={{
               customerId: String(order.customer_id),
               currency: order.currency,
@@ -133,6 +139,7 @@ export default function SalesOrderDetailClient({
                 quantity: String(i.quantity),
                 unitPrice: String(i.unit_price),
               })),
+              departmentId: order.department_id ? String(order.department_id) : "",
             }}
             submitLabel="Save changes"
             onSubmit={saveDraft}

@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import type { AssetType } from "@/lib/inventoryDisplay";
 import { computeDepreciatedValue } from "@/lib/inventoryDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
-import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
+import { resolveDepartmentId, scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 export type { AssetType } from "@/lib/inventoryDisplay";
 export { ASSET_TYPES, ASSET_TYPE_LABELS, isAssetType } from "@/lib/inventoryDisplay";
@@ -29,6 +29,11 @@ export type InventoryItemRow = {
   project_name: string | null;
   team_id: number | null;
   team_name: string | null;
+  // Org-hierarchy dashboard redesign — derived from project/team when
+  // either is set, else the explicit value picked at creation; null means
+  // "unattributed" (created before this column existed, never tagged).
+  department_id: number | null;
+  department_name: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -38,11 +43,13 @@ const ITEM_SELECT = `
          i.purchase_date, i.current_value, i.useful_life_months, i.location, i.notes,
          i.facility_id, f.name AS facility_name,
          i.purchase_order_id, i.project_id, pr.name AS project_name, i.team_id, tm.name AS team_name,
+         i.department_id, dept.name AS department_name,
          i.created_at, i.updated_at
   FROM inventory_items i
   LEFT JOIN projects pr ON pr.id = i.project_id
   LEFT JOIN teams tm ON tm.id = i.team_id
   LEFT JOIN facilities f ON f.id = i.facility_id
+  LEFT JOIN departments dept ON dept.id = i.department_id
 `;
 
 // For asset_type = "depreciating", current_value is computed live from
@@ -116,18 +123,21 @@ export type InventoryItemInput = {
   location: string;
   facilityId: number | null;
   notes: string;
-  // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
-  // (a later phase); a future picker has something to call. Only used on
+  // v4 per-record narrowing (lib/orgScope.ts) — optional. Only used on
   // create; updateInventoryItem below doesn't re-tag an existing row.
   projectId?: number | null;
   teamId?: number | null;
+  // Org-hierarchy dashboard redesign — explicit department, used only when
+  // projectId/teamId don't already determine it (see resolveDepartmentId).
+  departmentId?: number | null;
 };
 
 export async function createInventoryItem(input: InventoryItemInput): Promise<InventoryItemRow> {
+  const departmentId = await resolveDepartmentId(input);
   const res = await query<{ id: number }>(
     `INSERT INTO inventory_items
-       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, facility_id, notes, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, facility_id, notes, project_id, team_id, department_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
     [
       input.name,
       input.assetType,
@@ -143,6 +153,7 @@ export async function createInventoryItem(input: InventoryItemInput): Promise<In
       input.notes,
       input.projectId ?? null,
       input.teamId ?? null,
+      departmentId,
     ]
   );
   const created = await getInventoryItemById(res.rows[0].id);

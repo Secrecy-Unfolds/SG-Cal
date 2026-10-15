@@ -6,6 +6,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import ProductFormModal, { ProductData } from "@/components/procurement/ProductFormModal";
 import VendorFormModal, { ProductVendorData } from "@/components/procurement/VendorFormModal";
 import VendorEvaluationModal from "@/components/procurement/VendorEvaluationModal";
+import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 import { HudFrame } from "@/components/hud/HudFrame";
 import SectionLabel from "@/components/hud/SectionLabel";
 import {
@@ -42,6 +43,8 @@ export default function ProductDetailClient({
   product,
   vendors,
   isAdmin,
+  departments,
+  myDepartmentId,
 }: {
   product: ProductData & { preferred_vendor_id: number | null };
   vendors: ProductVendorData[];
@@ -49,6 +52,11 @@ export default function ProductDetailClient({
   // "procurement" viewer — every create/edit/delete/status action here
   // hides, the page itself stays viewable.
   isAdmin: boolean;
+  // Org-hierarchy dashboard redesign — only used when the Product has no
+  // project_id (so nothing else determines the PO's Department); see
+  // handleSendToProcurement below.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
 }) {
   const router = useRouter();
   const [editingProduct, setEditingProduct] = useState(false);
@@ -65,6 +73,7 @@ export default function ProductDetailClient({
   const [confirmingRemoveVendor, setConfirmingRemoveVendor] = useState<ProductVendorData | null>(null);
   const [sendingToProcurement, setSendingToProcurement] = useState(false);
   const [poCreatedMessage, setPoCreatedMessage] = useState<string | null>(null);
+  const [departmentId, setDepartmentId] = useState<number | null>(myDepartmentId);
 
   async function handleDeleteProduct() {
     setConfirmingDeleteProduct(false);
@@ -191,7 +200,13 @@ export default function ProductDetailClient({
       const res = await fetch("/api/purchase-orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId: product.id }),
+        body: JSON.stringify({
+          productId: product.id,
+          // Only meaningful (and only shown as a picker) when the Product
+          // has no project_id — otherwise the server derives it from the
+          // Project instead, see createPurchaseOrderFromProduct.
+          ...(product.project_id ? {} : { departmentId }),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -251,6 +266,11 @@ export default function ProductDetailClient({
                   {deleting ? "Deleting..." : "Delete"}
                 </button>
               </span>
+              {!product.project_id && (
+                <div className="w-44">
+                  <DepartmentPicker departments={departments} value={departmentId} onChange={setDepartmentId} />
+                </div>
+              )}
               <span className="btn-glow inline-block">
                 <button
                   onClick={handleSendToProcurement}

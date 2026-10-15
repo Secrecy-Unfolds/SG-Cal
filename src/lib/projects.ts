@@ -113,7 +113,17 @@ export async function listTeams(projectId?: number): Promise<TeamRow[]> {
   return res.rows;
 }
 
-export type ProjectWithTeams = { id: number; name: string; teams: { id: number; name: string }[] };
+export type ProjectWithTeams = {
+  id: number;
+  name: string;
+  // Org-hierarchy dashboard redesign: every Project already belongs to
+  // exactly one Department (NOT NULL), so DepartmentPicker
+  // (src/components/organization/DepartmentPicker.tsx) uses this to show
+  // "derived from Project" instead of asking a second, redundant question.
+  department_id: number;
+  department_name: string;
+  teams: { id: number; name: string }[];
+};
 
 // v4 per-record Team/Project narrowing — feeds TeamProjectPicker
 // (src/components/organization/TeamProjectPicker.tsx), the shared
@@ -127,6 +137,8 @@ export async function listProjectsWithTeams(): Promise<ProjectWithTeams[]> {
   return projects.map((p) => ({
     id: p.id,
     name: p.name,
+    department_id: p.department_id,
+    department_name: p.department_name,
     teams: teams.filter((t) => t.project_id === p.id).map((t) => ({ id: t.id, name: t.name })),
   }));
 }

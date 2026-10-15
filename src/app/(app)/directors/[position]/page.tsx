@@ -2,6 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { listDepartments } from "@/lib/org";
+import { listProjects } from "@/lib/projects";
+import { getDepartmentPanels } from "@/lib/departmentDashboards";
 import { directorLabel } from "@/lib/orgDisplay";
 import DirectorDashboardView from "@/components/departments/DirectorDashboardView";
 
@@ -21,11 +23,16 @@ export default async function DirectorDashboardPage({ params }: { params: { posi
   const directsOne = departments.some((d) => d.director_id === session.uid);
   if (!isAdmin && !directsOne) redirect("/");
 
+  const departmentIds = new Set(departments.map((d) => d.id));
+  const projects = (await listProjects()).filter((p) => departmentIds.has(p.department_id));
+  const panels = await getDepartmentPanels(departments, projects);
+
   return (
     <DirectorDashboardView
       position={position}
       label={directorLabel(position)}
       departments={departments}
+      panels={panels}
     />
   );
 }

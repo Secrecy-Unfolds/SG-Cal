@@ -6,7 +6,8 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel, listUsers } from "@/lib/users";
 import { listEventsForRecipient } from "@/lib/events";
 import { eventBadgeClass, eventTypeLabel, formatEventWhen } from "@/lib/eventDisplay";
-import { getAttendanceForDate, listAllAttendance, listAllLeaveRequests, listLeaveRequestsForUser } from "@/lib/hr";
+import { getAttendanceForDate, getEmployeeDetails, listAllAttendance, listAllLeaveRequests, listLeaveRequestsForUser } from "@/lib/hr";
+import { CHIEF_OFFICERS } from "@/lib/orgDisplay";
 import { listPurchaseOrders } from "@/lib/purchaseOrders";
 import { listInventoryItems } from "@/lib/inventory";
 import { listTransactions } from "@/lib/accounting";
@@ -28,6 +29,22 @@ type Tile = { icon: LucideIcon; value: string | number; label: string };
 export default async function HomePage() {
   const session = await getSession();
   if (!session) redirect("/login");
+
+  // The CEO's and a Chief Officer's "main dashboard when they log in" is
+  // their own overview page, not this generic company-wide one — the
+  // user's explicit ask. `/` (and so "Dashboard" in the account menu,
+  // which always points here) now resolves straight to whichever one
+  // applies; both `/ceo` and `/chief-officers/[slug]` still exist and
+  // work unchanged for anyone reaching them directly (e.g. Organization
+  // page links). Resolved from the real org data (job_title_key/position
+  // via employee_details), not a hardcoded username — works for whoever
+  // holds the title, not just AlYazin/MUTahir specifically.
+  const myDetails = await getEmployeeDetails(session.uid);
+  if (myDetails?.job_title_key === "ceo") redirect("/ceo");
+  if (myDetails?.job_title_key === "chief_officer") {
+    const chief = CHIEF_OFFICERS.find((c) => c.value === myDetails.position);
+    if (chief) redirect(`/chief-officers/${chief.slug}`);
+  }
 
   const { uid, role } = session;
   const admin = isAdminLevel(role);

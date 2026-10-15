@@ -29,7 +29,7 @@ export default async function DepartmentDashboardPage({ params }: { params: { id
     : await Promise.all(department.module_keys.map(async (k) => ((await canAccessModule(session, k)) ? k : null))).then(
         (ks) => ks.filter((k): k is (typeof department.module_keys)[number] => k !== null)
       );
-  const panels = await getDepartmentPanels({ ...department, module_keys: visibleModules }, projects);
+  const panels = await getDepartmentPanels([{ ...department, module_keys: visibleModules }], projects);
 
   return (
     <div>

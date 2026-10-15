@@ -17,6 +17,8 @@ import { listGovernmentSupport, listGovernmentSupporters } from "@/lib/governmen
 import { listCustomers, listCustomersPage } from "@/lib/customers";
 import { listInvoices } from "@/lib/invoices";
 import { listProjectsWithTeams } from "@/lib/projects";
+import { listDepartments } from "@/lib/org";
+import { getEmployeeDetails } from "@/lib/hr";
 import { getBaseCurrency } from "@/lib/settings";
 import { getExchangeRateSnapshot } from "@/lib/exchangeRates";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
@@ -75,6 +77,8 @@ export default async function AccountingPage() {
     customers,
     customersPage,
     projects,
+    departments,
+    myDetails,
     baseCurrency,
     exchangeRateSnapshot,
   ] = await Promise.all([
@@ -102,6 +106,8 @@ export default async function AccountingPage() {
     listCustomers(),
     listCustomersPage(1, DEFAULT_PAGE_SIZE),
     listProjectsWithTeams(),
+    listDepartments(),
+    getEmployeeDetails(session.uid),
     getBaseCurrency(),
     getExchangeRateSnapshot(),
   ]);
@@ -146,6 +152,8 @@ export default async function AccountingPage() {
       customers={customers}
       customersPage={customersPage}
       projects={projects}
+      departments={departments}
+      myDepartmentId={myDetails?.department_id ?? null}
       siblingTeams={siblingTeams}
       baseCurrency={baseCurrency}
       exchangeRateSnapshot={exchangeRateSnapshot}

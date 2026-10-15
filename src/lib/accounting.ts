@@ -9,7 +9,7 @@ import { EXPENSE_APPROVAL_THRESHOLD } from "@/lib/accountingDisplay";
 import { isDateInClosedPeriod } from "@/lib/periodClosing";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { insertAuditLog, logFieldDiffs } from "@/lib/auditLog";
-import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
+import { resolveDepartmentId, scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
 // Single source of truth lives in accountingDisplay.ts (client-safe — no
 // server-only imports), so client components can use it directly without
@@ -55,6 +55,12 @@ export type AccountingTransactionRow = {
   project_name: string | null;
   team_id: number | null;
   team_name: string | null;
+  // Org-hierarchy dashboard redesign — the department this transaction is
+  // attributed to (derived from project/team when either is set, else the
+  // explicit value picked at creation; null means "unattributed", a
+  // record created before this column existed and never tagged since).
+  department_id: number | null;
+  department_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -67,6 +73,7 @@ const TRANSACTION_SELECT = `
          t.attachment_url, t.taxable, t.vat_rate, t.vat_amount, t.status,
          t.decided_by, du.username AS decided_by_username, t.decided_at,
          t.project_id, pr.name AS project_name, t.team_id, tm.name AS team_name,
+         t.department_id, dept.name AS department_name,
          t.created_by, u.username AS created_by_username, t.created_at
   FROM accounting_transactions t
   LEFT JOIN users u ON u.id = t.created_by
@@ -74,6 +81,7 @@ const TRANSACTION_SELECT = `
   LEFT JOIN financial_accounts fa ON fa.id = t.financial_account_id
   LEFT JOIN projects pr ON pr.id = t.project_id
   LEFT JOIN teams tm ON tm.id = t.team_id
+  LEFT JOIN departments dept ON dept.id = t.department_id
 `;
 
 export async function listTransactions(): Promise<AccountingTransactionRow[]> {
@@ -147,11 +155,13 @@ export async function createTransaction(input: {
   attachmentUrl?: string | null;
   taxable?: boolean;
   vatRate?: number | null;
-  // v4 per-record narrowing — optional, no picker UI wired to these yet
-  // (deliberately deferred to a later phase); defaults to untagged
+  // v4 per-record narrowing — optional; defaults to untagged
   // (Department-wide visible), same as every existing row.
   projectId?: number | null;
   teamId?: number | null;
+  // Org-hierarchy dashboard redesign — explicit department, used only when
+  // projectId/teamId don't already determine it (see resolveDepartmentId).
+  departmentId?: number | null;
 }): Promise<AccountingTransactionRow> {
   if (await isDateInClosedPeriod(input.date)) throw new Error("PERIOD_CLOSED");
 
@@ -159,12 +169,13 @@ export async function createTransaction(input: {
   const taxable = input.taxable ?? false;
   const vatRate = taxable ? input.vatRate ?? null : null;
   const vatAmount = taxable && vatRate !== null ? input.amount * (vatRate / 100) : null;
+  const departmentId = await resolveDepartmentId(input);
 
   const res = await query<{ id: number }>(
     `INSERT INTO accounting_transactions
        (date, description, amount, currency, type, category, created_by, status,
-        financial_account_id, attachment_url, taxable, vat_rate, vat_amount, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+        financial_account_id, attachment_url, taxable, vat_rate, vat_amount, project_id, team_id, department_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
     [
       input.date,
       input.description,
@@ -181,6 +192,7 @@ export async function createTransaction(input: {
       vatAmount,
       input.projectId ?? null,
       input.teamId ?? null,
+      departmentId,
     ]
   );
   const created = await getTransactionById(res.rows[0].id);

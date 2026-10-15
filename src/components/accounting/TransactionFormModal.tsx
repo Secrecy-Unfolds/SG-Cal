@@ -8,6 +8,7 @@ import type { ProjectWithTeams } from "@/lib/projects";
 import { DEFAULT_VAT_RATE } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
+import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 import { FormError } from "@/components/FormError";
 import { useCloseOnEscape } from "@/components/useCloseOnEscape";
 
@@ -17,11 +18,20 @@ const inputClass =
 export default function TransactionFormModal({
   financialAccounts,
   projects,
+  departments,
+  myDepartmentId,
   onClose,
   onSaved,
 }: {
   financialAccounts: FinancialAccountRow[];
   projects: ProjectWithTeams[];
+  // Org-hierarchy dashboard redesign — every department, for the new
+  // Department field (DepartmentPicker). myDepartmentId pre-selects the
+  // creating user's own department when they have one; still editable,
+  // since e.g. an Accounting officer might post an expense on behalf of
+  // another department.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -41,6 +51,8 @@ export default function TransactionFormModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
+  const [departmentId, setDepartmentId] = useState<number | null>(myDepartmentId);
+  const selectedProject = projects.find((p) => p.id === teamProject.projectId) ?? null;
 
   async function handleAttachmentChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -94,6 +106,7 @@ export default function TransactionFormModal({
           vatRate: vatRateNum,
           projectId: teamProject.projectId,
           teamId: teamProject.teamId,
+          departmentId: selectedProject ? selectedProject.department_id : departmentId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -206,6 +219,12 @@ export default function TransactionFormModal({
         </div>
 
         <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />
+        <DepartmentPicker
+          departments={departments}
+          value={departmentId}
+          onChange={setDepartmentId}
+          derivedFrom={selectedProject?.department_name ?? null}
+        />
 
         <div className="space-y-1">
           <label className="text-sm font-medium">Attachment (optional)</label>

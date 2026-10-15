@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
   // (a later phase); a future picker has something to call.
   const projectId = Number.isFinite(body?.projectId) ? Number(body.projectId) : null;
   const teamId = Number.isFinite(body?.teamId) ? Number(body.teamId) : null;
+  const departmentId = Number.isFinite(body?.departmentId) ? Number(body.departmentId) : null;
 
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -83,6 +84,7 @@ export async function POST(req: NextRequest) {
     notes,
     projectId,
     teamId,
+    departmentId,
   });
 
   const recipients = await getAdminLevelRecipientEmails("inventory");

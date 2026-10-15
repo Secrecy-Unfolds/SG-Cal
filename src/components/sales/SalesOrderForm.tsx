@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 
 export type FormLine = { description: string; quantity: string; unitPrice: string };
 
@@ -10,6 +11,9 @@ export type OrderFormValues = {
   orderDate: string;
   notes: string;
   lines: FormLine[];
+  // Org-hierarchy dashboard redesign — "" means unattributed (Sales has no
+  // Project/Team concept to derive it from, so this is always explicit).
+  departmentId: string;
 };
 
 export const EMPTY_LINE: FormLine = { description: "", quantity: "1", unitPrice: "0" };
@@ -25,12 +29,15 @@ const inputClass =
 // raw values; the caller posts them and returns an error message or null.
 export default function SalesOrderForm({
   customers,
+  departments,
   initial,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
   customers: { id: number; name: string }[];
+  // Org-hierarchy dashboard redesign — feeds the new Department field.
+  departments: DepartmentOption[];
   initial: OrderFormValues;
   submitLabel: string;
   onSubmit: (values: OrderFormValues) => Promise<string | null>;
@@ -156,6 +163,12 @@ export default function SalesOrderForm({
         </div>
       </div>
 
+      <DepartmentPicker
+        departments={departments}
+        value={values.departmentId ? Number(values.departmentId) : null}
+        onChange={(id) => setValues({ ...values, departmentId: id === null ? "" : String(id) })}
+      />
+
       <label className="block text-sm">
         <span className="block text-xs uppercase tracking-wide text-black/50 dark:text-white/50 mb-1">Notes</span>
         <textarea
@@ -196,5 +209,6 @@ export function toRequestBody(values: OrderFormValues) {
       quantity: Number(l.quantity),
       unitPrice: Number(l.unitPrice),
     })),
+    departmentId: values.departmentId ? Number(values.departmentId) : null,
   };
 }

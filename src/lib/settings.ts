@@ -35,6 +35,13 @@ const SATURDAY_WINDOW_DAYS_KEY = "saturday_digest_window_days";
 const SATURDAY_WEEKDAY_KEY = "saturday_digest_weekday";
 const BASE_CURRENCY_KEY = "base_currency";
 const DEFAULT_BASE_CURRENCY = "OMR";
+// Employee Productivity & Discipline KPIs (Phase 1) — the one piece of
+// company-wide config the "auto" dimensions need: a baseline to compare
+// check-in/check-out times against. A single org-wide time, not
+// per-department/per-employee — simplest default, matches how this app
+// doesn't track shift schedules anywhere else either.
+const STANDARD_SHIFT_START_KEY = "standard_shift_start_time";
+const DEFAULT_STANDARD_SHIFT_START = "08:00";
 
 export function isValidTime(value: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -132,4 +139,13 @@ export async function getBaseCurrency(): Promise<string> {
 
 export async function setBaseCurrency(currency: string): Promise<void> {
   await setValue(BASE_CURRENCY_KEY, currency);
+}
+
+export async function getStandardShiftStartTime(): Promise<string> {
+  const value = await getValue(STANDARD_SHIFT_START_KEY);
+  return value ?? DEFAULT_STANDARD_SHIFT_START;
+}
+
+export async function setStandardShiftStartTime(hhmm: string): Promise<void> {
+  await setValue(STANDARD_SHIFT_START_KEY, hhmm);
 }

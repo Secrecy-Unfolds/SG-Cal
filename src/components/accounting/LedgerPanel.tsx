@@ -15,6 +15,7 @@ import type { RecurringIncomeRow } from "@/lib/recurringIncome";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
 import type { ClosedPeriodRow } from "@/lib/periodClosing";
 import type { ProjectWithTeams } from "@/lib/projects";
+import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
@@ -32,6 +33,8 @@ export default function LedgerPanel({
   financialAccountsPage,
   closedPeriods,
   projects,
+  departments,
+  myDepartmentId,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
@@ -53,6 +56,10 @@ export default function LedgerPanel({
   // v4 per-record narrowing — feeds every sub-tab's optional Team/Project
   // picker.
   projects: ProjectWithTeams[];
+  // Org-hierarchy dashboard redesign — feeds TransactionsListClient's new
+  // Department field.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -81,6 +88,8 @@ export default function LedgerPanel({
           initialPage={transactionsPage}
           financialAccounts={financialAccounts}
           projects={projects}
+          departments={departments}
+          myDepartmentId={myDepartmentId}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           actorRole={actorRole}

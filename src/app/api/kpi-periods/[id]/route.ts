@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
+import { getEmailsByIds, isAdminLevel } from "@/lib/users";
 import { getKpiPeriodById, setKpiPeriodStatus } from "@/lib/kpi";
+import { getDisciplineScoreSummary, getDisciplineScoredEmployeeIds } from "@/lib/disciplineKpi";
+import { sendMailInBackground } from "@/lib/mailer";
+import { disciplineReviewClosedEmail } from "@/lib/disciplineKpiEmailTemplates";
 
 export const runtime = "nodejs";
 
@@ -34,5 +37,24 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   await setKpiPeriodStatus(id, status);
+
+  // Discipline's batched close-out email (see disciplineKpi.ts's
+  // getDisciplineScoredEmployeeIds comment) — only on a real open→closed
+  // transition, not a redundant close on an already-closed period, and
+  // only for Discipline periods (Goals emails per-action instead, at
+  // set/score time, unchanged).
+  if (status === "closed" && period.status !== "closed" && period.kind === "discipline") {
+    const employeeIds = await getDisciplineScoredEmployeeIds(id);
+    for (const employeeId of employeeIds) {
+      const [scores, recipients] = await Promise.all([
+        getDisciplineScoreSummary(id, employeeId),
+        getEmailsByIds([employeeId]),
+      ]);
+      if (scores.length === 0 || recipients.length === 0) continue;
+      const { subject, html } = disciplineReviewClosedEmail(period.name, scores);
+      sendMailInBackground({ to: recipients, subject, html });
+    }
+  }
+
   return NextResponse.json({ ok: true });
 }

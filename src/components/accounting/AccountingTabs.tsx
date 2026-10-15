@@ -21,6 +21,7 @@ import type { InvestmentPayoutRow, InvestmentRow, InvestorRow } from "@/lib/inve
 import type { GovernmentSupportRow, GovernmentSupporterRow } from "@/lib/governmentSupport";
 import type { ProductRow } from "@/lib/procurement";
 import type { ProjectWithTeams } from "@/lib/projects";
+import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import PageHeader from "@/components/hud/PageHeader";
@@ -54,6 +55,8 @@ export default function AccountingTabs({
   customers,
   customersPage,
   projects,
+  departments,
+  myDepartmentId,
   siblingTeams,
   baseCurrency,
   exchangeRateSnapshot,
@@ -86,6 +89,10 @@ export default function AccountingTabs({
   // v4 per-record narrowing — feeds every sub-tab's optional Team/Project
   // picker.
   projects: ProjectWithTeams[];
+  // Org-hierarchy dashboard redesign — feeds the Ledger's new Department
+  // field.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   // v4 per-record narrowing — a Team Lead's aggregate-only summary of
   // sibling Teams' combined counts across all 6 scoped Accounting tables
   // (empty for anyone else). See lib/orgScope.ts's
@@ -130,6 +137,8 @@ export default function AccountingTabs({
           financialAccountsPage={financialAccountsPage}
           closedPeriods={closedPeriods}
           projects={projects}
+          departments={departments}
+          myDepartmentId={myDepartmentId}
           baseCurrency={baseCurrency}
           exchangeRateSnapshot={exchangeRateSnapshot}
           actorRole={actorRole}

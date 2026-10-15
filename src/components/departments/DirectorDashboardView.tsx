@@ -2,19 +2,31 @@ import Link from "next/link";
 import { Building2, Users, UserCog } from "lucide-react";
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
+import SectionLabel from "@/components/hud/SectionLabel";
+import PanelChart from "@/components/hud/PanelChart";
+import DepartmentPanels from "@/components/departments/DepartmentPanels";
 import type { DepartmentRow } from "@/lib/orgDisplay";
+import type { DepartmentPanel } from "@/lib/departmentDashboards";
 
 export default function DirectorDashboardView({
   position,
   label,
   departments,
+  panels,
 }: {
   position: string;
   label: string;
   departments: DepartmentRow[];
+  // Org-hierarchy dashboard redesign — the real rollup of every Department
+  // under this Director (reuses the same getDepartmentPanels() a
+  // Department's own page calls, just with every one of these Departments'
+  // ids instead of one), not the placeholder org-chart counts this page
+  // used to show on its own.
+  panels: DepartmentPanel[];
 }) {
   const people = departments.reduce((sum, d) => sum + d.member_count, 0);
   const withManager = departments.filter((d) => d.manager_id !== null).length;
+  const headcountChart = departments.map((d) => ({ label: d.name, value: d.member_count }));
 
   return (
     <div>
@@ -28,7 +40,17 @@ export default function DirectorDashboardView({
         <StatTile icon={UserCog} value={`${withManager} / ${departments.length}`} label="With a Manager" />
       </div>
 
-      <div className="rounded-2xl border border-black/5 dark:border-white/10 overflow-hidden bg-white dark:bg-neutral-900">
+      {departments.length > 1 && (
+        <>
+          <SectionLabel>People per department</SectionLabel>
+          <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 mb-6 bg-white dark:bg-neutral-900">
+            <PanelChart type="bar" points={headcountChart} valueLabel="people" />
+          </div>
+        </>
+      )}
+
+      <SectionLabel>Departments</SectionLabel>
+      <div className="rounded-2xl border border-black/5 dark:border-white/10 overflow-hidden bg-white dark:bg-neutral-900 mb-8">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wide text-black/40 dark:text-white/40">
             <tr>
@@ -52,6 +74,8 @@ export default function DirectorDashboardView({
           </tbody>
         </table>
       </div>
+
+      <DepartmentPanels panels={panels} label="Combined figures (all departments)" />
     </div>
   );
 }

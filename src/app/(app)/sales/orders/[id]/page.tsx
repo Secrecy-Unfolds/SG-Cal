@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { listCustomers } from "@/lib/customers";
 import { getSalesOrderById } from "@/lib/sales";
+import { listDepartments } from "@/lib/org";
 import SalesOrderDetailClient from "@/components/sales/SalesOrderDetailClient";
 
 export default async function SalesOrderPage({ params }: { params: { id: string } }) {
@@ -17,13 +18,14 @@ export default async function SalesOrderPage({ params }: { params: { id: string 
   const detail = await getSalesOrderById(id);
   if (!detail) notFound();
 
-  const customers = await listCustomers();
+  const [customers, departments] = await Promise.all([listCustomers(), listDepartments()]);
 
   return (
     <SalesOrderDetailClient
       order={detail.order}
       items={detail.items}
       customers={customers.map((c) => ({ id: c.id, name: c.name }))}
+      departments={departments}
       isAdmin={isAdmin}
     />
   );

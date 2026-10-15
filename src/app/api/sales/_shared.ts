@@ -5,7 +5,14 @@ import type { SalesOrderItemInput } from "@/lib/sales";
 // (for a 400) or the cleaned fields.
 export function parseOrderBody(body: unknown):
   | { error: string }
-  | { customerId: number; currency: string; orderDate: string; notes: string; items: SalesOrderItemInput[] } {
+  | {
+      customerId: number;
+      currency: string;
+      orderDate: string;
+      notes: string;
+      items: SalesOrderItemInput[];
+      departmentId: number | null;
+    } {
   const b = (body ?? {}) as Record<string, unknown>;
   const customerId = Number(b.customerId);
   if (!Number.isInteger(customerId) || customerId <= 0) return { error: "Pick a customer" };
@@ -13,6 +20,9 @@ export function parseOrderBody(body: unknown):
   const orderDate = typeof b.orderDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.orderDate) ? b.orderDate : "";
   if (!orderDate) return { error: "Order date is required" };
   const notes = typeof b.notes === "string" ? b.notes.trim() : "";
+  // Org-hierarchy dashboard redesign — Sales has no Project/Team concept,
+  // so this is always the explicit value, never derived.
+  const departmentId = Number.isInteger(b.departmentId) ? (b.departmentId as number) : null;
   const rawItems = Array.isArray(b.items) ? b.items : [];
   const items: SalesOrderItemInput[] = [];
   for (const raw of rawItems) {
@@ -25,7 +35,7 @@ export function parseOrderBody(body: unknown):
     if (!Number.isFinite(unitPrice) || unitPrice < 0) return { error: "Unit price can't be negative" };
     items.push({ description, quantity, unitPrice });
   }
-  return { customerId, currency, orderDate, notes, items };
+  return { customerId, currency, orderDate, notes, items, departmentId };
 }
 
 // Maps the lib's error codes to HTTP responses.

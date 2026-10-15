@@ -7,6 +7,7 @@ import TransactionFormModal from "@/components/accounting/TransactionFormModal";
 import type { AccountingTransactionRow } from "@/lib/accounting";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
 import type { ProjectWithTeams } from "@/lib/projects";
+import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { UserRole } from "@/lib/users";
 import { TRANSACTION_STATUS_BADGE_CLASS, TRANSACTION_STATUS_LABELS } from "@/lib/accountingDisplay";
@@ -21,6 +22,8 @@ export default function TransactionsListClient({
   initialPage,
   financialAccounts,
   projects,
+  departments,
+  myDepartmentId,
   baseCurrency,
   exchangeRateSnapshot,
   actorRole,
@@ -36,6 +39,10 @@ export default function TransactionsListClient({
   // v4 per-record narrowing — feeds TransactionFormModal's optional
   // Team/Project picker.
   projects: ProjectWithTeams[];
+  // Org-hierarchy dashboard redesign — feeds TransactionFormModal's new
+  // Department field.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
@@ -283,6 +290,8 @@ export default function TransactionsListClient({
         <TransactionFormModal
           financialAccounts={financialAccounts}
           projects={projects}
+          departments={departments}
+          myDepartmentId={myDepartmentId}
           onClose={() => setShowCreate(false)}
           onSaved={() => {
             setShowCreate(false);

@@ -7,6 +7,17 @@ import { isAdminLevel, type UserRole } from "@/lib/users";
 // already in the schema, so no further migration is needed when that lands.
 
 export type KpiPeriodStatus = "open" | "closed";
+// "goals" = the original manager-set-goal periods (unchanged, still the
+// default everywhere a caller doesn't pass `kind`); "discipline" = the
+// Employee Productivity & Discipline KPIs' own periods (Phase 1,
+// docs/erp-v5-roadmap.md) — same table/shape, deliberately not a separate
+// one, so the existing open/closed period UI pattern didn't need
+// reinventing, just a `kind` filter.
+export type KpiPeriodKind = "goals" | "discipline";
+
+export function isKpiPeriodKind(v: unknown): v is KpiPeriodKind {
+  return v === "goals" || v === "discipline";
+}
 
 export type KpiPeriodRow = {
   id: number;
@@ -14,6 +25,7 @@ export type KpiPeriodRow = {
   start_date: string;
   end_date: string;
   status: KpiPeriodStatus;
+  kind: KpiPeriodKind;
   created_by: number | null;
   created_by_username: string | null;
   goal_count: number;
@@ -22,7 +34,7 @@ export type KpiPeriodRow = {
 
 const PERIOD_SELECT = `
   SELECT p.id, p.name, to_char(p.start_date, 'YYYY-MM-DD') AS start_date,
-         to_char(p.end_date, 'YYYY-MM-DD') AS end_date, p.status,
+         to_char(p.end_date, 'YYYY-MM-DD') AS end_date, p.status, p.kind,
          p.created_by, u.username AS created_by_username,
          (SELECT COUNT(*)::int FROM kpis k WHERE k.period_id = p.id) AS goal_count,
          p.created_at
@@ -30,8 +42,8 @@ const PERIOD_SELECT = `
   LEFT JOIN users u ON u.id = p.created_by
 `;
 
-export async function listKpiPeriods(): Promise<KpiPeriodRow[]> {
-  const res = await query<KpiPeriodRow>(`${PERIOD_SELECT} ORDER BY p.start_date DESC`);
+export async function listKpiPeriods(kind: KpiPeriodKind = "goals"): Promise<KpiPeriodRow[]> {
+  const res = await query<KpiPeriodRow>(`${PERIOD_SELECT} WHERE p.kind = $1 ORDER BY p.start_date DESC`, [kind]);
   return res.rows;
 }
 
@@ -41,12 +53,12 @@ export async function getKpiPeriodById(id: number): Promise<KpiPeriodRow | null>
 }
 
 export async function createKpiPeriod(
-  input: { name: string; startDate: string; endDate: string },
+  input: { name: string; startDate: string; endDate: string; kind?: KpiPeriodKind },
   createdBy: number
 ): Promise<KpiPeriodRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO kpi_periods (name, start_date, end_date, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-    [input.name, input.startDate, input.endDate, createdBy]
+    `INSERT INTO kpi_periods (name, start_date, end_date, created_by, kind) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [input.name, input.startDate, input.endDate, createdBy, input.kind ?? "goals"]
   );
   const created = await getKpiPeriodById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created period");
@@ -231,21 +243,29 @@ export type KpiCompletionStats = {
   averageScore: number | null; // null if nothing's been scored yet
 };
 
-// Phase 5: org-wide completion for "the current period" — the most recent
-// open period, falling back to the most recent period overall if none is
-// open (so a just-closed period's final numbers don't just disappear), or
-// null if no period has ever been opened. Feeds the HR department panel and
-// the CEO overview.
-export async function getCurrentKpiCompletionStats(): Promise<KpiCompletionStats | null> {
+// Phase 5: completion for "the current period" — the most recent open
+// period, falling back to the most recent period overall if none is open
+// (so a just-closed period's final numbers don't just disappear), or null
+// if no period has ever been opened. Feeds the HR department panel and the
+// CEO overview. Org-hierarchy dashboard redesign: `departmentIds`, when
+// given, restricts to goals belonging to employees whose
+// employee_details.department_id is one of these — a single id for a
+// Department's own dashboard, every department under a Director/Chief
+// Officer for their rollups, or omitted entirely for the company-wide CEO
+// figure (unchanged behavior, every existing call site).
+export async function getCurrentKpiCompletionStats(departmentIds?: number[]): Promise<KpiCompletionStats | null> {
   const periods = await listKpiPeriods(); // already ordered by start_date DESC
   const period = periods.find((p) => p.status === "open") ?? periods[0] ?? null;
   if (!period) return null;
 
+  const scoped = departmentIds && departmentIds.length > 0;
   const res = await query<{ total: number; scored: number; avg_score: number | null }>(
-    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'scored')::int AS scored,
-            AVG(score) FILTER (WHERE status = 'scored')::float8 AS avg_score
-     FROM kpis WHERE period_id = $1`,
-    [period.id]
+    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE k.status = 'scored')::int AS scored,
+            AVG(k.score) FILTER (WHERE k.status = 'scored')::float8 AS avg_score
+     FROM kpis k
+     ${scoped ? "JOIN employee_details ed ON ed.user_id = k.employee_id" : ""}
+     WHERE k.period_id = $1 ${scoped ? "AND ed.department_id = ANY($2::int[])" : ""}`,
+    scoped ? [period.id, departmentIds] : [period.id]
   );
   const row = res.rows[0] ?? { total: 0, scored: 0, avg_score: null };
   return {

@@ -8,6 +8,8 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, getSiblingTeamCounts, getSiblingTeamIds, type RecordScope } from "@/lib/orgScope";
 import { listProjectsWithTeams } from "@/lib/projects";
+import { listDepartments } from "@/lib/org";
+import { getEmployeeDetails } from "@/lib/hr";
 import InventoryListClient from "@/components/inventory/InventoryListClient";
 
 export default async function InventoryPage() {
@@ -24,10 +26,12 @@ export default async function InventoryPage() {
   const snapshot = isAdmin ? null : await loadOrgSnapshot();
   const scope: RecordScope = isAdmin || !snapshot ? { kind: "all" } : getRecordScopeForUser(snapshot, session.uid);
 
-  const [initial, projects, facilities] = await Promise.all([
+  const [initial, projects, facilities, departments, myDetails] = await Promise.all([
     listInventoryItemsPage(scope, 1, DEFAULT_PAGE_SIZE),
     listProjectsWithTeams(),
     listFacilities(),
+    listDepartments(),
+    getEmployeeDetails(session.uid),
   ]);
 
   // A Team Lead sees an aggregate-only summary of sibling Teams in the
@@ -44,6 +48,8 @@ export default async function InventoryPage() {
     <InventoryListClient
       initial={initial}
       projects={projects}
+      departments={departments}
+      myDepartmentId={myDetails?.department_id ?? null}
       facilities={facilities}
       siblingTeams={siblingTeams}
       isAdmin={isAdmin}

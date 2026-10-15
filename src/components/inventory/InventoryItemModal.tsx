@@ -7,6 +7,7 @@ import type { InventoryItemRow } from "@/lib/inventory";
 import type { ProjectWithTeams } from "@/lib/projects";
 import { ASSET_TYPES, ASSET_TYPE_LABELS, computeDepreciatedValue, type AssetType } from "@/lib/inventoryDisplay";
 import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
+import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 import { FACILITY_TYPE_LABELS, type FacilityRow } from "@/lib/orgDisplay";
 import { FormError } from "@/components/FormError";
 import { useCloseOnEscape } from "@/components/useCloseOnEscape";
@@ -17,6 +18,8 @@ const inputClass =
 export default function InventoryItemModal({
   item,
   projects,
+  departments,
+  myDepartmentId,
   facilities,
   onClose,
   onSaved,
@@ -28,6 +31,10 @@ export default function InventoryItemModal({
   // re-tag an existing row (see lib/inventory.ts), so editing an item
   // doesn't offer this picker.
   projects: ProjectWithTeams[];
+  // Org-hierarchy dashboard redesign — feeds the Department field, same
+  // create-only scope as the Team/Project picker above.
+  departments: DepartmentOption[];
+  myDepartmentId: number | null;
   // Facilities scoping (2026-10-12) — feeds the optional Facility select,
   // alongside (not replacing) the free-text Location field below.
   facilities: FacilityRow[];
@@ -55,6 +62,8 @@ export default function InventoryItemModal({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
+  const [departmentId, setDepartmentId] = useState<number | null>(myDepartmentId);
+  const selectedProject = projects.find((p) => p.id === teamProject.projectId) ?? null;
 
   const isDepreciating = assetType === "depreciating";
   const liveDepreciatedValue =
@@ -95,7 +104,13 @@ export default function InventoryItemModal({
           location,
           facilityId: facilityId === "" ? null : Number(facilityId),
           notes,
-          ...(isEdit ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
+          ...(isEdit
+            ? {}
+            : {
+                projectId: teamProject.projectId,
+                teamId: teamProject.teamId,
+                departmentId: selectedProject ? selectedProject.department_id : departmentId,
+              }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -294,7 +309,17 @@ export default function InventoryItemModal({
           <textarea className={`${inputClass} min-h-[60px]`} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
 
-        {!isEdit && <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />}
+        {!isEdit && (
+          <>
+            <TeamProjectPicker projects={projects} value={teamProject} onChange={setTeamProject} />
+            <DepartmentPicker
+              departments={departments}
+              value={departmentId}
+              onChange={setDepartmentId}
+              derivedFrom={selectedProject?.department_name ?? null}
+            />
+          </>
+        )}
 
         <FormError message={error} />
 

@@ -1750,3 +1750,115 @@ CREATE TABLE IF NOT EXISTS error_reports (
 );
 CREATE INDEX IF NOT EXISTS error_reports_created_at_idx ON error_reports (created_at);
 CREATE INDEX IF NOT EXISTS error_reports_status_idx ON error_reports (status);
+
+-- Employee Productivity & Discipline KPIs (0.4.x, docs/erp-v5-roadmap.md) —
+-- Phase 1. A deliberately different shape from the goal-based `kpis` table
+-- above: there's no per-employee "goal" to set first, scores against a
+-- fixed, shared set of dimensions ARE the whole artifact. Scoped via
+-- AskUserQuestion: a "Discipline" tab on the same KPI page, reusing
+-- kpi_periods' open/closed period pattern (hence `kind`, not a separate
+-- periods table) but on its own monthly cadence, not Goals' — `kind` lets
+-- one period list serve both without the two ever being confused for each
+-- other. Per-dimension scale (not forced uniform): 8 "auto" dimensions are
+-- computed live from data that already exists (attendance, leave, plan
+-- steps, goal-based KPI scores — see src/lib/disciplineKpi.ts) and are
+-- NEVER stored as rows here, same "derive, don't duplicate" rule the rest
+-- of the org hierarchy already follows; only the 16 "rated" dimensions
+-- (hand-scored monthly by the same reporting-chain reviewer as Goals) get a
+-- discipline_scores row.
+ALTER TABLE kpi_periods ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'goals' CHECK (kind IN ('goals', 'discipline'));
+DROP INDEX IF EXISTS kpi_periods_name_lower_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS kpi_periods_name_lower_kind_idx ON kpi_periods (lower(name), kind);
+
+CREATE TABLE IF NOT EXISTS discipline_dimensions (
+  id SERIAL PRIMARY KEY,
+  key TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('auto', 'rated')),
+  scale TEXT NOT NULL CHECK (scale IN ('percentage', 'rating_1_5')),
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO discipline_dimensions (key, label, category, scale, sort_order) VALUES
+  ('punctuality', 'Punctuality', 'auto', 'percentage', 1),
+  ('attendance', 'Attendance / Presence Rate', 'auto', 'percentage', 2),
+  ('unplanned_absence', 'Unplanned Absence Rate', 'auto', 'percentage', 3),
+  ('leave_utilization', 'Leave Utilization', 'auto', 'percentage', 4),
+  ('task_completion', 'Task / Step Completion Rate', 'auto', 'percentage', 5),
+  ('on_time_delivery', 'On-Time Delivery', 'auto', 'percentage', 6),
+  ('goal_achievement', 'Goal Achievement Rate', 'auto', 'percentage', 7),
+  ('overtime_pattern', 'Overtime Pattern', 'auto', 'percentage', 8),
+  ('focus', 'Focus', 'rated', 'rating_1_5', 9),
+  ('engagement', 'Engagement', 'rated', 'rating_1_5', 10),
+  ('work_quality', 'Work Quality', 'rated', 'rating_1_5', 11),
+  ('behaviour', 'Behaviour', 'rated', 'rating_1_5', 12),
+  ('communication', 'Communication / Collaboration', 'rated', 'rating_1_5', 13),
+  ('initiative', 'Initiative / Proactiveness', 'rated', 'rating_1_5', 14),
+  ('policy_compliance', 'Policy & Compliance Adherence', 'rated', 'rating_1_5', 15),
+  ('teamwork', 'Teamwork', 'rated', 'rating_1_5', 16),
+  ('reliability', 'Reliability / Dependability', 'rated', 'rating_1_5', 17),
+  ('professionalism', 'Professionalism / Conduct', 'rated', 'rating_1_5', 18),
+  ('problem_solving', 'Problem-Solving', 'rated', 'rating_1_5', 19),
+  ('adaptability', 'Adaptability / Flexibility', 'rated', 'rating_1_5', 20),
+  ('time_management', 'Time Management', 'rated', 'rating_1_5', 21),
+  ('leadership', 'Leadership', 'rated', 'rating_1_5', 22),
+  ('safety_compliance', 'Safety Compliance', 'rated', 'rating_1_5', 23),
+  ('customer_satisfaction', 'Customer / Stakeholder Satisfaction', 'rated', 'rating_1_5', 24)
+ON CONFLICT (key) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS discipline_scores (
+  id SERIAL PRIMARY KEY,
+  period_id INTEGER NOT NULL REFERENCES kpi_periods(id) ON DELETE CASCADE,
+  employee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dimension_id INTEGER NOT NULL REFERENCES discipline_dimensions(id) ON DELETE CASCADE,
+  score NUMERIC(5, 2) NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  scored_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  scored_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (period_id, employee_id, dimension_id)
+);
+
+-- Org-hierarchy dashboard redesign (Department -> Director -> Chief
+-- Officer -> CEO) — real department attribution for the four
+-- transactional modules that previously had none at all, so a
+-- department's dashboard can finally show that department's own figures
+-- instead of company-wide totals (every other panel already did this
+-- correctly via projects.department_id). purchase_orders, inventory_items
+-- and accounting_transactions already carry nullable project_id/team_id
+-- (v4's per-record Team/Project narrowing, lib/orgScope.ts) and
+-- projects.department_id is NOT NULL, so a record already tagged with a
+-- Project is already transitively department-attributable — this column
+-- is the explicit fallback for the (common) untagged case, and the
+-- backfill below fills it in for free wherever a project/team link
+-- already exists. sales_orders has no project/team concept at all, so its
+-- department_id is always explicit, never derived.
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL;
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL;
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL;
+ALTER TABLE sales_orders ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL;
+
+UPDATE purchase_orders po SET department_id = p.department_id
+  FROM projects p WHERE po.project_id = p.id AND po.department_id IS NULL;
+UPDATE purchase_orders po SET department_id = p.department_id
+  FROM teams t JOIN projects p ON p.id = t.project_id
+  WHERE po.team_id = t.id AND po.department_id IS NULL;
+
+UPDATE inventory_items it SET department_id = p.department_id
+  FROM projects p WHERE it.project_id = p.id AND it.department_id IS NULL;
+UPDATE inventory_items it SET department_id = p.department_id
+  FROM teams t JOIN projects p ON p.id = t.project_id
+  WHERE it.team_id = t.id AND it.department_id IS NULL;
+
+UPDATE accounting_transactions tx SET department_id = p.department_id
+  FROM projects p WHERE tx.project_id = p.id AND tx.department_id IS NULL;
+UPDATE accounting_transactions tx SET department_id = p.department_id
+  FROM teams t JOIN projects p ON p.id = t.project_id
+  WHERE tx.team_id = t.id AND tx.department_id IS NULL;
+
+CREATE INDEX IF NOT EXISTS purchase_orders_department_id_idx ON purchase_orders (department_id);
+CREATE INDEX IF NOT EXISTS inventory_items_department_id_idx ON inventory_items (department_id);
+CREATE INDEX IF NOT EXISTS accounting_transactions_department_id_idx ON accounting_transactions (department_id);
+CREATE INDEX IF NOT EXISTS sales_orders_department_id_idx ON sales_orders (department_id);
+CREATE INDEX IF NOT EXISTS discipline_scores_period_employee_idx ON discipline_scores (period_id, employee_id);

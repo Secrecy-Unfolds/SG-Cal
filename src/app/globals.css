@@ -12,10 +12,19 @@
        light-mode --accent-rgb reads as gray, not green, at radar's low
        opacity. Deliberately not overridden under .dark. */
     --radar-rgb: 0 230 118;
+    /* Without this, native form widgets (a <select>'s open dropdown list,
+       date/time pickers, the default scrollbar) ignore the .dark class
+       entirely and always render with the browser's light palette, no
+       matter what bg-* classes are on the closed element — a <select>
+       styled dark:bg-neutral-900 still popped up a plain white option
+       list. color-scheme is what tells the browser which native palette
+       to use for the chrome it renders itself. */
+    color-scheme: light;
   }
   .dark {
     /* Vivid neon green, sampled from sea-guard-web.vercel.app. */
     --accent-rgb: 0 230 118;
+    color-scheme: dark;
   }
 
   /* Themed scrollbar — accent-colored thumb on a transparent track, so it

@@ -2,15 +2,23 @@ import Link from "next/link";
 import { Building2, Users, UserCog } from "lucide-react";
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
+import SectionLabel from "@/components/hud/SectionLabel";
+import PanelChart from "@/components/hud/PanelChart";
+import DepartmentPanels from "@/components/departments/DepartmentPanels";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { directorLabel } from "@/lib/orgDisplay";
+import type { DepartmentPanel } from "@/lib/departmentDashboards";
 
 export default function ChiefOfficerDashboardView({
   title,
   departments,
+  panels,
 }: {
   title: string;
   departments: DepartmentRow[];
+  // Org-hierarchy dashboard redesign — the real rollup across every
+  // Department under every Director this Chief Officer owns.
+  panels: DepartmentPanel[];
 }) {
   const people = departments.reduce((sum, d) => sum + d.member_count, 0);
   const withManager = departments.filter((d) => d.manager_id !== null).length;
@@ -22,6 +30,9 @@ export default function ChiefOfficerDashboardView({
     groups.set(key, [...(groups.get(key) ?? []), d]);
   }
   const directorCount = [...groups.keys()].filter((k) => k !== "Unassigned").length;
+  const directorChart = [...groups.entries()]
+    .filter(([position]) => position !== "Unassigned")
+    .map(([position, rows]) => ({ label: directorLabel(position), value: rows.reduce((sum, d) => sum + d.member_count, 0) }));
 
   return (
     <div>
@@ -33,6 +44,15 @@ export default function ChiefOfficerDashboardView({
         <StatTile icon={Users} value={people} label="People" />
         <StatTile icon={UserCog} value={`${withManager} / ${departments.length}`} label="With a Manager" />
       </div>
+
+      {directorChart.length > 1 && (
+        <>
+          <SectionLabel>People per director</SectionLabel>
+          <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 mb-6 bg-white dark:bg-neutral-900">
+            <PanelChart type="bar" points={directorChart} valueLabel="people" />
+          </div>
+        </>
+      )}
 
       {[...groups.entries()].map(([position, rows]) => (
         <section key={position} className="mb-6">
@@ -77,6 +97,8 @@ export default function ChiefOfficerDashboardView({
           </div>
         </section>
       ))}
+
+      <DepartmentPanels panels={panels} label="Combined figures (all departments)" />
     </div>
   );
 }
