@@ -779,6 +779,29 @@ const DIRECTOR_PATH_RE = /^\/directors\/([^/]+)/;
 // the list again, anywhere).
 const ACCOUNT_MENU_HREFS = GLOBAL_NAV_ITEMS.filter((item) => item.inAccountMenu).map((item) => item.href);
 
+// Pages where the sidebar shows its default state for this person (the
+// full Department list, or a plain user's own fixed Department) and the
+// last-picked Department is forgotten, not just hidden. Besides the
+// AccountMenu pages above, this includes `/ceo` and `/chief-officers/*`:
+// `/` redirects the CEO and Chief Officers there (src/app/(app)/page.tsx),
+// so for them the AccountMenu's "Dashboard" link lands on one of these.
+// Without them here, those people's own dashboard reopened whichever
+// Department they'd last picked in the sidebar.
+const DEFAULT_SIDEBAR_HREFS = [...ACCOUNT_MENU_HREFS, "/ceo", "/chief-officers"];
+
+// sessionStorage, not localStorage: the remembered Department is only the
+// "which Department am I working in" context for this tab (so a module
+// page reached from that Department's own nav, or a reload, keeps its
+// section open) — not something to bring back in a new tab or next login.
+const ACTIVE_DEPARTMENT_KEY = "activeDepartmentId";
+
+function rememberDepartment(id: number | null) {
+  try {
+    if (id === null) sessionStorage.removeItem(ACTIVE_DEPARTMENT_KEY);
+    else sessionStorage.setItem(ACTIVE_DEPARTMENT_KEY, String(id));
+  } catch {}
+}
+
 export default function AppShell({
   session,
   pictureUrl = null,
@@ -857,17 +880,21 @@ export default function AppShell({
   const fixedDept = !hasChoice && departments.length === 1 ? departments[0] : null;
 
   // Resolve which Department's sidebar section is active. Order: the URL
-  // itself names one this viewer can see; else a plain user's own single
-  // Department is always active (so their module links stay highlighted
-  // from any page, not just /departments/*); else, unless this is one of
-  // the account-level pages (see ACCOUNT_MENU_HREFS above), whatever was
-  // last picked, persisted per-browser; else none — which is what puts the
-  // sidebar's Department picker back into its full-list mode.
+  // itself names one this viewer can see (remembered as this tab's working
+  // Department); else a plain user's own single Department is always active
+  // (so their module links stay highlighted from any page, not just
+  // /departments/*); else, on a default page (DEFAULT_SIDEBAR_HREFS above)
+  // or a Director's dashboard, none — and the remembered one is forgotten,
+  // so a link followed from there (e.g. the CEO overview → a module page)
+  // doesn't bring a stale Department back; else whatever this tab is still
+  // working in (a module page reached from a Department's own nav). "None"
+  // is what puts the sidebar's Department picker into its full-list mode.
   useEffect(() => {
     const directorMatch = pathname.match(DIRECTOR_PATH_RE);
     if (directorMatch) {
       setActiveDirectorPosition(decodeURIComponent(directorMatch[1]));
       setActiveDeptId(null);
+      rememberDepartment(null);
       return;
     }
     setActiveDirectorPosition(null);
@@ -877,6 +904,7 @@ export default function AppShell({
       const id = Number(urlMatch[1]);
       if (isAdmin || fixedDept?.id === id || departments.some((d) => d.id === id)) {
         setActiveDeptId(id);
+        rememberDepartment(id);
         return;
       }
     }
@@ -884,10 +912,12 @@ export default function AppShell({
       setActiveDeptId(fixedDept.id);
       return;
     }
-    const onAccountMenuPage = ACCOUNT_MENU_HREFS.some((href) => isActive(pathname, href));
-    if (hasChoice && !onAccountMenuPage) {
+    const onDefaultPage = DEFAULT_SIDEBAR_HREFS.some((href) => isActive(pathname, href));
+    if (onDefaultPage) {
+      rememberDepartment(null);
+    } else if (hasChoice) {
       try {
-        const stored = Number(localStorage.getItem("activeDepartmentId"));
+        const stored = Number(sessionStorage.getItem(ACTIVE_DEPARTMENT_KEY));
         if (stored && departments.some((d) => d.id === stored)) {
           setActiveDeptId(stored);
           return;
@@ -900,9 +930,7 @@ export default function AppShell({
 
   function handleSwitchDepartment(id: number) {
     setActiveDeptId(id);
-    try {
-      localStorage.setItem("activeDepartmentId", String(id));
-    } catch {}
+    rememberDepartment(id);
     router.push(`/departments/${id}`);
   }
 
