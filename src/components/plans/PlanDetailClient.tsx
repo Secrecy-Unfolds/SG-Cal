@@ -122,7 +122,7 @@ export default function PlanDetailClient({
     <div>
       {backLink && (
         <Link href={backLink.href} className="text-xs text-accent dark:text-blue-300 hover:underline">
-          ← Back to Milestone: {backLink.label}
+          ← Back to {backLink.label}
         </Link>
       )}
       <PageHeader label={PLAN_TYPE_LABELS[plan.plan_type].toUpperCase()} title={plan.name}>

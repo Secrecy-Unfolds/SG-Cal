@@ -12,6 +12,7 @@ type DigestSettings = {
   saturdayDigestWindowDays: number | null;
   saturdayDigestWeekday: number | null;
   baseCurrency: string;
+  standardShiftStartTime: string;
 };
 
 const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -32,6 +33,7 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
     initialSettings.saturdayDigestWeekday !== null ? String(initialSettings.saturdayDigestWeekday) : ""
   );
   const [baseCurrency, setBaseCurrency] = useState(initialSettings.baseCurrency);
+  const [standardShiftStartTime, setStandardShiftStartTime] = useState(initialSettings.standardShiftStartTime);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -52,6 +54,7 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
           saturdayDigestWindowDays: Number(saturdayDigestWindowDays),
           saturdayDigestWeekday: Number(saturdayDigestWeekday),
           baseCurrency,
+          standardShiftStartTime,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -184,6 +187,25 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
         <div className="max-w-[200px] space-y-1">
           <label className="text-sm font-medium">Base currency</label>
           <CurrencySelect className={inputClass} value={baseCurrency} onChange={setBaseCurrency} />
+        </div>
+      </div>
+
+      <div className="space-y-3 pt-2 border-t border-black/5 dark:border-white/10">
+        <h3 className="text-sm font-medium">Discipline KPIs</h3>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          The working day&rsquo;s start time, company-wide. The Punctuality
+          score counts a check-in as on time up to 15 minutes after this.
+          Asia/Muscat time.
+        </p>
+        <div className="max-w-[200px] space-y-1">
+          <label className="text-sm font-medium">Standard shift start</label>
+          <input
+            type="time"
+            className={inputClass}
+            value={standardShiftStartTime}
+            onChange={(e) => setStandardShiftStartTime(e.target.value)}
+            required
+          />
         </div>
       </div>
 

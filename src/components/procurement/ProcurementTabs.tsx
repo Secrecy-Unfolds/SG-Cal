@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import ProcurementListClient from "@/components/procurement/ProcurementListClient";
 import VendorsListClient from "@/components/procurement/VendorsListClient";
 import PurchaseOrdersListClient from "@/components/procurement/PurchaseOrdersListClient";
@@ -12,10 +11,11 @@ import type { PurchaseRequisitionRow } from "@/lib/purchaseRequisitions";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { ProjectWithTeams } from "@/lib/projects";
 import PageHeader from "@/components/hud/PageHeader";
-import FolderTabs from "@/components/hud/FolderTabs";
 import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
+import { useUrlTab } from "@/components/useUrlTab";
+import { PROCUREMENT_TABS } from "@/lib/moduleTabs";
 
-type Tab = "products" | "vendors" | "orders" | "requisitions";
+const TAB_KEYS = PROCUREMENT_TABS.map((t) => t.key);
 
 export default function ProcurementTabs({
   products,
@@ -44,24 +44,13 @@ export default function ProcurementTabs({
   // "procurement" viewer — every tab renders read-only.
   isAdmin: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("products");
+  const tab = useUrlTab(TAB_KEYS, "products");
 
   return (
     <div>
-      <PageHeader label="PROCUREMENT" title="Procurement Planning" />
+      <PageHeader label="PROCUREMENT" title={PROCUREMENT_TABS.find((t) => t.key === tab)?.label ?? "Procurement Planning"} />
 
       <SiblingTeamsSummaryCard teams={siblingTeams} />
-
-      <FolderTabs
-        tabs={[
-          { key: "products", label: "Products" },
-          { key: "vendors", label: "Vendors" },
-          { key: "orders", label: "Purchase Orders" },
-          { key: "requisitions", label: "Requisitions" },
-        ]}
-        active={tab}
-        onChange={setTab}
-      />
 
       {tab === "products" && <ProcurementListClient initial={products} isAdmin={isAdmin} />}
       {tab === "vendors" && <VendorsListClient initial={vendors} isAdmin={isAdmin} />}

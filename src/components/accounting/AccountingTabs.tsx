@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import LedgerPanel from "@/components/accounting/LedgerPanel";
 import PayrollRunsClient from "@/components/accounting/PayrollRunsClient";
 import CapitalPanel from "@/components/accounting/CapitalPanel";
@@ -25,10 +24,11 @@ import type { DepartmentOption } from "@/components/organization/DepartmentPicke
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import PageHeader from "@/components/hud/PageHeader";
-import FolderTabs from "@/components/hud/FolderTabs";
 import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
+import { useUrlTab } from "@/components/useUrlTab";
+import { ACCOUNTING_TABS } from "@/lib/moduleTabs";
 
-type Tab = "ledger" | "payroll" | "capital" | "statements" | "invoices";
+const TAB_KEYS = ACCOUNTING_TABS.map((t) => t.key);
 
 export default function AccountingTabs({
   transactions,
@@ -105,25 +105,13 @@ export default function AccountingTabs({
   // "accounting" viewer — every tab below hides its own write affordances.
   isAdmin: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("ledger");
+  const tab = useUrlTab(TAB_KEYS, "ledger");
 
   return (
     <div>
-      <PageHeader label="ACCOUNTING" title="Accounting" />
+      <PageHeader label="ACCOUNTING" title={ACCOUNTING_TABS.find((t) => t.key === tab)?.label ?? "Accounting"} />
 
       <SiblingTeamsSummaryCard teams={siblingTeams} />
-
-      <FolderTabs
-        tabs={[
-          { key: "ledger", label: "Ledger" },
-          { key: "payroll", label: "Payroll" },
-          { key: "capital", label: "Capital" },
-          { key: "statements", label: "Statements" },
-          { key: "invoices", label: "Invoices" },
-        ]}
-        active={tab}
-        onChange={setTab}
-      />
 
       {tab === "ledger" && (
         <LedgerPanel

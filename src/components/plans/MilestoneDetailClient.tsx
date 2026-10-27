@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
@@ -86,6 +87,9 @@ export default function MilestoneDetailClient({
 
   return (
     <div>
+      <Link href={`/plans/${strategyPlan.id}`} className="text-xs text-accent dark:text-blue-300 hover:underline">
+        ← Back to Strategy: {strategyPlan.name}
+      </Link>
       <PageHeader label={`${strategyPlan.name.toUpperCase()} / MILESTONE`} title={milestone.name}>
         {isAdmin && (
           <div className="flex gap-2">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeLeaveBalance, countLeaveDays, countLeaveDaysInYear, formatDays } from "./hrDisplay";
+import { computeLeaveBalance, countLeaveDays, countLeaveDaysInYear, countedPeriodEnd, formatDays } from "./hrDisplay";
 
 describe("countLeaveDays", () => {
   it("counts Sunday-Thursday working days, skipping Friday/Saturday", () => {
@@ -95,5 +95,31 @@ describe("formatDays", () => {
 
   it("formats zero as plural", () => {
     expect(formatDays(0)).toBe("0 days");
+  });
+});
+
+describe("countedPeriodEnd", () => {
+  it("returns the period's own end once the period is over", () => {
+    expect(countedPeriodEnd("2026-09-01", "2026-09-30", "2026-10-20")).toBe("2026-09-30");
+  });
+
+  it("returns yesterday while the period is still running", () => {
+    expect(countedPeriodEnd("2026-10-01", "2026-10-31", "2026-10-20")).toBe("2026-10-19");
+  });
+
+  it("returns yesterday on the period's last day (today hasn't finished)", () => {
+    expect(countedPeriodEnd("2026-10-01", "2026-10-31", "2026-10-31")).toBe("2026-10-30");
+  });
+
+  it("returns null on the period's first day — nothing has finished yet", () => {
+    expect(countedPeriodEnd("2026-10-01", "2026-10-31", "2026-10-01")).toBeNull();
+  });
+
+  it("returns null for a period that hasn't started", () => {
+    expect(countedPeriodEnd("2026-11-01", "2026-11-30", "2026-10-20")).toBeNull();
+  });
+
+  it("crosses a month boundary for yesterday", () => {
+    expect(countedPeriodEnd("2026-10-15", "2026-11-15", "2026-11-01")).toBe("2026-10-31");
   });
 });

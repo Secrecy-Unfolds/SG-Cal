@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import {
   getBaseCurrency,
   getDigestSettings,
+  getStandardShiftStartTime,
   isValidTime,
   isValidWindowHours,
   isValidWindowDays,
@@ -12,6 +13,7 @@ import {
   setMidnightDigestWindowHours,
   setSaturdayDigestWindowDays,
   setSaturdayDigestWeekday,
+  setStandardShiftStartTime,
 } from "@/lib/settings";
 
 export const runtime = "nodejs";
@@ -30,8 +32,12 @@ export async function GET() {
   const permissionError = requireSuperAdmin(session.role);
   if (permissionError) return NextResponse.json({ error: permissionError }, { status: 403 });
 
-  const [digest, baseCurrency] = await Promise.all([getDigestSettings(), getBaseCurrency()]);
-  return NextResponse.json({ settings: { ...digest, baseCurrency } });
+  const [digest, baseCurrency, standardShiftStartTime] = await Promise.all([
+    getDigestSettings(),
+    getBaseCurrency(),
+    getStandardShiftStartTime(),
+  ]);
+  return NextResponse.json({ settings: { ...digest, baseCurrency, standardShiftStartTime } });
 }
 
 export async function PUT(req: NextRequest) {
@@ -47,6 +53,7 @@ export async function PUT(req: NextRequest) {
   const saturdayDigestWindowDays = Number(body?.saturdayDigestWindowDays);
   const saturdayDigestWeekday = Number(body?.saturdayDigestWeekday);
   const baseCurrency = typeof body?.baseCurrency === "string" ? body.baseCurrency.trim() : "";
+  const standardShiftStartTime = typeof body?.standardShiftStartTime === "string" ? body.standardShiftStartTime : "";
 
   if (!isValidTime(midnightDigestTime) || !isValidTime(saturdayDigestTime)) {
     return NextResponse.json({ error: "Times must be in HH:mm 24-hour format" }, { status: 400 });
@@ -63,6 +70,9 @@ export async function PUT(req: NextRequest) {
   if (!baseCurrency) {
     return NextResponse.json({ error: "Base currency is required" }, { status: 400 });
   }
+  if (!isValidTime(standardShiftStartTime)) {
+    return NextResponse.json({ error: "Standard shift start must be in HH:mm 24-hour format" }, { status: 400 });
+  }
 
   await setDigestTime("midnight", midnightDigestTime);
   await setDigestTime("saturday", saturdayDigestTime);
@@ -70,7 +80,14 @@ export async function PUT(req: NextRequest) {
   await setSaturdayDigestWindowDays(saturdayDigestWindowDays);
   await setSaturdayDigestWeekday(saturdayDigestWeekday);
   await setBaseCurrency(baseCurrency);
+  await setStandardShiftStartTime(standardShiftStartTime);
 
-  const [digest, savedBaseCurrency] = await Promise.all([getDigestSettings(), getBaseCurrency()]);
-  return NextResponse.json({ settings: { ...digest, baseCurrency: savedBaseCurrency } });
+  const [digest, savedBaseCurrency, savedShiftStart] = await Promise.all([
+    getDigestSettings(),
+    getBaseCurrency(),
+    getStandardShiftStartTime(),
+  ]);
+  return NextResponse.json({
+    settings: { ...digest, baseCurrency: savedBaseCurrency, standardShiftStartTime: savedShiftStart },
+  });
 }

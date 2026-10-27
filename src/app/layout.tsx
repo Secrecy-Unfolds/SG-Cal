@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Orbitron, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import VersionCorner from "@/components/VersionCorner";
 
 const orbitron = Orbitron({
   subsets: ["latin"],
@@ -37,6 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-paper text-ink dark:bg-neutral-950 dark:text-neutral-100 transition-colors">
         {children}
+        <VersionCorner />
       </body>
     </html>
   );

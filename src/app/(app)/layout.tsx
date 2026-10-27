@@ -1,13 +1,11 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getUserById, isAdminLevel } from "@/lib/users";
-import { listAllAttendance } from "@/lib/hr";
 import { getModuleKeysForUser } from "@/lib/orgModules";
 import { listDepartments, listDepartmentsForUser } from "@/lib/org";
 import { hasManagerialRole } from "@/lib/kpi";
-import { toMuscatDateInput } from "@/lib/time";
+import { getRadarContacts, isCeo } from "@/lib/radar";
 import AppShell from "@/components/AppShell";
-import packageJson from "../../../package.json";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -21,17 +19,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // username/role, which the session token snapshots at login time.
   const user = await getUserById(session.uid);
 
-  // Radar-background "contacts" — org-wide attendance count, same
-  // admin-level gate Dashboard already uses for this exact figure (plain
-  // users still get the radar scope, just without the blip count).
-  let presentCount = 0;
-  if (isAdminLevel(session.role)) {
-    const todayKey = toMuscatDateInput(new Date());
-    const attendance = await listAllAttendance();
-    presentCount = new Set(
-      attendance.filter((a) => a.work_date === todayKey).map((a) => a.user_id)
-    ).size;
-  }
+  // Radar-background "contacts" — one dot per person checked in today,
+  // placed by hierarchy. Admin-level (the same gate Dashboard uses for the
+  // checked-in figure) plus the CEO; everyone else gets the radar scope
+  // with no dots.
+  const ceo = await isCeo(session.uid);
+  const radarContacts = isAdminLevel(session.role) || ceo ? await getRadarContacts() : [];
 
   // Organization structure Phase 4 (0.2.18): the modules this person's own
   // Department maps to — Admin-level never needs this (they see everything
@@ -57,11 +50,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AppShell
       session={session}
       pictureUrl={user?.picture_url ?? null}
-      presentCount={presentCount}
-      appVersion={packageJson.version}
+      radarContacts={radarContacts}
       moduleKeys={moduleKeys}
       departments={departments}
       canSeeKpis={canSeeKpis}
+      canSeeRadar={session.role === "super_admin" || ceo}
     >
       {children}
     </AppShell>

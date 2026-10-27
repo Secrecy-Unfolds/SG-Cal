@@ -55,6 +55,19 @@ export function countLeaveDays(start: string, end: string, holidayDates: readonl
   return count;
 }
 
+// The last day of a period (inclusive "YYYY-MM-DD" strings) that
+// day-counting metrics should cover, given today's date: the period's own
+// end once it's over, otherwise yesterday — the last day that has actually
+// finished — so days still to come (today included, before anyone could have
+// checked in) never count as absences. null when not one day of the period
+// has finished yet. Used by Discipline KPIs' Attendance / Unplanned Absence /
+// Leave Utilization (lib/disciplineKpi.ts).
+export function countedPeriodEnd(periodStart: string, periodEnd: string, today: string): string | null {
+  if (periodEnd < today) return periodEnd;
+  const yesterday = new Date(dateToUtcMs(today) - DAY_MS).toISOString().slice(0, 10);
+  return yesterday < periodStart ? null : yesterday;
+}
+
 export type LeaveBalance = {
   year: number;
   allowance: number | null; // null = no allowance set for this employee

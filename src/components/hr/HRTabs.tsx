@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import UsersListClient from "@/components/UsersListClient";
 import LeaveRequestsAdminClient from "@/components/hr/LeaveRequestsAdminClient";
 import AttendanceAdminClient from "@/components/hr/AttendanceAdminClient";
@@ -10,9 +9,8 @@ import type { UserRole, UserSummary } from "@/lib/users";
 import type { LeaveBalance, PublicHoliday } from "@/lib/hrDisplay";
 import type { PaginatedResult } from "@/lib/pagination";
 import PageHeader from "@/components/hud/PageHeader";
-import FolderTabs from "@/components/hud/FolderTabs";
-
-type Tab = "users" | "leave" | "attendance" | "holidays";
+import { useUrlTab } from "@/components/useUrlTab";
+import { HR_TABS, visibleModuleTabs } from "@/lib/moduleTabs";
 
 export default function HRTabs({
   users,
@@ -46,25 +44,20 @@ export default function HRTabs({
   // self/Admin/hierarchical-superior rule — see the page's own comment).
   isAdmin: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>(isAdmin ? "users" : "leave");
-
-  const tabs: { key: Tab; label: string }[] = [
-    ...(isAdmin ? [{ key: "users" as const, label: "Employees" }] : []),
-    { key: "leave", label: "Leave Requests" },
-    { key: "attendance", label: "Attendance" },
-    { key: "holidays", label: "Public Holidays" },
-  ];
+  const tabs = visibleModuleTabs(HR_TABS, isAdmin);
+  const tab = useUrlTab(
+    tabs.map((t) => t.key),
+    tabs[0].key
+  );
 
   return (
     <div>
-      <PageHeader label="HR" title="HR" />
+      <PageHeader label="HR" title={tabs.find((t) => t.key === tab)?.label ?? "HR"} />
       {!isAdmin && (
         <p className="text-xs text-black/50 dark:text-white/50 mb-3">
           View-only — your department gives you visibility into HR, but changes here still need an Admin.
         </p>
       )}
-
-      <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === "users" && isAdmin && (
         <UsersListClient initial={usersPage} employees={employees} actorRole={actorRole as "admin" | "super_admin"} actorUid={actorUid} />

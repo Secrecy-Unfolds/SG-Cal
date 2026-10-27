@@ -7,6 +7,10 @@ import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { EMPTY_LINE, todayIso, toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { SalesOrderRow, SalesOrderStatus } from "@/lib/sales";
+import { useUrlTab } from "@/components/useUrlTab";
+import { SALES_TABS } from "@/lib/moduleTabs";
+
+const TAB_KEYS = SALES_TABS.map((t) => t.key);
 
 export type CustomerOption = { id: number; name: string; contact: string; email: string };
 
@@ -52,7 +56,9 @@ export default function SalesClient({
   isAdmin: boolean;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"orders" | "customers">("orders");
+  const tab = useUrlTab(TAB_KEYS, "orders");
+  // The counts that used to sit on the in-page tab buttons, kept in the title.
+  const title = tab === "orders" ? `Sales Orders (${total})` : `Customers (${customers.length})`;
   const [creating, setCreating] = useState(false);
 
   async function createOrder(values: OrderFormValues): Promise<string | null> {
@@ -74,7 +80,7 @@ export default function SalesClient({
 
   return (
     <div>
-      <PageHeader label="SALES" title="Sales">
+      <PageHeader label="SALES" title={title}>
         <Link href="/sales/dashboard" className="text-xs text-accent dark:text-blue-300 hover:underline shrink-0">
           Dashboard →
         </Link>
@@ -88,21 +94,6 @@ export default function SalesClient({
           </button>
         )}
       </PageHeader>
-
-      <div className="flex gap-2 mb-4">
-        {(["orders", "customers"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`px-3 py-1.5 text-xs uppercase tracking-wide rounded-lg border ${
-              tab === t ? "border-accent text-accent" : "border-black/10 dark:border-white/10 text-black/60 dark:text-white/60"
-            }`}
-          >
-            {t === "orders" ? `Sales orders (${total})` : `Customers (${customers.length})`}
-          </button>
-        ))}
-      </div>
 
       {tab === "orders" && creating && (
         <div className="rounded-2xl border border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 p-5 mb-6">

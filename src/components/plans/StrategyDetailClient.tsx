@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
@@ -95,6 +96,9 @@ export default function StrategyDetailClient({
 
   return (
     <div>
+      <Link href="/plans?type=strategy" className="text-xs text-accent dark:text-blue-300 hover:underline">
+        ← Back to Plans & Strategy
+      </Link>
       <PageHeader label={PLAN_TYPE_LABELS.strategy.toUpperCase()} title={plan.name}>
         {isAdmin && (
           <div className="flex flex-wrap gap-2 justify-end">

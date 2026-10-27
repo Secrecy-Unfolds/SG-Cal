@@ -3,27 +3,41 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Banknote,
+  BookOpen,
   Boxes,
   Building2,
   Calendar as CalendarIcon,
+  CalendarClock,
+  CalendarDays,
+  ChartColumn,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  Contact,
+  FileText,
   FolderKanban,
   GitBranch,
   History,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
   Network,
   Package,
+  Radar as RadarIcon,
+  Receipt,
   Search,
   Settings as SettingsIcon,
+  Store,
   Sun,
   User,
+  UserCheck,
   UserCog,
   Users as UsersIcon,
   ShoppingCart,
@@ -35,8 +49,10 @@ import type { UserRole } from "@/lib/users";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { directorLabel } from "@/lib/orgDisplay";
 import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { MODULE_EXTRA_PAGES, MODULE_TABS, visibleModuleTabs } from "@/lib/moduleTabs";
 import type { ProjectRow, TeamRow } from "@/lib/projectDisplay";
 import RadarBackground from "@/components/hud/RadarBackground";
+import type { RadarContact } from "@/lib/radar";
 
 // Mirrors lib/users.ts's ROLE_LABELS/role badge styling — duplicated here
 // (not imported) since that module pulls in `pg` via lib/db.ts and this is
@@ -84,6 +100,10 @@ const GLOBAL_NAV_ITEMS = [
   { href: "/kpis", label: "KPIs", icon: Target, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
   { href: "/settings", label: "Settings", icon: SettingsIcon, adminOnly: false, superAdminOnly: true, inAccountMenu: true },
   { href: "/profile", label: "Profile", icon: User, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
+  // The full-screen radar (app/radar) — Super Admin or the CEO, a
+  // person-level check the static flags can't express, so it's filtered
+  // separately in gatedItems using the canSeeRadar prop.
+  { href: "/radar", label: "Radar", icon: RadarIcon, adminOnly: false, superAdminOnly: false, inAccountMenu: true },
 ];
 
 const MODULE_ICONS: Record<ModuleKey, typeof Package> = {
@@ -262,6 +282,15 @@ function DepartmentSwitcher({
       setHoveredPosition(null);
     }
   }, [open]);
+
+  // Same for the inline "list" mode: picking a Department swaps the list
+  // out for the dropdown before the list's own onMouseLeave can fire, so
+  // without this the group hovered on the way to that pick (and any search
+  // text) was still there when a default page brought the list back.
+  useEffect(() => {
+    setSearch("");
+    setHoveredPosition(null);
+  }, [activeDeptId, activeDirectorPosition]);
 
   if (departments.length === 0) return null;
 
@@ -522,21 +551,19 @@ function DepartmentSwitcher({
 
 // Navigation redesign Phase 1: the top-right profile-picture button and its
 // dropdown — the `inAccountMenu` nav items, an account-info header
-// (avatar/username/role/version, what used to sit at the sidebar's bottom),
-// and Log out. Same hand-built-dropdown pattern as DepartmentSwitcher, for
+// (avatar/username/role, what used to sit at the sidebar's bottom), and Log
+// out. The version moved to its own hover-only corner (VersionCorner.tsx). Same hand-built-dropdown pattern as DepartmentSwitcher, for
 // the same dark-mode reason (a native <select>/<details> popup ignores the
 // page's own theme on Windows/Chrome).
 function AccountMenu({
   session,
   pictureUrl,
-  appVersion,
   items,
   pathname,
   onLogout,
 }: {
   session: { uid: number; username: string; role: UserRole };
   pictureUrl: string | null;
-  appVersion?: string;
   items: { href: string; label: string; icon: typeof Package }[];
   pathname: string;
   onLogout: () => void;
@@ -580,9 +607,6 @@ function AccountMenu({
             <SidebarAvatar url={pictureUrl} size={36} />
             <div className="min-w-0">
               <div className="text-sm font-medium truncate">{session.username}</div>
-              {appVersion && (
-                <div className="text-[10px] font-mono text-black/40 dark:text-white/40">v{appVersion}</div>
-              )}
               <span
                 className={`inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${ROLE_BADGE_CLASS[session.role]}`}
               >
@@ -630,19 +654,107 @@ function AccountMenu({
 
 type ProjectWithTeams = ProjectRow & { teams: TeamRow[] };
 
+// One icon per module section shown in the Department sidebar (keys match
+// lib/moduleTabs.ts's tab keys / MODULE_EXTRA_PAGES keys).
+const MODULE_SECTION_ICONS: Record<ModuleKey, Record<string, typeof Package>> = {
+  hr: { users: UsersIcon, leave: CalendarClock, attendance: UserCheck, holidays: CalendarDays },
+  accounting: { ledger: BookOpen, payroll: Banknote, capital: Landmark, statements: FileText, invoices: Receipt },
+  procurement: { products: Package, vendors: Store, orders: ClipboardList, requisitions: ClipboardCheck },
+  sales: { dashboard: ChartColumn, orders: ShoppingCart, customers: Contact },
+  inventory: {},
+};
+
+// A module's entries in the Department sidebar. The user's ask: the sidebar
+// lists the module's own sections directly ("Dashboard, Employees, Leave
+// Requests ..."), full-size like every other nav item — not a module
+// heading with small links nested under it. So a module with tabs is
+// replaced by its separate pages (MODULE_EXTRA_PAGES) then its tabs
+// (MODULE_TABS, each linking to `<module href>?tab=<key>`); only a module
+// with neither (Inventory) keeps a single link of its own. A tab is
+// highlighted while it's the one open (a module page with no `?tab=` is
+// showing its first visible tab) or on one of its detail pages (`activeOn`).
+function ModuleNavLinks({
+  moduleKey,
+  pathname,
+  isAdmin,
+  collapsedView,
+  onNavigate,
+}: {
+  moduleKey: ModuleKey;
+  pathname: string;
+  isAdmin: boolean;
+  collapsedView: boolean;
+  onNavigate: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const moduleHref = MODULE_HREF[moduleKey];
+  const tabs = visibleModuleTabs(MODULE_TABS[moduleKey], isAdmin);
+  const pages = MODULE_EXTRA_PAGES[moduleKey] ?? [];
+  const icons = MODULE_SECTION_ICONS[moduleKey];
+
+  if (tabs.length === 0 && pages.length === 0) {
+    return (
+      <NavLink
+        href={moduleHref}
+        label={MODULE_LABELS[moduleKey]}
+        icon={MODULE_ICONS[moduleKey]}
+        active={isActive(pathname, moduleHref)}
+        collapsedView={collapsedView}
+        onClick={onNavigate}
+      />
+    );
+  }
+
+  const requested = searchParams.get("tab");
+  const openTab =
+    pathname === moduleHref ? (tabs.find((t) => t.key === requested) ?? tabs[0])?.key ?? null : null;
+
+  return (
+    <>
+      {pages.map((p) => (
+        <NavLink
+          key={p.key}
+          href={p.href}
+          label={p.label}
+          icon={icons[p.key] ?? MODULE_ICONS[moduleKey]}
+          active={isActive(pathname, p.href)}
+          collapsedView={collapsedView}
+          onClick={onNavigate}
+        />
+      ))}
+      {tabs.map((t) => (
+        <NavLink
+          key={t.key}
+          href={`${moduleHref}?tab=${t.key}`}
+          label={t.label}
+          icon={icons[t.key] ?? MODULE_ICONS[moduleKey]}
+          active={openTab === t.key || (!!t.activeOn && pathname.startsWith(t.activeOn))}
+          collapsedView={collapsedView}
+          onClick={onNavigate}
+        />
+      ))}
+    </>
+  );
+}
+
 // The active Department's own sidebar section: a Dashboard link, its mapped
-// modules, and a Projects/Teams sub-tree fetched on demand (layout.tsx can't
+// modules' own sections (ModuleNavLinks), and
+// a Projects/Teams sub-tree fetched on demand (layout.tsx can't
 // reactively refetch per-Department data on client-side navigation, so this
 // hits a small GET route directly — same pattern as MyTeamCard's per-person
 // fetch).
 function DepartmentNav({
   department,
   pathname,
+  isAdmin,
   collapsedView,
   onNavigate,
 }: {
   department: DepartmentRow;
   pathname: string;
+  // Hides admin-only module tabs (HR's Employees) from a department-module
+  // viewer, matching what the module page itself shows them.
+  isAdmin: boolean;
   collapsedView: boolean;
   onNavigate: () => void;
 }) {
@@ -674,23 +786,24 @@ function DepartmentNav({
           Department
         </div>
       )}
+      {/* Just "Dashboard" — the Department's name is already on the
+          switcher right above this section. */}
       <NavLink
         href={`/departments/${department.id}`}
-        label={`${department.name} Dashboard`}
+        label="Dashboard"
         icon={Building2}
         active={isActive(pathname, `/departments/${department.id}`) && !pathname.includes("/projects/")}
         collapsedView={collapsedView}
         onClick={onNavigate}
       />
       {modules.map((key) => (
-        <NavLink
+        <ModuleNavLinks
           key={key}
-          href={MODULE_HREF[key]}
-          label={MODULE_LABELS[key]}
-          icon={MODULE_ICONS[key]}
-          active={isActive(pathname, MODULE_HREF[key])}
+          moduleKey={key}
+          pathname={pathname}
+          isAdmin={isAdmin}
           collapsedView={collapsedView}
-          onClick={onNavigate}
+          onNavigate={onNavigate}
         />
       ))}
 
@@ -795,6 +908,18 @@ const DEFAULT_SIDEBAR_HREFS = [...ACCOUNT_MENU_HREFS, "/ceo", "/chief-officers"]
 // section open) — not something to bring back in a new tab or next login.
 const ACTIVE_DEPARTMENT_KEY = "activeDepartmentId";
 
+// The module (if any) whose page is open, its detail pages included (a
+// tab's `activeOn` prefix, e.g. one Purchase Order).
+function moduleForPath(pathname: string): ModuleKey | null {
+  return (
+    MODULE_KEYS.find(
+      (k) =>
+        isActive(pathname, MODULE_HREF[k]) ||
+        MODULE_TABS[k].some((t) => t.activeOn !== undefined && pathname.startsWith(t.activeOn))
+    ) ?? null
+  );
+}
+
 function rememberDepartment(id: number | null) {
   try {
     if (id === null) sessionStorage.removeItem(ACTIVE_DEPARTMENT_KEY);
@@ -805,21 +930,24 @@ function rememberDepartment(id: number | null) {
 export default function AppShell({
   session,
   pictureUrl = null,
-  presentCount = 0,
-  appVersion,
+  radarContacts = [],
   moduleKeys = [],
   departments = [],
   canSeeKpis = false,
+  canSeeRadar = false,
   children,
 }: {
   session: { uid: number; username: string; role: UserRole };
   pictureUrl?: string | null;
-  presentCount?: number;
-  appVersion?: string;
+  // The background radar's dots (lib/radar.ts) — empty unless the viewer
+  // is Admin-level or the CEO.
+  radarContacts?: RadarContact[];
   // Whether the "KPIs" nav item shows: Admin-level, or a plain user with at
   // least one direct report (src/lib/kpi.ts's hasManagerialRole) — computed
   // in layout.tsx since it needs a DB check the static nav list can't do.
   canSeeKpis?: boolean;
+  // Whether the "Radar" account-menu item shows: Super Admin or the CEO.
+  canSeeRadar?: boolean;
   // Organization structure Phase 4: the modules this person's own
   // Department maps to (empty for Admin-level — they bypass this
   // entirely below via `isAdmin`, and for a plain user with no
@@ -886,8 +1014,9 @@ export default function AppShell({
   // /departments/*); else, on a default page (DEFAULT_SIDEBAR_HREFS above)
   // or a Director's dashboard, none — and the remembered one is forgotten,
   // so a link followed from there (e.g. the CEO overview → a module page)
-  // doesn't bring a stale Department back; else whatever this tab is still
-  // working in (a module page reached from a Department's own nav). "None"
+  // doesn't bring a stale Department back; else, on a module page, a
+  // Department that owns that module (the remembered one if it does, else
+  // the single owner); else whatever this tab is still working in. "None"
   // is what puts the sidebar's Department picker into its full-list mode.
   useEffect(() => {
     const directorMatch = pathname.match(DIRECTOR_PATH_RE);
@@ -916,13 +1045,29 @@ export default function AppShell({
     if (onDefaultPage) {
       rememberDepartment(null);
     } else if (hasChoice) {
+      let stored: DepartmentRow | null = null;
       try {
-        const stored = Number(sessionStorage.getItem(ACTIVE_DEPARTMENT_KEY));
-        if (stored && departments.some((d) => d.id === stored)) {
-          setActiveDeptId(stored);
+        const storedId = Number(sessionStorage.getItem(ACTIVE_DEPARTMENT_KEY));
+        stored = departments.find((d) => d.id === storedId) ?? null;
+      } catch {}
+      // A module page's sections live only in the sidebar (no in-page tab
+      // strip), so on one, the open Department must be one that lists them:
+      // keep the remembered one if it owns this module, else open the one
+      // Department that does. With no single owner, the module block at the
+      // end of renderSidebar() lists them instead.
+      const pageModule = moduleForPath(pathname);
+      if (pageModule && !stored?.module_keys.includes(pageModule)) {
+        const owners = departments.filter((d) => d.module_keys.includes(pageModule));
+        if (owners.length === 1) {
+          setActiveDeptId(owners[0].id);
+          rememberDepartment(owners[0].id);
           return;
         }
-      } catch {}
+      }
+      if (stored) {
+        setActiveDeptId(stored.id);
+        return;
+      }
     }
     setActiveDeptId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -935,6 +1080,7 @@ export default function AppShell({
   }
 
   const activeDept = departments.find((d) => d.id === activeDeptId) ?? null;
+  const currentModule = moduleForPath(pathname);
 
   function toggleTheme() {
     const next = !isDark;
@@ -968,6 +1114,7 @@ export default function AppShell({
       (!item.adminOnly || isAdmin) &&
       (!item.superAdminOnly || isSuperAdmin) &&
       (item.href !== "/kpis" || canSeeKpis) &&
+      (item.href !== "/radar" || canSeeRadar) &&
       (item.href !== "/projects" || hasChoice)
   );
   const visibleItems = gatedItems.filter((item) => !item.inAccountMenu);
@@ -1034,9 +1181,32 @@ export default function AppShell({
             <DepartmentNav
               department={activeDept}
               pathname={pathname}
+              isAdmin={isAdmin}
               collapsedView={collapsedView}
               onNavigate={() => setMobileOpen(false)}
             />
+          )}
+
+          {/* A module's pages have no in-page tab strip any more — the
+              sidebar is the only way between its sections — so on a module
+              page they're listed here whenever no open Department is
+              already showing them (e.g. an admin on /hr with nothing
+              picked, or with another Department open). */}
+          {currentModule && !activeDept?.module_keys.includes(currentModule) && (
+            <nav className="px-3 space-y-1">
+              {!collapsedView && (
+                <div className="px-3 pt-3 pb-1 text-[10px] font-mono uppercase tracking-wide text-black/30 dark:text-white/30">
+                  {MODULE_LABELS[currentModule]}
+                </div>
+              )}
+              <ModuleNavLinks
+                moduleKey={currentModule}
+                pathname={pathname}
+                isAdmin={isAdmin}
+                collapsedView={collapsedView}
+                onNavigate={() => setMobileOpen(false)}
+              />
+            </nav>
           )}
         </div>
       </div>
@@ -1045,7 +1215,7 @@ export default function AppShell({
 
   return (
     <div className="min-h-screen sm:flex">
-      <RadarBackground blips={presentCount} />
+      <RadarBackground contacts={radarContacts} />
 
       <div className="sm:hidden flex items-center justify-between px-4 py-3 border-b border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 sticky top-0 z-30">
         <button
@@ -1070,7 +1240,6 @@ export default function AppShell({
           <AccountMenu
             session={session}
             pictureUrl={pictureUrl}
-            appVersion={appVersion}
             items={accountMenuItems}
             pathname={pathname}
             onLogout={handleLogout}
@@ -1121,7 +1290,6 @@ export default function AppShell({
           <AccountMenu
             session={session}
             pictureUrl={pictureUrl}
-            appVersion={appVersion}
             items={accountMenuItems}
             pathname={pathname}
             onLogout={handleLogout}

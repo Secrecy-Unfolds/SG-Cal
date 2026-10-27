@@ -55,9 +55,14 @@ export default async function PlanDetailPage({ params }: { params: { id: string 
     getFloorForSteps(id),
     getFloorForPlanStart(id),
   ]);
+  // One level up the tree: a Stage's Milestone, else the Plans list opened
+  // on this plan's own type (Process / Idea).
   const backLink = parentMilestone
-    ? { href: `/plans/${parentMilestone.strategy_plan_id}/milestones/${parentMilestone.id}`, label: parentMilestone.name }
-    : null;
+    ? {
+        href: `/plans/${parentMilestone.strategy_plan_id}/milestones/${parentMilestone.id}`,
+        label: `Milestone: ${parentMilestone.name}`,
+      }
+    : { href: `/plans?type=${plan.plan_type}`, label: "Plans & Strategy" };
 
   // A Stage sits inside a Milestone inside a Strategy — its graph is drawn
   // wrapped in those, so the higher structure stays visible around it.

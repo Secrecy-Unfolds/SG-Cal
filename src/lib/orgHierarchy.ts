@@ -27,9 +27,9 @@ type Person = {
   reportsToId: number | null;
 };
 
-type Department = { id: number; managerId: number | null; directorId: number | null };
-type ProjectNode = { id: number; departmentId: number; headId: number | null };
-type TeamNode = { id: number; projectId: number; leadId: number | null };
+export type Department = { id: number; managerId: number | null; directorId: number | null };
+export type ProjectNode = { id: number; departmentId: number; headId: number | null };
+export type TeamNode = { id: number; projectId: number; leadId: number | null };
 
 export type OrgSnapshot = {
   people: Map<number, Person>;
@@ -49,6 +49,12 @@ export type OrgSnapshot = {
   projectsHeadedBy: Map<number, number[]>;
   // Project id -> every Team id in it (a Lead's sibling-Team summary).
   teamsInProject: Map<number, number[]>;
+  // The structure itself, as loaded above — the radar's hierarchy
+  // clustering (lib/radarLayout.ts) walks Team -> Project -> Department ->
+  // Director with these.
+  departments: Map<number, Department>;
+  projects: Map<number, ProjectNode>;
+  teams: Map<number, TeamNode>;
 };
 
 export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
@@ -168,7 +174,18 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
     }
     boss.set(p.id, bossId === p.id ? null : bossId);
   }
-  return { people, boss, teamOfMember, projectOfDirect, teamOfLead, projectsHeadedBy, teamsInProject };
+  return {
+    people,
+    boss,
+    teamOfMember,
+    projectOfDirect,
+    teamOfLead,
+    projectsHeadedBy,
+    teamsInProject,
+    departments,
+    projects,
+    teams,
+  };
 }
 
 export function getReportsTo(snapshot: OrgSnapshot, userId: number): number | null {

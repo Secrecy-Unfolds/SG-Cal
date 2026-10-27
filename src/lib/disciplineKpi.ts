@@ -1,8 +1,8 @@
 import { query } from "@/lib/db";
-import { countLeaveDays } from "@/lib/hrDisplay";
+import { countedPeriodEnd, countLeaveDays } from "@/lib/hrDisplay";
 import { listPublicHolidays } from "@/lib/hr";
 import { getStandardShiftStartTime } from "@/lib/settings";
-import { toMuscatTimeInput } from "@/lib/time";
+import { toMuscatDateInput, toMuscatTimeInput } from "@/lib/time";
 import { listKpiPeriods, type KpiPeriodRow } from "@/lib/kpi";
 
 // Employee Productivity & Discipline KPIs, Phase 1 (docs/erp-v5-roadmap.md).
@@ -175,12 +175,23 @@ export async function computeAutoDisciplineMetrics(
   ]);
 
   const holidayDates = holidays.map((h) => h.holiday_date);
-  const workingDays = countLeaveDays(periodStart, periodEnd, holidayDates);
   const presentDays = attendance.rows.length;
-  const approvedLeaveDays = leaveRequests.rows.reduce(
-    (sum, r) => sum + countLeaveDays(r.start_date > periodStart ? r.start_date : periodStart, r.end_date < periodEnd ? r.end_date : periodEnd, holidayDates),
-    0
-  );
+
+  // Attendance / Unplanned Absence / Leave Utilization count only working
+  // days that have finished (countedPeriodEnd): while a period is still
+  // running, every remaining day would otherwise count as an unplanned
+  // absence — mid-month, perfect attendance so far read as ~60% Attendance.
+  // A period that's over is counted whole, same as before.
+  const countedEnd = countedPeriodEnd(periodStart, periodEnd, toMuscatDateInput(new Date()));
+  const workingDays = countedEnd ? countLeaveDays(periodStart, countedEnd, holidayDates) : 0;
+  const presentCountedDays = countedEnd ? attendance.rows.filter((r) => r.work_date <= countedEnd).length : 0;
+  const approvedLeaveDays = countedEnd
+    ? leaveRequests.rows.reduce((sum, r) => {
+        const from = r.start_date > periodStart ? r.start_date : periodStart;
+        const to = r.end_date < countedEnd ? r.end_date : countedEnd;
+        return from > to ? sum : sum + countLeaveDays(from, to, holidayDates);
+      }, 0)
+    : 0;
 
   // Punctuality: a 15-minute grace period past the standard start time —
   // without one, a single-minute difference in clock sync would unfairly
@@ -203,6 +214,11 @@ export async function computeAutoDisciplineMetrics(
   }).length;
 
   const doneSteps = stepRows.rows.filter((s) => s.status === "done");
+  // Task Completion counts only tasks already due, plus any finished early —
+  // same "hasn't happened yet" rule as the day-based metrics above: a task
+  // due later in the period isn't incomplete yet.
+  const now = new Date();
+  const dueOrDoneSteps = stepRows.rows.filter((s) => s.status === "done" || new Date(s.due_at) <= now);
   const onTimeSteps = doneSteps.filter((s) => s.completed_at !== null && new Date(s.completed_at) <= new Date(s.due_at));
 
   const scoredGoals = goalRows.rows.filter((g) => g.score !== null);
@@ -210,10 +226,10 @@ export async function computeAutoDisciplineMetrics(
 
   return {
     punctuality: pct(onTimeDays, presentDays),
-    attendance: pct(presentDays, workingDays),
-    unplanned_absence: pct(Math.max(0, workingDays - presentDays - approvedLeaveDays), workingDays),
+    attendance: pct(presentCountedDays, workingDays),
+    unplanned_absence: pct(Math.max(0, workingDays - presentCountedDays - approvedLeaveDays), workingDays),
     leave_utilization: pct(approvedLeaveDays, workingDays),
-    task_completion: pct(doneSteps.length, stepRows.rows.length),
+    task_completion: pct(doneSteps.length, dueOrDoneSteps.length),
     on_time_delivery: pct(onTimeSteps.length, doneSteps.length),
     goal_achievement: pct(metGoals.length, scoredGoals.length),
     overtime_pattern: pct(overtimeDays, checkedOutRows.length),
