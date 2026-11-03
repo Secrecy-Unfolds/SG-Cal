@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export type FormLine = { description: string; quantity: string; unitPrice: string };
 
@@ -190,7 +191,7 @@ export default function SalesOrderForm({
           disabled={saving}
           className="px-4 py-2 text-sm rounded-lg bg-accent text-ink font-semibold disabled:opacity-50"
         >
-          {saving ? "Saving…" : submitLabel}
+          <BusyLabel busy={saving} label="Saving…">{submitLabel}</BusyLabel>
         </button>
       </div>
     </form>

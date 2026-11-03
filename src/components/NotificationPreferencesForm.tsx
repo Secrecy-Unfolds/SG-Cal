@@ -9,6 +9,7 @@ import {
   type NotificationCategory,
 } from "@/lib/notificationPreferencesDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
+import { HudLoader } from "@/components/hud/Spinner";
 
 // Cross-cutting/platform's "per-user notification preferences" — confirmed
 // 2026-09-18 via `AskUserQuestion`: per-module opt-out, self-service only.
@@ -66,7 +67,7 @@ export default function NotificationPreferencesForm({ role }: { role: UserRole }
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
 
       {!preferences ? (
-        <p className="text-sm text-black/40 dark:text-white/40">Loading…</p>
+        <HudLoader label="Loading" />
       ) : (
         <div className="space-y-3">
           {visibleCategories.map((category) => (

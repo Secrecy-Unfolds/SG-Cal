@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import CustomerFormModal from "@/components/accounting/CustomerFormModal";
 import type { CustomerRow } from "@/lib/customers";
 import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function CustomersClient({
   initial,
@@ -16,7 +17,7 @@ export default function CustomersClient({
   initial: PaginatedResult<CustomerRow>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<CustomerRow | null>(null);
   const [deleting, setDeleting] = useState<CustomerRow | null>(null);
@@ -52,7 +53,9 @@ export default function CustomersClient({
         return;
       }
       setDeleting(null);
-      router.refresh();
+      router.refresh("Customer deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -108,35 +111,42 @@ export default function CustomersClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <CustomerFormModal
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editing && (
-        <CustomerFormModal
-          customer={editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete customer"
-          message={`Delete "${deleting.name}"? This also removes their invoices (posted revenue transactions stay).`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <CustomerFormModal
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Customer added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <CustomerFormModal
+            customer={editing}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Customer saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete customer"
+            message={`Delete "${deleting.name}"? This also removes their invoices (posted revenue transactions stay).`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

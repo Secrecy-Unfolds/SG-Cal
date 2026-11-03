@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import PlanFormModal from "@/components/plans/PlanFormModal";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
@@ -20,6 +20,9 @@ import type { StartFloor } from "@/lib/planTiming";
 import { graphStepFromRow, stepTreeNode, type GraphFrame, type TreeNode } from "@/lib/planGraph";
 import { PLAN_TYPE_LABELS, type StepStatus } from "@/lib/planDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
+import { AnimatePresence } from "motion/react";
+import TabFade from "@/components/hud/TabFade";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function PlanDetailClient({
   plan,
@@ -48,7 +51,7 @@ export default function PlanDetailClient({
   frames: GraphFrame[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showEditPlan, setShowEditPlan] = useState(false);
   const [showCreateStep, setShowCreateStep] = useState(false);
   const [editingStep, setEditingStep] = useState<StepRow | null>(null);
@@ -63,28 +66,33 @@ export default function PlanDetailClient({
 
   function afterPlanChange() {
     setShowEditPlan(false);
-    router.refresh();
+    router.refresh("Plan saved");
   }
 
   function afterPlanDeleted() {
-    router.push(backLink ? backLink.href : "/plans");
+    router.push(backLink ? backLink.href : "/plans", "Plan deleted", "neutral");
   }
 
   function afterStepChange() {
     setShowCreateStep(false);
     setEditingStep(null);
-    router.refresh();
+    router.refresh("Step saved");
   }
 
   async function handleStatusChange(step: StepRow, status: StepStatus): Promise<string | null> {
-    const res = await fetch(`/api/plans/steps/${step.id}/status`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/plans/steps/${step.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? "Failed to update status";
-    router.refresh();
+    router.refresh("Step status updated");
     return null;
   }
 
@@ -98,7 +106,7 @@ export default function PlanDetailClient({
         setDuplicateError(data.error ?? "Failed to duplicate");
         return;
       }
-      router.push(`/plans/${data.id}`);
+      router.push(`/plans/${data.id}`, "Plan duplicated");
     } catch {
       setDuplicateError("Network error — check your connection and try again.");
     } finally {
@@ -145,7 +153,7 @@ export default function PlanDetailClient({
                   disabled={duplicating}
                   className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-50"
                 >
-                  {duplicating ? "Duplicating..." : "Duplicate"}
+                  <BusyLabel busy={duplicating} label="Duplicating...">Duplicate</BusyLabel>
                 </button>
               </span>
             )}
@@ -213,87 +221,101 @@ export default function PlanDetailClient({
             onChange={setView}
           />
 
-          {view === "list" ? (
-            <div className="space-y-2">
-              {steps.map((step) => (
-                <StepCard
-                  key={step.id}
-                  step={step}
-                  allSteps={steps}
-                  readOnly={!isAdmin}
-                  onEdit={() => setEditingStep(step)}
-                  onStatusChange={(status) => handleStatusChange(step, status)}
-                />
-              ))}
-            </div>
-          ) : (
-            <PlanHierarchyGraph nodes={treeNodes} frames={frames} onSelectNode={handleSelectNode} />
-          )}
+          <TabFade tabKey={view}>
+            {view === "list" ? (
+              <div className="space-y-2">
+                {steps.map((step) => (
+                  <StepCard
+                    key={step.id}
+                    step={step}
+                    allSteps={steps}
+                    readOnly={!isAdmin}
+                    onEdit={() => setEditingStep(step)}
+                    onStatusChange={(status) => handleStatusChange(step, status)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <PlanHierarchyGraph nodes={treeNodes} frames={frames} onSelectNode={handleSelectNode} />
+            )}
+          </TabFade>
         </>
       )}
 
-      {showEditPlan && (
-        <PlanFormModal
-          plan={plan}
-          startFloor={planStartFloor}
-          siblingStages={siblingStages}
-          onClose={() => setShowEditPlan(false)}
-          onSaved={afterPlanChange}
-          onDeleted={afterPlanDeleted}
-        />
-      )}
-      {showCreateStep && (
-        <StepFormModal
-          planId={plan.id}
-          otherSteps={otherStepOptions}
-          startFloor={stepStartFloor}
-          onClose={() => setShowCreateStep(false)}
-          onSaved={afterStepChange}
-          onDeleted={afterStepChange}
-        />
-      )}
-      {editingStep && (
-        <StepFormModal
-          planId={plan.id}
-          otherSteps={otherStepOptions}
-          startFloor={stepStartFloor}
-          step={editingStep}
-          onClose={() => setEditingStep(null)}
-          onSaved={afterStepChange}
-          onDeleted={afterStepChange}
-        />
-      )}
-      {showAddToStrategy && (
-        <AddToStrategyModal
-          plan={plan}
-          steps={steps}
-          onClose={() => setShowAddToStrategy(false)}
-          onDone={(newPlanId) => {
-            setShowAddToStrategy(false);
-            // Duplicate -> a new Stage row; move -> the same id, now a Stage
-            // (refresh re-runs the server page, which then shows its
-            // Strategy/Milestone breadcrumb and frames).
-            router.push(`/plans/${newPlanId}`);
-            router.refresh();
-          }}
-        />
-      )}
-      {showShare && <PlanShareModal planId={plan.id} onClose={() => setShowShare(false)} onSaved={() => setShowShare(false)} />}
-      {showPromote && (
-        <PromoteIdeaModal
-          plan={plan}
-          steps={steps}
-          onClose={() => setShowPromote(false)}
-          onPromoted={() => {
-            setShowPromote(false);
-            // Promotion flips this same plan's plan_type in place (same
-            // id, no navigation) — refresh re-runs the server component,
-            // which now branches to StrategyDetailClient if promoted to
-            // Strategy.
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showEditPlan && (
+          <PlanFormModal
+            plan={plan}
+            startFloor={planStartFloor}
+            siblingStages={siblingStages}
+            onClose={() => setShowEditPlan(false)}
+            onSaved={afterPlanChange}
+            onDeleted={afterPlanDeleted}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showCreateStep && (
+          <StepFormModal
+            planId={plan.id}
+            otherSteps={otherStepOptions}
+            startFloor={stepStartFloor}
+            onClose={() => setShowCreateStep(false)}
+            onSaved={afterStepChange}
+            onDeleted={afterStepChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editingStep && (
+          <StepFormModal
+            planId={plan.id}
+            otherSteps={otherStepOptions}
+            startFloor={stepStartFloor}
+            step={editingStep}
+            onClose={() => setEditingStep(null)}
+            onSaved={afterStepChange}
+            onDeleted={afterStepChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showAddToStrategy && (
+          <AddToStrategyModal
+            plan={plan}
+            steps={steps}
+            onClose={() => setShowAddToStrategy(false)}
+            onDone={(newPlanId) => {
+              setShowAddToStrategy(false);
+              // Duplicate -> a new Stage row; move -> the same id, now a Stage
+              // (refresh re-runs the server page, which then shows its
+              // Strategy/Milestone breadcrumb and frames).
+              router.push(`/plans/${newPlanId}`, "Added to strategy");
+              router.refresh();
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showShare && <PlanShareModal planId={plan.id} onClose={() => setShowShare(false)} onSaved={() => setShowShare(false)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showPromote && (
+          <PromoteIdeaModal
+            plan={plan}
+            steps={steps}
+            onClose={() => setShowPromote(false)}
+            onPromoted={() => {
+              setShowPromote(false);
+              // Promotion flips this same plan's plan_type in place (same
+              // id, no navigation) — refresh re-runs the server component,
+              // which now branches to StrategyDetailClient if promoted to
+              // Strategy.
+              router.refresh("Idea promoted");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

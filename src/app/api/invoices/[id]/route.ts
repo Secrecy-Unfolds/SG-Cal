@@ -72,7 +72,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ invoice });
   } catch (err: any) {
     if (err?.message === "INVOICE_PAID") {
-      return NextResponse.json({ error: "A paid invoice can't be edited" }, { status: 400 });
+      return NextResponse.json({ error: "A paid invoice can't be edited" }, { status: 409 });
     }
     throw err;
   }
@@ -92,7 +92,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     await deleteInvoice(id);
   } catch (err: any) {
     if (err?.message === "INVOICE_PAID") {
-      return NextResponse.json({ error: "A paid invoice can't be deleted" }, { status: 400 });
+      return NextResponse.json({ error: "A paid invoice can't be deleted" }, { status: 409 });
     }
     throw err;
   }

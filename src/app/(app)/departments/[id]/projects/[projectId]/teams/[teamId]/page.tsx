@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
-import { canViewDepartmentDashboard } from "@/lib/org";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { canViewDashboard, dashboardViewer } from "@/lib/dashboardAccess";
+import NotAvailable from "@/components/hud/NotAvailable";
 import { getProjectById, getTeamById } from "@/lib/projects";
 import TeamDashboardView from "@/components/departments/TeamDashboardView";
 
@@ -28,8 +29,15 @@ export default async function TeamDashboardPage({
   if (!project) notFound();
   if (project.department_id !== departmentId) notFound();
 
-  const isAdmin = isAdminLevel(session.role);
-  if (!isAdmin && !(await canViewDepartmentDashboard(session.uid, project.department_id))) redirect("/");
+  const snapshot = await loadOrgSnapshot();
+  const viewer = dashboardViewer(session);
+  if (!canViewDashboard(snapshot, viewer, { kind: "team", teamId })) return <NotAvailable />;
 
-  return <TeamDashboardView team={team} project={project} />;
+  return (
+    <TeamDashboardView
+      team={team}
+      project={project}
+      canOpenProject={canViewDashboard(snapshot, viewer, { kind: "project", projectId })}
+    />
+  );
 }

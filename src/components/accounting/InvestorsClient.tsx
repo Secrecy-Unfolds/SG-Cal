@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import InvestorFormModal from "@/components/accounting/InvestorFormModal";
 import InvestmentFormModal from "@/components/accounting/InvestmentFormModal";
@@ -17,6 +17,7 @@ import {
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function InvestorsClient({
   initial,
@@ -29,7 +30,7 @@ export default function InvestorsClient({
   payouts: InvestmentPayoutRow[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreateInvestor, setShowCreateInvestor] = useState(false);
   const [editingInvestor, setEditingInvestor] = useState<InvestorRow | null>(null);
   const [deletingInvestor, setDeletingInvestor] = useState<InvestorRow | null>(null);
@@ -51,7 +52,9 @@ export default function InvestorsClient({
         return;
       }
       setDeletingInvestor(null);
-      router.refresh();
+      router.refresh("Investor deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -69,7 +72,9 @@ export default function InvestorsClient({
         return;
       }
       setDeletingInvestment(null);
-      router.refresh();
+      router.refresh("Investment deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -77,17 +82,23 @@ export default function InvestorsClient({
 
   async function handleStatusChange(investment: InvestmentRow, status: string) {
     setError(null);
-    const res = await fetch(`/api/investments/${investment.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/investments/${investment.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? "Failed to update status");
       return;
     }
-    router.refresh();
+    router.refresh("Investment status updated");
   }
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
@@ -269,65 +280,79 @@ export default function InvestorsClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreateInvestor && (
-        <InvestorFormModal
-          onClose={() => setShowCreateInvestor(false)}
-          onSaved={() => {
-            setShowCreateInvestor(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editingInvestor && (
-        <InvestorFormModal
-          investor={editingInvestor}
-          onClose={() => setEditingInvestor(null)}
-          onSaved={() => {
-            setEditingInvestor(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && investingFor && (
-        <InvestmentFormModal
-          investor={investingFor}
-          onClose={() => setInvestingFor(null)}
-          onSaved={() => {
-            setInvestingFor(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && payoutFor && (
-        <PayoutFormModal
-          investment={payoutFor}
-          onClose={() => setPayoutFor(null)}
-          onSaved={() => {
-            setPayoutFor(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deletingInvestor && (
-        <ConfirmModal
-          title="Delete investor"
-          message={`Delete "${deletingInvestor.name}"? This also removes their investments and payouts (the capital ledger entries stay).`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDeleteInvestor}
-          onCancel={() => setDeletingInvestor(null)}
-        />
-      )}
-      {deletingInvestment && (
-        <ConfirmModal
-          title="Delete investment"
-          message="Delete this investment? The capital ledger entry it posted stays."
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDeleteInvestment}
-          onCancel={() => setDeletingInvestment(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreateInvestor && (
+          <InvestorFormModal
+            onClose={() => setShowCreateInvestor(false)}
+            onSaved={() => {
+              setShowCreateInvestor(false);
+              router.refresh("Investor added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editingInvestor && (
+          <InvestorFormModal
+            investor={editingInvestor}
+            onClose={() => setEditingInvestor(null)}
+            onSaved={() => {
+              setEditingInvestor(null);
+              router.refresh("Investor saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && investingFor && (
+          <InvestmentFormModal
+            investor={investingFor}
+            onClose={() => setInvestingFor(null)}
+            onSaved={() => {
+              setInvestingFor(null);
+              router.refresh("Investment recorded");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && payoutFor && (
+          <PayoutFormModal
+            investment={payoutFor}
+            onClose={() => setPayoutFor(null)}
+            onSaved={() => {
+              setPayoutFor(null);
+              router.refresh("Payout recorded");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deletingInvestor && (
+          <ConfirmModal
+            title="Delete investor"
+            message={`Delete "${deletingInvestor.name}"? This also removes their investments and payouts (the capital ledger entries stay).`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDeleteInvestor}
+            onCancel={() => setDeletingInvestor(null)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deletingInvestment && (
+          <ConfirmModal
+            title="Delete investment"
+            message="Delete this investment? The capital ledger entry it posted stays."
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDeleteInvestment}
+            onCancel={() => setDeletingInvestment(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

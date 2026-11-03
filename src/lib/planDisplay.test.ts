@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { computeStepProgress, prerequisitesSatisfied } from "./planDisplay";
+import { computeStepProgress, planTypeFromParam, prerequisitesSatisfied } from "./planDisplay";
+
+describe("planTypeFromParam", () => {
+  it("takes a known type as is", () => {
+    expect(planTypeFromParam("idea")).toBe("idea");
+    expect(planTypeFromParam("strategy")).toBe("strategy");
+  });
+
+  it("falls back to process when missing or unknown", () => {
+    expect(planTypeFromParam(null)).toBe("process");
+    expect(planTypeFromParam(undefined)).toBe("process");
+    expect(planTypeFromParam("")).toBe("process");
+    expect(planTypeFromParam("Idea")).toBe("process");
+  });
+});
 
 describe("computeStepProgress", () => {
   it("returns 0 for no steps at all", () => {

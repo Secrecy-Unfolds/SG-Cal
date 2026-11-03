@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
@@ -23,7 +23,7 @@ export default function SalesOrderDetailClient({
   departments: DepartmentOption[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,32 +33,45 @@ export default function SalesOrderDetailClient({
   async function runAction(action: SalesOrderAction) {
     setError(null);
     setBusy(true);
-    const res = await fetch(`/api/sales/orders/${order.id}/action`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/sales/orders/${order.id}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+    } catch {
+      setBusy(false);
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     setBusy(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? "That didn't work.");
       return;
     }
-    router.refresh();
+    if (action === "cancel") router.refresh("Order cancelled", "neutral");
+    else router.refresh(action === "confirm" ? "Order confirmed" : "Order invoiced");
   }
 
   async function saveDraft(values: OrderFormValues): Promise<string | null> {
-    const res = await fetch(`/api/sales/orders/${order.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(toRequestBody(values)),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/sales/orders/${order.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toRequestBody(values)),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not save the order";
     }
     setEditing(false);
-    router.refresh();
+    router.refresh("Order saved");
     return null;
   }
 

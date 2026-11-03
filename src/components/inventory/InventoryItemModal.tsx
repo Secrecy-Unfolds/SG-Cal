@@ -10,7 +10,9 @@ import TeamProjectPicker, { type TeamProjectValue } from "@/components/organizat
 import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 import { FACILITY_TYPE_LABELS, type FacilityRow } from "@/lib/orgDisplay";
 import { FormError } from "@/components/FormError";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -42,7 +44,6 @@ export default function InventoryItemModal({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
-  useCloseOnEscape(onClose);
   const isEdit = !!item;
 
   const [name, setName] = useState(item?.name ?? "");
@@ -146,11 +147,8 @@ export default function InventoryItemModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
-      >
+    <>
+      <ModalShell onClose={onClose} onSubmit={handleSubmit}>
         <div className="flex items-center justify-between">
           <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">{isEdit ? "Edit item" : "New item"}</h2>
           <button
@@ -331,7 +329,7 @@ export default function InventoryItemModal({
               disabled={deleting}
               className="text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
             >
-              {deleting ? "Deleting..." : "Delete"}
+              <BusyLabel busy={deleting} label="Deleting...">Delete</BusyLabel>
             </button>
           ) : (
             <span />
@@ -352,23 +350,25 @@ export default function InventoryItemModal({
                 disabled={saving}
                 className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save"}
+                <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
               </button>
             </span>
           </div>
         </div>
-      </form>
+      </ModalShell>
 
-      {confirmingDelete && item && (
-        <ConfirmModal
-          title="Delete item"
-          message={`Delete "${item.name}" from inventory?`}
-          confirmLabel="Delete"
-          loading={deleting}
-          onConfirm={handleDelete}
-          onCancel={() => setConfirmingDelete(false)}
-        />
-      )}
-    </div>
+      <AnimatePresence>
+        {confirmingDelete && item && (
+          <ConfirmModal
+            title="Delete item"
+            message={`Delete "${item.name}" from inventory?`}
+            confirmLabel="Delete"
+            loading={deleting}
+            onConfirm={handleDelete}
+            onCancel={() => setConfirmingDelete(false)}
+          />
+        )}
+      </AnimatePresence>
+    </>
   );
 }

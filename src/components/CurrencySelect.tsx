@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const OTHER = "__other__";
 
@@ -114,7 +115,7 @@ export default function CurrencySelect({
             disabled={saving || !otherValue.trim()}
             className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-1.5 text-sm hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-50"
           >
-            {saving ? "Adding…" : "Add"}
+            <BusyLabel busy={saving} label="Adding…">Add</BusyLabel>
           </button>
         </div>
       )}

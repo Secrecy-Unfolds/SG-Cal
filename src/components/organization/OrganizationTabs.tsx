@@ -12,6 +12,7 @@ import Link from "next/link";
 import { CHIEF_OFFICERS, type DepartmentRow, type FacilityRow, type JobTitleRow, type OrgChartNode } from "@/lib/orgDisplay";
 import type { TeamRow } from "@/lib/projectDisplay";
 import type { PaginatedResult } from "@/lib/pagination";
+import TabFade from "@/components/hud/TabFade";
 
 type Tab = "departments" | "titles" | "facilities" | "teams" | "chart";
 
@@ -24,6 +25,7 @@ export default function OrganizationTabs({
   projects,
   roots,
   unplaced,
+  dashboardLinks,
 }: {
   departmentsInitial: PaginatedResult<DepartmentRow>;
   titles: JobTitleRow[];
@@ -33,7 +35,10 @@ export default function OrganizationTabs({
   projects: { id: number; name: string }[];
   roots: OrgChartNode[];
   unplaced: OrgChartNode[];
+  // The CEO / Chief Officer dashboards this viewer may open.
+  dashboardLinks: { ceo: boolean; chiefOfficerSlugs: string[] };
 }) {
+  const chiefLinks = CHIEF_OFFICERS.filter((c) => dashboardLinks.chiefOfficerSlugs.includes(c.slug));
   const [tab, setTab] = useState<Tab>("departments");
 
   const tabs: { key: Tab; label: string }[] = [
@@ -47,30 +52,38 @@ export default function OrganizationTabs({
   return (
     <div>
       <PageHeader label="ORGANIZATION" title="Organization" />
-      <div className="flex flex-wrap gap-2 mb-4 text-xs">
-        <Link
-          href="/ceo"
-          className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
-        >
-          CEO overview
-        </Link>
-        <span className="text-black/40 dark:text-white/40 uppercase tracking-wide self-center mr-1">Chief Officers</span>
-        {CHIEF_OFFICERS.map((c) => (
-          <Link
-            key={c.slug}
-            href={`/chief-officers/${c.slug}`}
-            className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
-          >
-            {c.title}
-          </Link>
-        ))}
-      </div>
+      {(dashboardLinks.ceo || chiefLinks.length > 0) && (
+        <div className="flex flex-wrap gap-2 mb-4 text-xs">
+          {dashboardLinks.ceo && (
+            <Link
+              href="/ceo"
+              className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            >
+              CEO overview
+            </Link>
+          )}
+          {chiefLinks.length > 0 && (
+            <span className="text-black/40 dark:text-white/40 uppercase tracking-wide self-center mr-1">Chief Officers</span>
+          )}
+          {chiefLinks.map((c) => (
+            <Link
+              key={c.slug}
+              href={`/chief-officers/${c.slug}`}
+              className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            >
+              {c.title}
+            </Link>
+          ))}
+        </div>
+      )}
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
-      {tab === "titles" && <JobTitlesClient titles={titles} />}
-      {tab === "facilities" && <FacilitiesClient facilities={facilities} />}
-      {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} isAdmin />}
-      {tab === "chart" && <OrgChartClient roots={roots} unplaced={unplaced} />}
+      <TabFade tabKey={tab}>
+        {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
+        {tab === "titles" && <JobTitlesClient titles={titles} />}
+        {tab === "facilities" && <FacilitiesClient facilities={facilities} />}
+        {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} isAdmin />}
+        {tab === "chart" && <OrgChartClient roots={roots} unplaced={unplaced} />}
+      </TabFade>
     </div>
   );
 }

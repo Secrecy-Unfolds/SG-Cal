@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import CapitalEntryFormModal from "@/components/accounting/CapitalEntryFormModal";
 import type { CapitalEntryRow } from "@/lib/capital";
@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function CapitalLedgerClient({
   entries,
@@ -28,10 +29,12 @@ export default function CapitalLedgerClient({
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
+  // Why the delete failed, shown in the confirm dialog.
+  const [error, setError] = useState<string | null>(null);
 
   const totalsByCurrency = useMemo(() => {
     const map = new Map<string, number>();
@@ -54,12 +57,18 @@ export default function CapitalLedgerClient({
   async function handleDelete() {
     if (deletingId === null) return;
     setWorking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/capital/${deletingId}`, { method: "DELETE" });
-      if (res.ok) {
-        setDeletingId(null);
-        router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to delete capital entry");
+        return;
       }
+      setDeletingId(null);
+      router.refresh("Capital entry deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -150,26 +159,31 @@ export default function CapitalLedgerClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <CapitalEntryFormModal
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <CapitalEntryFormModal
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Capital entry added");
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {deletingEntry && (
-        <ConfirmModal
-          title="Delete capital entry"
-          message={`Delete "${deletingEntry.description || "this entry"}"?`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeletingId(null)}
-        />
-      )}
+      <AnimatePresence>
+        {deletingEntry && (
+          <ConfirmModal
+            title="Delete capital entry"
+            message={`Delete "${deletingEntry.description || "this entry"}"?`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeletingId(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

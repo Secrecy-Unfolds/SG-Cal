@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import type { GoodsReceiptRow } from "@/lib/goodsReceipts";
@@ -17,6 +17,8 @@ import GrnFormModal from "@/components/procurement/GrnFormModal";
 import VendorInvoiceFormModal from "@/components/procurement/VendorInvoiceFormModal";
 import PaymentFormModal from "@/components/procurement/PaymentFormModal";
 import ForceCloseModal from "@/components/procurement/ForceCloseModal";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function PurchaseOrderDetailClient({
   po,
@@ -34,7 +36,7 @@ export default function PurchaseOrderDetailClient({
   // the PDF download link stays available (read-only export).
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showDelivery, setShowDelivery] = useState(false);
   const [showGrn, setShowGrn] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
@@ -62,8 +64,8 @@ export default function PurchaseOrderDetailClient({
 
   const closeEligible = receipts.length > 0 && invoices.length > 0 && totalOutstanding <= 0;
 
-  async function refresh() {
-    router.refresh();
+  function refresh(message: string) {
+    router.refresh(message);
   }
 
   async function handleEmailVendor() {
@@ -78,6 +80,8 @@ export default function PurchaseOrderDetailClient({
         return;
       }
       setNotice("PO emailed to the vendor.");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setEmailingVendor(false);
     }
@@ -97,7 +101,9 @@ export default function PurchaseOrderDetailClient({
         setError(data.error ?? "Failed to close purchase order");
         return;
       }
-      router.refresh();
+      router.refresh("Purchase order closed");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -118,7 +124,9 @@ export default function PurchaseOrderDetailClient({
         return;
       }
       setShowForceClose(false);
-      router.refresh();
+      router.refresh("Purchase order force-closed");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -152,7 +160,7 @@ export default function PurchaseOrderDetailClient({
             disabled={emailingVendor}
             className="text-xs text-accent hover:underline disabled:opacity-50"
           >
-            {emailingVendor ? "Sending…" : "Email PO to vendor"}
+            <BusyLabel busy={emailingVendor} label="Sending…">Email PO to vendor</BusyLabel>
           </button>
         )}
       </div>
@@ -372,23 +380,33 @@ export default function PurchaseOrderDetailClient({
         )}
       </div>
 
-      {isAdmin && showDelivery && (
-        <DeliveryDetailsModal po={po} onClose={() => setShowDelivery(false)} onSaved={() => { setShowDelivery(false); refresh(); }} />
-      )}
-      {isAdmin && showGrn && (
-        <GrnFormModal po={po} onClose={() => setShowGrn(false)} onSaved={() => { setShowGrn(false); refresh(); }} />
-      )}
-      {isAdmin && showInvoice && (
-        <VendorInvoiceFormModal po={po} onClose={() => setShowInvoice(false)} onSaved={() => { setShowInvoice(false); refresh(); }} />
-      )}
-      {isAdmin && payingInvoice && (
-        <PaymentFormModal
-          invoice={payingInvoice}
-          onClose={() => setPayingInvoice(null)}
-          onSaved={() => { setPayingInvoice(null); refresh(); }}
-        />
-      )}
-      {isAdmin && showForceClose && <ForceCloseModal onClose={() => setShowForceClose(false)} onConfirm={handleForceClose} />}
+      <AnimatePresence>
+        {isAdmin && showDelivery && (
+          <DeliveryDetailsModal po={po} onClose={() => setShowDelivery(false)} onSaved={() => { setShowDelivery(false); refresh("Delivery details saved"); }} />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && showGrn && (
+          <GrnFormModal po={po} onClose={() => setShowGrn(false)} onSaved={() => { setShowGrn(false); refresh("Goods receipt recorded"); }} />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && showInvoice && (
+          <VendorInvoiceFormModal po={po} onClose={() => setShowInvoice(false)} onSaved={() => { setShowInvoice(false); refresh("Vendor invoice recorded"); }} />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && payingInvoice && (
+          <PaymentFormModal
+            invoice={payingInvoice}
+            onClose={() => setPayingInvoice(null)}
+            onSaved={() => { setPayingInvoice(null); refresh("Payment recorded"); }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && showForceClose && <ForceCloseModal onClose={() => setShowForceClose(false)} onConfirm={handleForceClose} />}
+      </AnimatePresence>
     </div>
   );
 }

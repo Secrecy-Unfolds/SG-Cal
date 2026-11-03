@@ -135,7 +135,8 @@ export function layoutRadar(people: RadarPlacement[]): Map<number, RadarPoint> {
 export function placementsFromSnapshot(s: OrgSnapshot): RadarPlacement[] {
   const coKey = (id: number | null): string[] =>
     id !== null && s.people.get(id)?.titleKey === "chief_officer" ? [`co:${id}`] : [];
-  const directorPath = (id: number): string[] => [...coKey(s.people.get(id)?.reportsToId ?? null), `dir:${id}`];
+  // A Director's boss is their Chief Officer (lib/orgHierarchy.ts derives it).
+  const directorPath = (id: number): string[] => [...coKey(s.boss.get(id) ?? null), `dir:${id}`];
   const deptPath = (id: number): string[] => {
     const d = s.departments.get(id);
     if (!d) return [];

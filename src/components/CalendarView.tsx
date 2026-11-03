@@ -16,6 +16,8 @@ import {
 import PageHeader from "@/components/hud/PageHeader";
 import SectionLabel from "@/components/hud/SectionLabel";
 import { HudFrameButton } from "@/components/hud/HudFrame";
+import { AnimatePresence } from "motion/react";
+import { HudLoader } from "@/components/hud/Spinner";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -52,6 +54,8 @@ export default function CalendarView({
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load would otherwise look like an empty month.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [modalState, setModalState] = useState<ModalState>({ mode: "closed" });
 
   const gridDays = useMemo(() => {
@@ -64,12 +68,19 @@ export default function CalendarView({
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch(
         `/api/events?from=${rangeFrom.toISOString()}&to=${rangeTo.toISOString()}`
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoadError(data.error ?? "Couldn't load this month's events");
+        return;
+      }
       setEvents(data.events ?? []);
+    } catch {
+      setLoadError("Network error — check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -225,7 +236,8 @@ export default function CalendarView({
               );
             })}
           </div>
-          {loading && <p className="text-xs text-black/40 dark:text-white/40 mt-2">Loading…</p>}
+          {loading && <HudLoader label="Loading" className="mt-2" />}
+          {loadError && <p className="mt-2 text-sm text-red-600 dark:text-red-400">{loadError}</p>}
         </section>
 
         <aside>
@@ -261,42 +273,50 @@ export default function CalendarView({
         </aside>
       </div>
 
-      {modalState.mode === "day" && (
-        <DayEventsModal
-          date={modalState.date}
-          events={eventsByDay.get(toMuscatDateInput(modalState.date)) ?? []}
-          onClose={closeModal}
-          onSelectEvent={(ev) => setModalState({ mode: "view", event: ev })}
-          onAddNew={(type) => setModalState({ mode: "create", date: modalState.date, type })}
-        />
-      )}
-      {modalState.mode === "view" && (
-        <EventViewModal
-          event={modalState.event}
-          currentUser={currentUser}
-          onClose={closeModal}
-          onEdit={() => setModalState({ mode: "edit", event: modalState.event })}
-        />
-      )}
-      {modalState.mode === "create" && currentUser && (
-        <EventModal
-          defaultDate={modalState.date}
-          defaultType={modalState.type}
-          currentUser={currentUser}
-          onClose={closeModal}
-          onSaved={afterChange}
-          onDeleted={afterChange}
-        />
-      )}
-      {modalState.mode === "edit" && currentUser && (
-        <EventModal
-          event={modalState.event}
-          currentUser={currentUser}
-          onClose={closeModal}
-          onSaved={afterChange}
-          onDeleted={afterChange}
-        />
-      )}
+      <AnimatePresence>
+        {modalState.mode === "day" && (
+          <DayEventsModal
+            date={modalState.date}
+            events={eventsByDay.get(toMuscatDateInput(modalState.date)) ?? []}
+            onClose={closeModal}
+            onSelectEvent={(ev) => setModalState({ mode: "view", event: ev })}
+            onAddNew={(type) => setModalState({ mode: "create", date: modalState.date, type })}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {modalState.mode === "view" && (
+          <EventViewModal
+            event={modalState.event}
+            currentUser={currentUser}
+            onClose={closeModal}
+            onEdit={() => setModalState({ mode: "edit", event: modalState.event })}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {modalState.mode === "create" && currentUser && (
+          <EventModal
+            defaultDate={modalState.date}
+            defaultType={modalState.type}
+            currentUser={currentUser}
+            onClose={closeModal}
+            onSaved={afterChange}
+            onDeleted={afterChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {modalState.mode === "edit" && currentUser && (
+          <EventModal
+            event={modalState.event}
+            currentUser={currentUser}
+            onClose={closeModal}
+            onSaved={afterChange}
+            onDeleted={afterChange}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { useState } from "react";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { FormError } from "@/components/FormError";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -22,7 +23,6 @@ export default function DepartmentFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  useCloseOnEscape(onClose);
   const isEdit = !!department;
   const [name, setName] = useState(department?.name ?? "");
   const [description, setDescription] = useState(department?.description ?? "");
@@ -64,127 +64,122 @@ export default function DepartmentFormModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">
-            {isEdit ? "Edit department" : "New department"}
-          </h2>
+    <ModalShell onClose={onClose} onSubmit={handleSubmit}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">
+          {isEdit ? "Edit department" : "New department"}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Name</label>
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Description</label>
+        <textarea
+          className={`${inputClass} min-h-[70px]`}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Manager</label>
+        <select
+          className={selectClass}
+          value={managerId ?? ""}
+          onChange={(e) => setManagerId(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option className={optionClass} value="">
+            No manager yet
+          </option>
+          {users.map((u) => (
+            <option key={u.id} className={optionClass} value={u.id}>
+              {u.username}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          Sets their job title to Manager and places them in this department. One person manages at most one
+          department.
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Director</label>
+        <select
+          className={selectClass}
+          value={directorId ?? ""}
+          onChange={(e) => setDirectorId(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option className={optionClass} value="">
+            No director yet
+          </option>
+          {users.map((u) => (
+            <option key={u.id} className={optionClass} value={u.id}>
+              {u.username}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          Sets their job title to Director. A Director can oversee several departments; the Manager reports to them.
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Modules this department&rsquo;s plain users can view</label>
+        <div className="flex flex-wrap gap-3">
+          {MODULE_KEYS.map((key) => (
+            <label key={key} className="flex items-center gap-1.5 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={moduleKeys.includes(key)}
+                onChange={(e) =>
+                  setModuleKeys((prev) => (e.target.checked ? [...prev, key] : prev.filter((k) => k !== key)))
+                }
+              />
+              {MODULE_LABELS[key]}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          A plain (non-Admin-level) person in this department can VIEW these modules — every create/edit/delete
+          still needs Admin-level. Leave all unchecked and they only keep Calendar, Profile, Dashboard and any
+          plans shared with them.
+        </p>
+      </div>
+
+      <FormError message={error} />
+
+      <div className="flex justify-end gap-2 pt-2">
+        <span className="btn-glow inline-block">
           <button
             type="button"
             onClick={onClose}
-            className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+            className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
           >
-            ✕
+            Cancel
           </button>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Name</label>
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Description</label>
-          <textarea
-            className={`${inputClass} min-h-[70px]`}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Manager</label>
-          <select
-            className={selectClass}
-            value={managerId ?? ""}
-            onChange={(e) => setManagerId(e.target.value ? Number(e.target.value) : null)}
+        </span>
+        <span className="btn-glow inline-block">
+          <button
+            type="submit"
+            disabled={saving}
+            className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
           >
-            <option className={optionClass} value="">
-              No manager yet
-            </option>
-            {users.map((u) => (
-              <option key={u.id} className={optionClass} value={u.id}>
-                {u.username}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-black/40 dark:text-white/40">
-            Sets their job title to Manager and places them in this department. One person manages at most one
-            department.
-          </p>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Director</label>
-          <select
-            className={selectClass}
-            value={directorId ?? ""}
-            onChange={(e) => setDirectorId(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option className={optionClass} value="">
-              No director yet
-            </option>
-            {users.map((u) => (
-              <option key={u.id} className={optionClass} value={u.id}>
-                {u.username}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-black/40 dark:text-white/40">
-            Sets their job title to Director. A Director can oversee several departments; the Manager reports to them.
-          </p>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Modules this department&rsquo;s plain users can view</label>
-          <div className="flex flex-wrap gap-3">
-            {MODULE_KEYS.map((key) => (
-              <label key={key} className="flex items-center gap-1.5 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={moduleKeys.includes(key)}
-                  onChange={(e) =>
-                    setModuleKeys((prev) => (e.target.checked ? [...prev, key] : prev.filter((k) => k !== key)))
-                  }
-                />
-                {MODULE_LABELS[key]}
-              </label>
-            ))}
-          </div>
-          <p className="text-xs text-black/40 dark:text-white/40">
-            A plain (non-Admin-level) person in this department can VIEW these modules — every create/edit/delete
-            still needs Admin-level. Leave all unchecked and they only keep Calendar, Profile, Dashboard and any
-            plans shared with them.
-          </p>
-        </div>
-
-        <FormError message={error} />
-
-        <div className="flex justify-end gap-2 pt-2">
-          <span className="btn-glow inline-block">
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
-            >
-              Cancel
-            </button>
-          </span>
-          <span className="btn-glow inline-block">
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
-          </span>
-        </div>
-      </form>
-    </div>
+            <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
+          </button>
+        </span>
+      </div>
+    </ModalShell>
   );
 }

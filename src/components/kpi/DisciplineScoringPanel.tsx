@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import type { KpiPeriodRow } from "@/lib/kpi";
 import type { Employee } from "@/components/kpi/KpiPageClient";
+import BusyLabel from "@/components/hud/BusyLabel";
+import { HudLoader } from "@/components/hud/Spinner";
 
 const selectClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -96,7 +98,7 @@ function RatedRow({
                 disabled={saving}
                 className="px-3 py-1.5 text-xs rounded-lg bg-accent text-ink font-semibold disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save"}
+                <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
               </button>
               <button
                 type="button"
@@ -161,13 +163,18 @@ export default function DisciplineScoringPanel({
     }
     setLoading(true);
     setError(null);
-    const res = await fetch(`/api/discipline-scores?periodId=${periodId}&employeeId=${employeeId}`);
-    setLoading(false);
-    if (res.ok) {
-      setEntries((await res.json()).dimensions);
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "Could not load dimensions");
+    try {
+      const res = await fetch(`/api/discipline-scores?periodId=${periodId}&employeeId=${employeeId}`);
+      if (res.ok) {
+        setEntries((await res.json()).dimensions);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Could not load dimensions");
+      }
+    } catch {
+      setError("Network error — check your connection and try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -177,11 +184,16 @@ export default function DisciplineScoringPanel({
   }, [periodId, employeeId]);
 
   async function saveScore(dimensionId: number, score: number, comment: string): Promise<string | null> {
-    const res = await fetch("/api/discipline-scores", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ periodId, employeeId, dimensionId, score, comment }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/discipline-scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ periodId, employeeId, dimensionId, score, comment }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not save the score";
@@ -241,7 +253,7 @@ export default function DisciplineScoringPanel({
       )}
 
       {loading ? (
-        <p className="text-sm text-black/50 dark:text-white/50">Loading…</p>
+        <HudLoader label="Loading" />
       ) : (
         <div className="space-y-6">
           <div>

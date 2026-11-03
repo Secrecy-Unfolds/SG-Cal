@@ -42,7 +42,7 @@ export default async function HomePage() {
   const myDetails = await getEmployeeDetails(session.uid);
   if (myDetails?.job_title_key === "ceo") redirect("/ceo");
   if (myDetails?.job_title_key === "chief_officer") {
-    const chief = CHIEF_OFFICERS.find((c) => c.value === myDetails.position);
+    const chief = CHIEF_OFFICERS.find((c) => c.title === myDetails.position);
     if (chief) redirect(`/chief-officers/${chief.slug}`);
   }
 

@@ -22,7 +22,7 @@ export async function PATCH(_req: NextRequest, { params }: { params: { id: strin
 
   const existing = await getClosedPeriodById(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (existing.reopened_at) return NextResponse.json({ error: "Already reopened" }, { status: 400 });
+  if (existing.reopened_at) return NextResponse.json({ error: "Already reopened" }, { status: 409 });
 
   const period = await reopenPeriod(id, session.uid);
   return NextResponse.json({ period });

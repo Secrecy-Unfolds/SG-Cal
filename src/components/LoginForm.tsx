@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ThemeToggle from "@/components/ThemeToggle";
 import { HudFrameForm } from "@/components/hud/HudFrame";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function LoginForm() {
-  const router = useRouter();
+  const router = useAppRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +45,7 @@ export default function LoginForm() {
       <HudFrameForm
         onSubmit={handleSubmit}
         corners="all"
-        className="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-sm border border-black/5 dark:border-white/10 p-8 space-y-4"
+        className="hud-enter w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-sm border border-black/5 dark:border-white/10 p-8 space-y-4"
       >
         <div className="flex flex-col items-center text-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -87,7 +88,7 @@ export default function LoginForm() {
             disabled={loading}
             className="w-full bg-accent text-ink btn-skew py-2 text-sm font-semibold uppercase tracking-wide disabled:opacity-50"
           >
-            {loading ? "Signing in..." : "Sign in"}
+            <BusyLabel busy={loading} label="Signing in...">Sign in</BusyLabel>
           </button>
         </span>
       </HudFrameForm>

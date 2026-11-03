@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
 import ProductFormModal, { ProductData } from "@/components/procurement/ProductFormModal";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/lib/procurementDisplay";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function ProcurementListClient({
   initial,
@@ -21,7 +22,7 @@ export default function ProcurementListClient({
   initial: PaginatedResult<ProductData>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
@@ -107,15 +108,17 @@ export default function ProcurementListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <ProductFormModal
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <ProductFormModal
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Product added");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

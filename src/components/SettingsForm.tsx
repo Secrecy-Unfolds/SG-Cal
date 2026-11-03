@@ -4,6 +4,7 @@ import { useState } from "react";
 import { HudFrameForm } from "@/components/hud/HudFrame";
 import SectionLabel from "@/components/hud/SectionLabel";
 import CurrencySelect from "@/components/CurrencySelect";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 type DigestSettings = {
   midnightDigestTime: string;
@@ -219,7 +220,7 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
             disabled={saving}
             className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Save"}
+            <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
           </button>
         </span>
       </div>

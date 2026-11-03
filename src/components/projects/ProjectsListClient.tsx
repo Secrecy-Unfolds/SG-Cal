@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import ProjectFormModal from "@/components/projects/ProjectFormModal";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
@@ -16,6 +16,7 @@ import {
 } from "@/lib/projectDisplay";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
+import { AnimatePresence } from "motion/react";
 
 export default function ProjectsListClient({
   initial,
@@ -31,7 +32,7 @@ export default function ProjectsListClient({
   // no create.
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ProjectStatus | "all">("all");
 
@@ -142,17 +143,19 @@ export default function ProjectsListClient({
         </>
       )}
 
-      {showCreate && (
-        <ProjectFormModal
-          departments={departments}
-          users={users}
-          onClose={() => setShowCreate(false)}
-          onSaved={(id) => {
-            setShowCreate(false);
-            router.push(`/projects/${id}`);
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showCreate && (
+          <ProjectFormModal
+            departments={departments}
+            users={users}
+            onClose={() => setShowCreate(false)}
+            onSaved={(id) => {
+              setShowCreate(false);
+              router.push(`/projects/${id}`, "Project created");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

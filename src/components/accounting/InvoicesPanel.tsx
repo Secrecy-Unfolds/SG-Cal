@@ -8,6 +8,7 @@ import type { IssuedInvoiceRow } from "@/lib/invoices";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { ProjectWithTeams } from "@/lib/projects";
 import FolderTabs from "@/components/hud/FolderTabs";
+import TabFade from "@/components/hud/TabFade";
 
 type SubTab = "invoices" | "customers";
 
@@ -41,10 +42,12 @@ export default function InvoicesPanel({
         onChange={setSubTab}
       />
 
-      {subTab === "invoices" && (
-        <InvoicesClient initial={invoices} customers={customers} projects={projects} isAdmin={isAdmin} />
-      )}
-      {subTab === "customers" && <CustomersClient initial={customersPage} isAdmin={isAdmin} />}
+      <TabFade tabKey={subTab}>
+        {subTab === "invoices" && (
+          <InvoicesClient initial={invoices} customers={customers} projects={projects} isAdmin={isAdmin} />
+        )}
+        {subTab === "customers" && <CustomersClient initial={customersPage} isAdmin={isAdmin} />}
+      </TabFade>
     </div>
   );
 }

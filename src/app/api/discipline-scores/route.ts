@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
 
   const period = await getKpiPeriodById(periodId);
   if (!period || period.kind !== "discipline") return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (period.status !== "open") return NextResponse.json({ error: "This period is closed" }, { status: 400 });
+  if (period.status !== "open") return NextResponse.json({ error: "This period is closed" }, { status: 409 });
 
   const dimensions = await listDisciplineDimensions();
   const dimension = dimensions.find((d) => d.id === dimensionId);

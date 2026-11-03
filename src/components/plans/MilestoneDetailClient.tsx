@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import MilestoneFormModal from "@/components/plans/MilestoneFormModal";
@@ -22,6 +22,8 @@ import {
   type TreeNode,
 } from "@/lib/planGraph";
 import { formatDateOnly } from "@/lib/procurementDisplay";
+import { AnimatePresence } from "motion/react";
+import TabFade from "@/components/hud/TabFade";
 
 export default function MilestoneDetailClient({
   strategyPlan,
@@ -52,7 +54,7 @@ export default function MilestoneDetailClient({
   stageStartFloor: StartFloor;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [view, setView] = useState<"list" | "graph">("list");
   const [depth, setDepth] = useState<MilestoneGraphDepth>("stages");
 
@@ -73,16 +75,16 @@ export default function MilestoneDetailClient({
 
   function afterMilestoneChange() {
     setShowEdit(false);
-    router.refresh();
+    router.refresh("Milestone saved");
   }
 
   function afterMilestoneDeleted() {
-    router.push(`/plans/${strategyPlan.id}`);
+    router.push(`/plans/${strategyPlan.id}`, "Milestone deleted", "neutral");
   }
 
   function afterStageChange() {
     setShowCreateStage(false);
-    router.refresh();
+    router.refresh("Stage added");
   }
 
   return (
@@ -148,67 +150,73 @@ export default function MilestoneDetailClient({
         </div>
       )}
 
-      {stages.length === 0 ? (
-        <p className="text-sm text-black/50 dark:text-white/50">
-          No stages yet{isAdmin ? " — add the first one." : "."}
-        </p>
-      ) : view === "graph" ? (
-        <PlanHierarchyGraph nodes={treeNodes} frames={frames} onSelectNode={handleSelectNode} />
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {stages.map((stage) => {
-            const progress = progressByStage[stage.id] ?? { total: 0, done: 0, progress: 0 };
-            return (
-              <HudFrameButton
-                key={stage.id}
-                corners="tl-br"
-                onClick={() => router.push(`/plans/${stage.id}`)}
-                className="text-left bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 hover:border-accent/40 card-glow"
-              >
-                <div className="text-sm font-medium truncate">{stage.name}</div>
-                <div className="text-xs text-black/50 dark:text-white/50 mt-1">
-                  Start date: {formatDateOnly(stage.start_date)}
-                </div>
-                {stage.prerequisite_stage_id !== null && (
-                  <div className="text-xs text-black/40 dark:text-white/40 mt-1">
-                    After: {stages.find((s) => s.id === stage.prerequisite_stage_id)?.name ?? "—"}
+      <TabFade tabKey={view}>
+        {stages.length === 0 ? (
+          <p className="text-sm text-black/50 dark:text-white/50">
+            No stages yet{isAdmin ? " — add the first one." : "."}
+          </p>
+        ) : view === "graph" ? (
+          <PlanHierarchyGraph nodes={treeNodes} frames={frames} onSelectNode={handleSelectNode} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {stages.map((stage) => {
+              const progress = progressByStage[stage.id] ?? { total: 0, done: 0, progress: 0 };
+              return (
+                <HudFrameButton
+                  key={stage.id}
+                  corners="tl-br"
+                  onClick={() => router.push(`/plans/${stage.id}`)}
+                  className="text-left bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 hover:border-accent/40 card-glow"
+                >
+                  <div className="text-sm font-medium truncate">{stage.name}</div>
+                  <div className="text-xs text-black/50 dark:text-white/50 mt-1">
+                    Start date: {formatDateOnly(stage.start_date)}
                   </div>
-                )}
-                {stage.description && (
-                  <div className="text-xs text-black/50 dark:text-white/50 mt-2 line-clamp-2">{stage.description}</div>
-                )}
-                <PlanProgressBar
-                  progress={progress.progress}
-                  total={progress.total}
-                  done={progress.done}
-                  className="mt-3"
-                />
-              </HudFrameButton>
-            );
-          })}
-        </div>
-      )}
+                  {stage.prerequisite_stage_id !== null && (
+                    <div className="text-xs text-black/40 dark:text-white/40 mt-1">
+                      After: {stages.find((s) => s.id === stage.prerequisite_stage_id)?.name ?? "—"}
+                    </div>
+                  )}
+                  {stage.description && (
+                    <div className="text-xs text-black/50 dark:text-white/50 mt-2 line-clamp-2">{stage.description}</div>
+                  )}
+                  <PlanProgressBar
+                    progress={progress.progress}
+                    total={progress.total}
+                    done={progress.done}
+                    className="mt-3"
+                  />
+                </HudFrameButton>
+              );
+            })}
+          </div>
+        )}
+      </TabFade>
 
-      {showEdit && (
-        <MilestoneFormModal
-          strategyPlanId={strategyPlan.id}
-          otherMilestones={siblingMilestones}
-          milestone={milestone}
-          startFloor={milestoneStartFloor}
-          onClose={() => setShowEdit(false)}
-          onSaved={afterMilestoneChange}
-          onDeleted={afterMilestoneDeleted}
-        />
-      )}
-      {showCreateStage && (
-        <StageFormModal
-          milestoneId={milestone.id}
-          startFloor={stageStartFloor}
-          siblingStages={stages.map((s) => ({ id: s.id, name: s.name }))}
-          onClose={() => setShowCreateStage(false)}
-          onSaved={afterStageChange}
-        />
-      )}
+      <AnimatePresence>
+        {showEdit && (
+          <MilestoneFormModal
+            strategyPlanId={strategyPlan.id}
+            otherMilestones={siblingMilestones}
+            milestone={milestone}
+            startFloor={milestoneStartFloor}
+            onClose={() => setShowEdit(false)}
+            onSaved={afterMilestoneChange}
+            onDeleted={afterMilestoneDeleted}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showCreateStage && (
+          <StageFormModal
+            milestoneId={milestone.id}
+            startFloor={stageStartFloor}
+            siblingStages={stages.map((s) => ({ id: s.id, name: s.name }))}
+            onClose={() => setShowCreateStage(false)}
+            onSaved={afterStageChange}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

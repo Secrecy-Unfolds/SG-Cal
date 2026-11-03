@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DeliverableDefRow } from "@/lib/planDeliverablesDisplay";
 import { formatMuscatDateTime } from "@/lib/time";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -95,7 +96,7 @@ export default function DeliverableUploadWidget({
               disabled={saving}
               className="bg-accent text-ink btn-skew px-3 py-1.5 text-xs font-medium disabled:opacity-50"
             >
-              {saving ? "Saving..." : "Save"}
+              <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
             </button>
           </span>
         </div>

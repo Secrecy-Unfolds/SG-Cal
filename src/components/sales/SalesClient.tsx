@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { EMPTY_LINE, todayIso, toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
@@ -55,18 +55,23 @@ export default function SalesClient({
   myDepartmentId: number | null;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const tab = useUrlTab(TAB_KEYS, "orders");
   // The counts that used to sit on the in-page tab buttons, kept in the title.
   const title = tab === "orders" ? `Sales Orders (${total})` : `Customers (${customers.length})`;
   const [creating, setCreating] = useState(false);
 
   async function createOrder(values: OrderFormValues): Promise<string | null> {
-    const res = await fetch("/api/sales/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(toRequestBody(values)),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/sales/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toRequestBody(values)),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not create the order";
@@ -74,7 +79,7 @@ export default function SalesClient({
     // Open the new order straight away, so the list isn't left showing stale rows.
     const { id } = await res.json();
     setCreating(false);
-    router.push(`/sales/orders/${id}`);
+    router.push(`/sales/orders/${id}`, "Order created");
     return null;
   }
 

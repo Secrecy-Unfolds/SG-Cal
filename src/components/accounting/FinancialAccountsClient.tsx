@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import FinancialAccountFormModal from "@/components/accounting/FinancialAccountFormModal";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
@@ -10,6 +10,7 @@ import { FINANCIAL_ACCOUNT_TYPE_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function FinancialAccountsClient({
   initial,
@@ -18,11 +19,13 @@ export default function FinancialAccountsClient({
   initial: PaginatedResult<FinancialAccountRow>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<FinancialAccountRow | null>(null);
   const [deleting, setDeleting] = useState<FinancialAccountRow | null>(null);
   const [working, setWorking] = useState(false);
+  // Why the delete failed, shown in the confirm dialog.
+  const [error, setError] = useState<string | null>(null);
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const res = await fetch(`/api/financial-accounts?page=${page}&pageSize=${pageSize}`);
@@ -38,18 +41,24 @@ export default function FinancialAccountsClient({
     totalPages,
     totalCount,
     loading,
-    error,
+    error: pageError,
   } = useServerPagination(initial, fetchPage);
 
   async function handleDelete() {
     if (!deleting) return;
     setWorking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/financial-accounts/${deleting.id}`, { method: "DELETE" });
-      if (res.ok) {
-        setDeleting(null);
-        router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to delete account");
+        return;
       }
+      setDeleting(null);
+      router.refresh("Account deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -57,7 +66,7 @@ export default function FinancialAccountsClient({
 
   return (
     <div>
-      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
+      {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       {isAdmin && (
         <div className="flex justify-end mb-4">
@@ -106,35 +115,42 @@ export default function FinancialAccountsClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <FinancialAccountFormModal
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editing && (
-        <FinancialAccountFormModal
-          account={editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete account"
-          message={`Delete "${deleting.name}"? Transactions linked to it become unassigned, not deleted.`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <FinancialAccountFormModal
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Account added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <FinancialAccountFormModal
+            account={editing}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Account saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete account"
+            message={`Delete "${deleting.name}"? Transactions linked to it become unassigned, not deleted.`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

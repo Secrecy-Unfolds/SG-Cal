@@ -4,7 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { listPlans, listPlansPage, type PlanRow } from "@/lib/plans";
 import { getPlanProgressForPlans, getStrategyProgressForPlans } from "@/lib/planProgress";
 import { listSharedPlanIdsForUser } from "@/lib/planShares";
-import { isPlanType } from "@/lib/planDisplay";
+import { planTypeFromParam } from "@/lib/planDisplay";
 import { DEFAULT_PAGE_SIZE, type PaginatedResult } from "@/lib/pagination";
 import PlansListClient from "@/components/plans/PlansListClient";
 
@@ -34,7 +34,7 @@ export default async function PlansPage({
     getStrategyProgressForPlans(strategyIds),
   ]);
   const progressByPlan = { ...stepProgress, ...strategyProgress };
-  const initialType = isPlanType(searchParams.type) ? searchParams.type : "process";
+  const initialType = planTypeFromParam(searchParams.type);
 
   // The real paginated UI is the Admin table — fetch its first page from
   // the DB directly. A non-admin's "shared with me" view is small (bounded
@@ -54,7 +54,6 @@ export default async function PlansPage({
       plans={plans}
       initial={initialPage}
       progressByPlan={progressByPlan}
-      initialType={initialType}
       isAdmin={isAdmin}
     />
   );

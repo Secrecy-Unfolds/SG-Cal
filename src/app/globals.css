@@ -245,4 +245,133 @@
       opacity: 0;
     }
   }
+
+  /* Loading states (docs/erp-v5-roadmap.md, "Motion"). A skeleton block
+     gets a faint accent band sweeping across it; every block starts
+     together, so the band passes a whole skeleton at once. Transform
+     only, so it stays off the main thread. */
+  .hud-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .hud-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(var(--accent-rgb) / 0.12), transparent);
+    animation: hud-shimmer 1.4s ease-in-out infinite;
+  }
+  @keyframes hud-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  /* A tiny radar: faint ring plus a sweep wedge, in the text colour so it
+     works inside any button or label. Reuses radar-spin, faster. */
+  .hud-spinner {
+    display: inline-block;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    /* Browsers older than color-mix() (pre-2023) keep this neutral ring. */
+    border: 1.5px solid rgb(128 128 128 / 0.3);
+    border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent);
+    background: conic-gradient(from 0deg, transparent 0deg 250deg, currentColor 360deg);
+    animation: radar-spin 0.9s linear infinite;
+  }
+
+  /* Arrivals: a page and the login panel fade in and rise 6px. CSS, not
+     Motion, because these run on server-rendered HTML — a Motion
+     `initial` would keep the page hidden until the scripts load. Timing =
+     lib/motion.ts's DURATION.base / EASE_OUT.
+     `.hud-page > *` is AppShell's content column: each page's root (and
+     its loading.tsx skeleton before it) is a direct child, inserted fresh
+     on every navigation, so the animation replays per page but not on a
+     router.refresh(). The skeleton (`aria-busy`) is left out on purpose:
+     it replaces the old page in the same DOM update, and fading it in from
+     transparent showed as a flash of empty content (seen in Chrome) — it
+     mirrors the page's layout, so an instant swap reads better, and the
+     real page fades in over it. Fill mode `backwards`, not `both`: once it
+     ends the element is back on its own styles, with no transform left
+     behind (a leftover transform would trap `position: fixed` modals
+     inside the page) and nothing overriding its own opacity/transform
+     classes. */
+  .hud-enter,
+  .hud-page > :not([aria-busy]) {
+    animation: hud-enter 0.18s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  @keyframes hud-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes hud-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* A quick fade with no movement — for things that appear in place, like
+     the Department switcher's hover-opened groups (AppShell). */
+  .hud-fade {
+    animation: hud-fade-in 0.12s ease-out backwards;
+  }
+
+  /* NavProgress's bar: parked off-screen to the left; on a slow
+     navigation it jumps in a little, creeps towards the right edge
+     (fast, then slower and slower — it never gets there on its own), and
+     when the page lands it runs out to the edge and fades. Moved with a
+     transform, not its width, so the glowing head keeps its shape. */
+  .hud-navbar {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  .hud-navbar[data-phase="start"] {
+    transform: translateX(-92%);
+    opacity: 1;
+  }
+  .hud-navbar[data-phase="creep"] {
+    transform: translateX(-15%);
+    opacity: 1;
+    transition: transform 6s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hud-navbar[data-phase="done"] {
+    transform: none;
+    opacity: 0;
+    transition:
+      transform 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.28s ease 0.12s;
+  }
+
+  /* The shimmer is decoration and stops; the spinner says something is
+     still happening, so it keeps turning, just slower. Arrivals keep
+     their fade but lose the rise, same as MotionConfig's "user" setting.
+     The navigation bar stays put part-way and only fades. */
+  @media (prefers-reduced-motion: reduce) {
+    .hud-shimmer::after {
+      display: none;
+    }
+    .hud-spinner {
+      animation-duration: 2.4s;
+    }
+    .hud-enter,
+    .hud-page > :not([aria-busy]) {
+      animation-name: hud-fade-in;
+    }
+    .hud-navbar[data-phase="start"],
+    .hud-navbar[data-phase="creep"],
+    .hud-navbar[data-phase="done"] {
+      transform: translateX(-40%);
+    }
+    .hud-navbar[data-phase="creep"] {
+      transition: none;
+    }
+    .hud-navbar[data-phase="done"] {
+      transition: opacity 0.28s ease;
+    }
+  }
 }

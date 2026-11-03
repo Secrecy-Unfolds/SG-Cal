@@ -1,17 +1,27 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import { User as UserIcon } from "lucide-react";
 import { HudFrame } from "@/components/hud/HudFrame";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { UserSummary } from "@/lib/users";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
+import { toast } from "@/lib/toast";
 
 type ProfileFields = {
   name: string;
   username: string;
   email: string;
   phone: string;
+};
+
+const FIELD_LABELS: Record<keyof ProfileFields, string> = {
+  name: "Name",
+  username: "Username",
+  email: "Email",
+  phone: "Phone number",
 };
 
 function EditableField({
@@ -84,7 +94,7 @@ function EditableField({
                 disabled={saving}
                 className="bg-accent text-ink btn-skew px-3 py-1.5 text-xs font-medium disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save"}
+                <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
               </button>
             </span>
             <span className="btn-glow inline-block">
@@ -118,7 +128,7 @@ function EditableField({
 }
 
 export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [profile, setProfile] = useState<ProfileFields>({
     name: user.name,
     username: user.username,
@@ -142,7 +152,10 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return data.error ?? "Failed to save";
       setProfile(next);
-      if (field === "username") router.refresh();
+      const saved = `${FIELD_LABELS[field]} saved`;
+      // The username shows in the sidebar, so that one re-renders the page.
+      if (field === "username") router.refresh(saved);
+      else toast(saved);
       return null;
     } catch {
       return "Network error — check your connection and try again.";
@@ -164,7 +177,9 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
         return;
       }
       setPictureUrl(data.url);
-      router.refresh();
+      router.refresh("Picture updated");
+    } catch {
+      setPictureError("Network error — check your connection and try again.");
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -183,7 +198,9 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
       }
       setPictureUrl(null);
       setConfirmingRemovePicture(false);
-      router.refresh();
+      router.refresh("Picture removed", "neutral");
+    } catch {
+      setPictureError("Network error — check your connection and try again.");
     } finally {
       setUploading(false);
     }
@@ -245,16 +262,19 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
       />
       <EditableField label="Phone number" value={profile.phone} onSave={(v) => saveField("phone", v)} type="tel" />
     </HudFrame>
-    {confirmingRemovePicture && (
-      <ConfirmModal
-        title="Remove picture"
-        message="Remove your profile picture?"
-        confirmLabel="Remove"
-        loading={uploading}
-        onConfirm={handleRemovePicture}
-        onCancel={() => setConfirmingRemovePicture(false)}
-      />
-    )}
+    <AnimatePresence>
+      {confirmingRemovePicture && (
+        <ConfirmModal
+          title="Remove picture"
+          message="Remove your profile picture?"
+          confirmLabel="Remove"
+          loading={uploading}
+          error={pictureError}
+          onConfirm={handleRemovePicture}
+          onCancel={() => setConfirmingRemovePicture(false)}
+        />
+      )}
+    </AnimatePresence>
     </>
   );
 }

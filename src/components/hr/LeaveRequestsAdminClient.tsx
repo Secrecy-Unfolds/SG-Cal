@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { LeaveRequestRow } from "@/lib/hr";
 import {
@@ -16,6 +16,7 @@ import { formatDateOnly } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
 
 type PendingDecision = { request: LeaveRequestRow; status: "approved" | "rejected" };
 
@@ -32,7 +33,7 @@ export default function LeaveRequestsAdminClient({
   // list but not the Approve/Reject controls — decisions stay Admin-level.
   readOnly?: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +72,10 @@ export default function LeaveRequestsAdminClient({
         return;
       }
       setPending(null);
-      router.refresh();
+      if (pending.status === "approved") router.refresh("Leave approved");
+      else router.refresh("Leave rejected", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -167,19 +171,22 @@ export default function LeaveRequestsAdminClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {pending && (
-        <ConfirmModal
-          title={pending.status === "approved" ? "Approve leave request" : "Reject leave request"}
-          message={`${pending.status === "approved" ? "Approve" : "Reject"} ${pending.request.username}'s request for ${formatDateOnly(
-            pending.request.start_date
-          )}${pending.request.start_date !== pending.request.end_date ? ` – ${formatDateOnly(pending.request.end_date)}` : ""}?`}
-          confirmLabel={pending.status === "approved" ? "Approve" : "Reject"}
-          danger={pending.status === "rejected"}
-          loading={working}
-          onConfirm={decide}
-          onCancel={() => setPending(null)}
-        />
-      )}
+      <AnimatePresence>
+        {pending && (
+          <ConfirmModal
+            title={pending.status === "approved" ? "Approve leave request" : "Reject leave request"}
+            message={`${pending.status === "approved" ? "Approve" : "Reject"} ${pending.request.username}'s request for ${formatDateOnly(
+              pending.request.start_date
+            )}${pending.request.start_date !== pending.request.end_date ? ` – ${formatDateOnly(pending.request.end_date)}` : ""}?`}
+            confirmLabel={pending.status === "approved" ? "Approve" : "Reject"}
+            danger={pending.status === "rejected"}
+            loading={working}
+            error={error}
+            onConfirm={decide}
+            onCancel={() => setPending(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

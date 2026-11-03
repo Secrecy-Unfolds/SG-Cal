@@ -37,8 +37,6 @@ export type EmployeeDetails = {
   job_title_qualified: boolean; // shown as "<Department> <title>"
   job_title_key: StructuralKey | null;
   // Only meaningful for a Director: the Chief Officer they report to.
-  reports_to_id: number | null;
-  reports_to_username: string | null;
   // The Department this person is the Manager of, and how many they are the
   // Director of — when set, their Department/title come from that role and
   // aren't editable on the employee record.
@@ -91,7 +89,6 @@ const EMPLOYEE_SELECT = `
          ed.job_title_id, jt.name AS job_title,
          COALESCE(jt.qualified_by_department, false) AS job_title_qualified,
          jt.structural_key AS job_title_key,
-         ed.reports_to_id, ru.username AS reports_to_username,
          (SELECT dm.id FROM departments dm WHERE dm.manager_id = u.id) AS managed_department_id,
          (SELECT COUNT(*)::int FROM departments dr WHERE dr.director_id = u.id) AS directed_department_count,
          (SELECT COUNT(*)::int FROM projects pj WHERE pj.project_head_id = u.id) AS headed_project_count,
@@ -121,7 +118,6 @@ const EMPLOYEE_SELECT = `
   LEFT JOIN employee_details ed ON ed.user_id = u.id
   LEFT JOIN departments d ON d.id = ed.department_id
   LEFT JOIN job_titles jt ON jt.id = ed.job_title_id
-  LEFT JOIN users ru ON ru.id = ed.reports_to_id
   LEFT JOIN facilities uf ON uf.id = ed.usual_facility_id
 `;
 
@@ -136,7 +132,7 @@ export async function getEmployeeDetails(userId: number): Promise<EmployeeDetail
 }
 
 const EMPLOYEE_DETAILS_AUDIT_FIELDS = [
-  "position", "department_id", "job_title_id", "reports_to_id", "join_date",
+  "position", "department_id", "job_title_id", "join_date",
   "salary", "salary_currency", "emergency_contact_name", "emergency_contact_phone",
   "annual_leave_days", "civil_id", "civil_id_expiry", "passport_number", "passport_expiry",
   "visa_expiry", "contract_expiry", "father_name", "religion", "country", "date_of_birth",
@@ -150,7 +146,6 @@ export async function upsertEmployeeDetails(
     position: string;
     departmentId: number | null;
     jobTitleId: number | null;
-    reportsToId: number | null;
     joinDate: string | null;
     salary: number | null;
     salaryCurrency: string;
@@ -180,14 +175,15 @@ export async function upsertEmployeeDetails(
   const existing = await getEmployeeDetails(userId);
   if (!existing) return { ok: false, error: "User not found", notFound: true };
 
-  // Department / title / reports-to go through the structure rules
+  // Department / title / position go through the structure rules
   // (lib/org.ts): a Department's Manager/Director keep the role-driven
   // department and title, structure-controlled titles can't be hand-picked,
-  // there is one CEO, and a Director reports to a Chief Officer.
+  // there is one CEO, and the CEO's and a Chief Officer's Position come from
+  // the fixed list (one holder each).
   const org = await resolveEmployeeOrgAssignment(userId, {
+    position: input.position,
     departmentId: input.departmentId,
     jobTitleId: input.jobTitleId,
-    reportsToId: input.reportsToId,
   });
   if (!org.ok) return { ok: false, error: org.error };
 
@@ -231,10 +227,12 @@ export async function upsertEmployeeDetails(
        updated_at = now()`,
     [
       userId,
-      input.position,
+      org.position,
       org.departmentId,
       org.jobTitleId,
-      org.reportsToId,
+      // reports_to_id: no longer used — a Director's Chief Officer follows
+      // from the structure (lib/orgHierarchy.ts), so the column is cleared.
+      null,
       input.joinDate,
       input.salary,
       input.salaryCurrency,
@@ -261,8 +259,8 @@ export async function upsertEmployeeDetails(
     ]
   );
   const newRow = {
-    position: input.position, department_id: org.departmentId, job_title_id: org.jobTitleId,
-    reports_to_id: org.reportsToId, join_date: input.joinDate, salary: input.salary,
+    position: org.position, department_id: org.departmentId, job_title_id: org.jobTitleId,
+    join_date: input.joinDate, salary: input.salary,
     salary_currency: input.salaryCurrency, emergency_contact_name: input.emergencyContactName,
     emergency_contact_phone: input.emergencyContactPhone, annual_leave_days: input.annualLeaveDays,
     civil_id: input.civilId, civil_id_expiry: input.civilIdExpiry, passport_number: input.passportNumber,
@@ -545,14 +543,19 @@ export async function listAllLeaveRequestsPage(
   return fromWindowedRows(res.rows);
 }
 
+// Decides a *pending* request only — the UPDATE itself checks, so two
+// admins deciding at the same moment can't both win (the second, like any
+// later attempt on an already-decided request, gets null). Before, a stale
+// admin page could silently flip someone else's decision.
 export async function decideLeaveRequest(
   id: number,
   input: { status: "approved" | "rejected"; decidedBy: number }
 ): Promise<LeaveRequestRow | null> {
-  await query(
-    `UPDATE leave_requests SET status = $1, decided_by = $2, decided_at = now() WHERE id = $3`,
+  const res = await query(
+    `UPDATE leave_requests SET status = $1, decided_by = $2, decided_at = now() WHERE id = $3 AND status = 'pending'`,
     [input.status, input.decidedBy, id]
   );
+  if (res.rowCount === 0) return null;
   return getLeaveRequestById(id);
 }
 

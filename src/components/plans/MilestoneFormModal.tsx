@@ -5,7 +5,9 @@ import ConfirmModal from "@/components/ConfirmModal";
 import type { MilestoneRow } from "@/lib/planMilestones";
 import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
 import { FormError } from "@/components/FormError";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -29,7 +31,6 @@ export default function MilestoneFormModal({
   onSaved: () => void;
   onDeleted?: () => void;
 }) {
-  useCloseOnEscape(onClose);
   const isEdit = !!milestone;
   const selectableMilestones = otherMilestones.filter((m) => m.id !== milestone?.id);
 
@@ -98,11 +99,8 @@ export default function MilestoneFormModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
-      >
+    <>
+      <ModalShell onClose={onClose} onSubmit={handleSubmit}>
         <div className="flex items-center justify-between">
           <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">
             {isEdit ? "Edit milestone" : "New milestone"}
@@ -179,7 +177,7 @@ export default function MilestoneFormModal({
               disabled={deleting}
               className="text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
             >
-              {deleting ? "Deleting..." : "Delete"}
+              <BusyLabel busy={deleting} label="Deleting...">Delete</BusyLabel>
             </button>
           ) : (
             <span />
@@ -200,23 +198,25 @@ export default function MilestoneFormModal({
                 disabled={saving}
                 className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save"}
+                <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
               </button>
             </span>
           </div>
         </div>
-      </form>
+      </ModalShell>
 
-      {confirmingDelete && milestone && (
-        <ConfirmModal
-          title="Delete milestone"
-          message={`Delete "${milestone.name}"? This also deletes its stages, their steps, and linked Calendar entries.`}
-          confirmLabel="Delete"
-          loading={deleting}
-          onConfirm={handleDelete}
-          onCancel={() => setConfirmingDelete(false)}
-        />
-      )}
-    </div>
+      <AnimatePresence>
+        {confirmingDelete && milestone && (
+          <ConfirmModal
+            title="Delete milestone"
+            message={`Delete "${milestone.name}"? This also deletes its stages, their steps, and linked Calendar entries.`}
+            confirmLabel="Delete"
+            loading={deleting}
+            onConfirm={handleDelete}
+            onCancel={() => setConfirmingDelete(false)}
+          />
+        )}
+      </AnimatePresence>
+    </>
   );
 }

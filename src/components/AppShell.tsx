@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -51,7 +51,14 @@ import { directorLabel } from "@/lib/orgDisplay";
 import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { MODULE_EXTRA_PAGES, MODULE_TABS, visibleModuleTabs } from "@/lib/moduleTabs";
 import type { ProjectRow, TeamRow } from "@/lib/projectDisplay";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import RadarBackground from "@/components/hud/RadarBackground";
+import NavProgress from "@/components/hud/NavProgress";
+import Toaster from "@/components/hud/Toaster";
+import { NavTransitionContext, useAppRouter } from "@/components/useAppRouter";
+import { isStaleWrite } from "@/lib/staleWrite";
+import { DURATION, EASE_OUT, POPOVER } from "@/lib/motion";
 import type { RadarContact } from "@/lib/radar";
 
 // Mirrors lib/users.ts's ROLE_LABELS/role badge styling — duplicated here
@@ -217,6 +224,7 @@ function DepartmentSwitcher({
   activeDeptId,
   activeDirectorPosition,
   isAdmin,
+  openDirectorPositions,
   collapsedView,
   onSwitch,
 }: {
@@ -228,13 +236,16 @@ function DepartmentSwitcher({
   // heading with no Department row highlighted underneath it.
   activeDirectorPosition: string | null;
   isAdmin: boolean;
+  // The Director positions whose dashboard this viewer may open
+  // (lib/dashboardAccess.ts); any other heading only expands its group.
+  openDirectorPositions: Set<string>;
   collapsedView: boolean;
   onSwitch: (id: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [hoveredPosition, setHoveredPosition] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const router = useRouter();
+  const router = useAppRouter();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   // Collapsed sidebar only: the floating panel is portaled to <body> (see
@@ -318,6 +329,10 @@ function DepartmentSwitcher({
       type="button"
       onMouseEnter={() => setHoveredPosition(position)}
       onClick={() => {
+        if (!openDirectorPositions.has(position)) {
+          setHoveredPosition(position);
+          return;
+        }
         setOpen(false);
         router.push(`/directors/${encodeURIComponent(position)}`);
       }}
@@ -448,8 +463,11 @@ function DepartmentSwitcher({
             return (
               <div key={position} onMouseEnter={() => setHoveredPosition(position)}>
                 {positionButton(position, expanded, plain, activeDirectorPosition === position)}
+                {/* Fade only, no height animation: these open on hover, and
+                    rows that grow/shrink under the pointer would hand the
+                    hover to the next group mid-way and set off a chain. */}
                 {expanded && (
-                  <div>
+                  <div className="hud-fade">
                     {(byPosition.get(position) ?? [])
                       .filter((d) => !isSearching || labelMatches(position) || matchesDept(d))
                       .map((d) => deptButton(d, true, plain))}
@@ -525,24 +543,37 @@ function DepartmentSwitcher({
         </button>
       </span>
 
-      {open && !collapsedView && (
-        <div
-          ref={panelRef}
-          className="absolute left-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1"
-        >
-          {panelBody(false)}
-        </div>
-      )}
-
-      {open && collapsedView && panelPos && typeof document !== "undefined" &&
-        createPortal(
-          <div
+      <AnimatePresence>
+        {open && !collapsedView && (
+          <m.div
             ref={panelRef}
-            style={{ position: "fixed", top: panelPos.top, left: panelPos.left }}
-            className="w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-50 py-1"
+            {...POPOVER}
+            style={{ transformOrigin: "top left" }}
+            className="absolute left-0 top-full mt-2 w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 py-1"
           >
             {panelBody(false)}
-          </div>,
+          </m.div>
+        )}
+      </AnimatePresence>
+
+      {/* AnimatePresence goes inside the portal: it can't track a portal as
+          its child. `collapsed` is only read from localStorage after mount,
+          so this never renders during hydration. */}
+      {collapsedView &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {open && panelPos && (
+              <m.div
+                ref={panelRef}
+                {...POPOVER}
+                style={{ position: "fixed", top: panelPos.top, left: panelPos.left, transformOrigin: "top left" }}
+                className="w-64 max-h-80 overflow-y-auto rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-50 py-1"
+              >
+                {panelBody(false)}
+              </m.div>
+            )}
+          </AnimatePresence>,
           document.body
         )}
     </div>
@@ -601,58 +632,74 @@ function AccountMenu({
         <SidebarAvatar url={pictureUrl} size={32} />
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 overflow-hidden">
-          <div className="px-4 py-3 border-b border-black/5 dark:border-white/10 flex items-center gap-2.5">
-            <SidebarAvatar url={pictureUrl} size={36} />
-            <div className="min-w-0">
-              <div className="text-sm font-medium truncate">{session.username}</div>
-              <span
-                className={`inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${ROLE_BADGE_CLASS[session.role]}`}
-              >
-                {ROLE_LABELS[session.role]}
-              </span>
+      <AnimatePresence>
+        {open && (
+          <m.div
+            {...POPOVER}
+            style={{ transformOrigin: "top right" }}
+            className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-lg z-30 overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-black/5 dark:border-white/10 flex items-center gap-2.5">
+              <SidebarAvatar url={pictureUrl} size={36} />
+              <div className="min-w-0">
+                <div className="text-sm font-medium truncate">{session.username}</div>
+                <span
+                  className={`inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${ROLE_BADGE_CLASS[session.role]}`}
+                >
+                  {ROLE_LABELS[session.role]}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="py-1">
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className={`flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
-                  isActive(pathname, item.href)
-                    ? "text-accent dark:text-blue-300 bg-accent/10 dark:bg-accent/15"
-                    : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
-                }`}
+            <div className="py-1">
+              {items.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  className={`flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide transition-colors ${
+                    isActive(pathname, item.href)
+                      ? "text-accent dark:text-blue-300 bg-accent/10 dark:bg-accent/15"
+                      : "text-black/70 dark:text-white/70 hover:bg-black/[0.03] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <item.icon size={16} />
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+
+            <div className="border-t border-black/5 dark:border-white/10 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onLogout();
+                }}
+                className="w-full flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide text-red-600 dark:text-red-400 hover:bg-black/[0.03] dark:hover:bg-white/5"
               >
-                <item.icon size={16} />
-                {item.label}
-              </Link>
-            ))}
-          </div>
-
-          <div className="border-t border-black/5 dark:border-white/10 py-1">
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onLogout();
-              }}
-              className="w-full flex items-center gap-2.5 px-4 py-2 text-sm font-mono uppercase tracking-wide text-red-600 dark:text-red-400 hover:bg-black/[0.03] dark:hover:bg-white/5"
-            >
-              <LogOut size={16} />
-              Log out
-            </button>
-          </div>
-        </div>
-      )}
+                <LogOut size={16} />
+                Log out
+              </button>
+            </div>
+          </m.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-type ProjectWithTeams = ProjectRow & { teams: TeamRow[] };
+export type SidebarDashboardAccess = {
+  departmentIds: number[];
+  directorPositions: string[];
+  // Department id -> the Project/Team dashboard to land on when its own
+  // dashboard is closed to the viewer.
+  fallbackHref: Record<number, string>;
+};
+
+// From GET /api/departments/[id]/projects: only what this viewer may open —
+// `canOpen` is the Project's own dashboard; `teams` are just the openable ones.
+type ProjectWithTeams = ProjectRow & { canOpen: boolean; teams: TeamRow[] };
 
 // One icon per module section shown in the Department sidebar (keys match
 // lib/moduleTabs.ts's tab keys / MODULE_EXTRA_PAGES keys).
@@ -747,6 +794,8 @@ function DepartmentNav({
   department,
   pathname,
   isAdmin,
+  canOpenDashboard,
+  modules,
   collapsedView,
   onNavigate,
 }: {
@@ -755,6 +804,10 @@ function DepartmentNav({
   // Hides admin-only module tabs (HR's Employees) from a department-module
   // viewer, matching what the module page itself shows them.
   isAdmin: boolean;
+  // Whether the Department's own Dashboard link shows (lib/dashboardAccess.ts).
+  canOpenDashboard: boolean;
+  // The Department's modules this viewer can open (departmentModulesFor).
+  modules: ModuleKey[];
   collapsedView: boolean;
   onNavigate: () => void;
 }) {
@@ -777,8 +830,6 @@ function DepartmentNav({
     };
   }, [department.id]);
 
-  const modules = MODULE_KEYS.filter((key) => department.module_keys.includes(key));
-
   return (
     <nav className="px-3 space-y-1">
       {!collapsedView && (
@@ -788,14 +839,16 @@ function DepartmentNav({
       )}
       {/* Just "Dashboard" — the Department's name is already on the
           switcher right above this section. */}
-      <NavLink
-        href={`/departments/${department.id}`}
-        label="Dashboard"
-        icon={Building2}
-        active={isActive(pathname, `/departments/${department.id}`) && !pathname.includes("/projects/")}
-        collapsedView={collapsedView}
-        onClick={onNavigate}
-      />
+      {canOpenDashboard && (
+        <NavLink
+          href={`/departments/${department.id}`}
+          label="Dashboard"
+          icon={Building2}
+          active={isActive(pathname, `/departments/${department.id}`) && !pathname.includes("/projects/")}
+          collapsedView={collapsedView}
+          onClick={onNavigate}
+        />
+      )}
       {modules.map((key) => (
         <ModuleNavLinks
           key={key}
@@ -832,39 +885,53 @@ function DepartmentNav({
                   />
                   <span className="truncate">{p.name}</span>
                 </button>
-                <Link
-                  href={projectHref}
-                  onClick={onNavigate}
-                  className={`block ml-6 mb-1 px-2 py-1 rounded text-xs truncate ${
-                    isActive(pathname, projectHref)
-                      ? "text-accent"
-                      : "text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
-                  }`}
-                >
-                  Project dashboard
-                </Link>
-                {isOpen && p.teams.length > 0 && (
-                  <div className="ml-6 space-y-0.5 mb-1">
-                    {p.teams.map((t) => {
-                      const teamHref = `${projectHref}/teams/${t.id}`;
-                      return (
-                        <Link
-                          key={t.id}
-                          href={teamHref}
-                          onClick={onNavigate}
-                          className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs truncate ${
-                            isActive(pathname, teamHref)
-                              ? "text-accent"
-                              : "text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
-                          }`}
-                        >
-                          <UsersIcon size={11} className="shrink-0" />
-                          {t.name}
-                        </Link>
-                      );
-                    })}
-                  </div>
+                {p.canOpen && (
+                  <Link
+                    href={projectHref}
+                    onClick={onNavigate}
+                    className={`block ml-6 mb-1 px-2 py-1 rounded text-xs truncate ${
+                      isActive(pathname, projectHref)
+                        ? "text-accent"
+                        : "text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+                    }`}
+                  >
+                    Project dashboard
+                  </Link>
                 )}
+                {/* Opens/closes by height — a click toggle, so nothing moves
+                    under a resting pointer. initial={false}: a Project
+                    already open on load doesn't animate open. */}
+                <AnimatePresence initial={false}>
+                  {isOpen && p.teams.length > 0 && (
+                    <m.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1, transition: { duration: DURATION.base, ease: EASE_OUT } }}
+                      exit={{ height: 0, opacity: 0, transition: { duration: DURATION.fast } }}
+                      className="overflow-hidden"
+                    >
+                      <div className="ml-6 space-y-0.5 mb-1">
+                        {p.teams.map((t) => {
+                          const teamHref = `${projectHref}/teams/${t.id}`;
+                          return (
+                            <Link
+                              key={t.id}
+                              href={teamHref}
+                              onClick={onNavigate}
+                              className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs truncate ${
+                                isActive(pathname, teamHref)
+                                  ? "text-accent"
+                                  : "text-black/50 dark:text-white/50 hover:text-black/80 dark:hover:text-white/80"
+                              }`}
+                            >
+                              <UsersIcon size={11} className="shrink-0" />
+                              {t.name}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </m.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}
@@ -933,6 +1000,7 @@ export default function AppShell({
   radarContacts = [],
   moduleKeys = [],
   departments = [],
+  dashboardAccess = { departmentIds: [], directorPositions: [], fallbackHref: {} },
   canSeeKpis = false,
   canSeeRadar = false,
   children,
@@ -957,10 +1025,16 @@ export default function AppShell({
   // (switcher candidates); a plain user gets a 0-or-1-length array
   // containing just their own Department.
   departments?: DepartmentRow[];
+  // Which of those Departments' / Director positions' dashboards this
+  // viewer may open (layout.tsx, lib/dashboardAccess.ts).
+  dashboardAccess?: SidebarDashboardAccess;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  // Every useAppRouter refresh()/push() below this shell runs in this
+  // transition, so navPending is what lights NavProgress (useAppRouter.ts).
+  const [navPending, startNavTransition] = useTransition();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -986,11 +1060,18 @@ export default function AppShell({
   // restart invalidating the cookie) leaves every fetch-based action
   // showing a raw "Unauthorized" error instead of sending the user back to
   // sign in.
+  // Likewise a change answered 409/404 (lib/staleWrite.ts): the record moved
+  // on since this page loaded — decided, withdrawn or deleted in another tab
+  // or by someone else. Reload the page's data so it shows what's really
+  // there; the caller still shows the server's message.
   useEffect(() => {
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (...args) => {
       const response = await originalFetch(...args);
-      if (response.status === 401) router.push("/login");
+      if (response.status === 401) startNavTransition(() => router.push("/login"));
+      else if (isStaleWrite(args[0], args[1], response.status, window.location.origin)) {
+        startNavTransition(() => router.refresh());
+      }
       return response;
     };
     return () => {
@@ -1073,10 +1154,28 @@ export default function AppShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, isAdmin, hasChoice, fixedDept?.id, departments]);
 
+  const openDepartmentIds = new Set(dashboardAccess.departmentIds);
+  const openDirectorPositions = new Set(dashboardAccess.directorPositions);
+  // A Department's modules this viewer can open: all of them for
+  // Admin-level, else the ones their own access includes (moduleKeys).
+  const departmentModulesFor = (d: DepartmentRow): ModuleKey[] =>
+    MODULE_KEYS.filter((key) => d.module_keys.includes(key) && (isAdmin || moduleKeys.includes(key)));
+
+  // Picking a Department opens its dashboard — or, if that's closed to
+  // them, its first module, else the first Project/Team dashboard in it
+  // they may open (else the dashboard anyway, whose page says why not).
   function handleSwitchDepartment(id: number) {
     setActiveDeptId(id);
     rememberDepartment(id);
-    router.push(`/departments/${id}`);
+    const d = departments.find((x) => x.id === id);
+    const firstModule = d ? departmentModulesFor(d)[0] : undefined;
+    const href =
+      openDepartmentIds.has(id)
+        ? `/departments/${id}`
+        : firstModule
+        ? MODULE_HREF[firstModule]
+        : dashboardAccess.fallbackHref[id] ?? `/departments/${id}`;
+    startNavTransition(() => router.push(href));
   }
 
   const activeDept = departments.find((d) => d.id === activeDeptId) ?? null;
@@ -1101,8 +1200,10 @@ export default function AppShell({
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    startNavTransition(() => {
+      router.push("/login");
+      router.refresh();
+    });
   }
 
   // Phase 1: the sidebar's own list (visibleItems) and the AccountMenu
@@ -1155,6 +1256,7 @@ export default function AppShell({
           activeDeptId={activeDeptId}
           activeDirectorPosition={activeDirectorPosition}
           isAdmin={isAdmin}
+          openDirectorPositions={openDirectorPositions}
           collapsedView={collapsedView}
           onSwitch={(id) => {
             handleSwitchDepartment(id);
@@ -1182,6 +1284,8 @@ export default function AppShell({
               department={activeDept}
               pathname={pathname}
               isAdmin={isAdmin}
+              canOpenDashboard={openDepartmentIds.has(activeDept.id)}
+              modules={departmentModulesFor(activeDept)}
               collapsedView={collapsedView}
               onNavigate={() => setMobileOpen(false)}
             />
@@ -1214,91 +1318,96 @@ export default function AppShell({
   }
 
   return (
-    <div className="min-h-screen sm:flex">
-      <RadarBackground contacts={radarContacts} />
+    <NavTransitionContext.Provider value={startNavTransition}>
+      <div className="min-h-screen sm:flex">
+        <RadarBackground contacts={radarContacts} />
+        <NavProgress busy={navPending} />
+        <Toaster />
 
-      <div className="sm:hidden flex items-center justify-between px-4 py-3 border-b border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 sticky top-0 z-30">
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          aria-label="Open menu"
-          className="text-black/60 dark:text-white/60"
-        >
-          <Menu size={22} />
-        </button>
-        <span className="font-heading font-semibold text-sm uppercase tracking-wide truncate px-2">{activeItem?.label ?? "SG-ERP"}</span>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="sm:hidden flex items-center justify-between px-4 py-3 border-b border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 sticky top-0 z-30">
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle dark mode"
-            title="Toggle dark mode"
-            className="rounded-lg p-1.5 text-black/50 dark:text-white/50 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open menu"
+            className="text-black/60 dark:text-white/60"
           >
-            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            <Menu size={22} />
           </button>
-          <AccountMenu
-            session={session}
-            pictureUrl={pictureUrl}
-            items={accountMenuItems}
-            pathname={pathname}
-            onLogout={handleLogout}
-          />
-        </div>
-      </div>
-
-      {mobileOpen && (
-        <div className="sm:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-neutral-900 h-full shadow-lg">
-            {renderSidebar(false)}
+          <span className="font-heading font-semibold text-sm uppercase tracking-wide truncate px-2">{activeItem?.label ?? "SG-ERP"}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle dark mode"
+              title="Toggle dark mode"
+              className="rounded-lg p-1.5 text-black/50 dark:text-white/50 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            >
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <AccountMenu
+              session={session}
+              pictureUrl={pictureUrl}
+              items={accountMenuItems}
+              pathname={pathname}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
-      )}
 
-      <div
-        className={`hidden sm:block relative shrink-0 transition-[width] duration-200 ${collapsed ? "w-16" : "w-60"}`}
-      >
-        <aside className="border-r border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 sticky top-0 h-screen overflow-y-auto">
-          {renderSidebar(collapsed)}
-        </aside>
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="absolute top-6 -right-3 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 text-black/50 dark:text-white/50 hover:text-accent hover:border-accent/40 card-glow"
+        {mobileOpen && (
+          <div className="sm:hidden fixed inset-0 z-50 flex">
+            <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
+            <div className="relative w-64 max-w-[80vw] bg-white dark:bg-neutral-900 h-full shadow-lg">
+              {renderSidebar(false)}
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`hidden sm:block relative shrink-0 transition-[width] duration-200 ${collapsed ? "w-16" : "w-60"}`}
         >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
-      </div>
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Navigation redesign Phase 2: the Department switcher moved to the
-            sidebar's top (renderSidebar, above) — this row is account-level
-            controls only now, top-right as asked for. */}
-        <div className="hidden sm:flex items-center justify-end gap-3 px-8 py-3 sticky top-0 z-20">
+          <aside className="border-r border-black/5 dark:border-white/10 bg-white dark:bg-neutral-900 sticky top-0 h-screen overflow-y-auto">
+            {renderSidebar(collapsed)}
+          </aside>
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle dark mode"
-            title="Toggle dark mode"
-            className="rounded-lg border border-black/10 dark:border-white/10 p-2 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="absolute top-6 -right-3 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 text-black/50 dark:text-white/50 hover:text-accent hover:border-accent/40 card-glow"
           >
-            {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
-          <AccountMenu
-            session={session}
-            pictureUrl={pictureUrl}
-            items={accountMenuItems}
-            pathname={pathname}
-            onLogout={handleLogout}
-          />
         </div>
-        <main className="flex-1 min-w-0 px-4 sm:px-8 py-6">
-          <div className="max-w-6xl mx-auto">{children}</div>
-        </main>
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Navigation redesign Phase 2: the Department switcher moved to the
+              sidebar's top (renderSidebar, above) — this row is account-level
+              controls only now, top-right as asked for. */}
+          <div className="hidden sm:flex items-center justify-end gap-3 px-8 py-3 sticky top-0 z-20">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle dark mode"
+              title="Toggle dark mode"
+              className="rounded-lg border border-black/10 dark:border-white/10 p-2 hover:bg-black/[0.03] dark:hover:bg-white/5"
+            >
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <AccountMenu
+              session={session}
+              pictureUrl={pictureUrl}
+              items={accountMenuItems}
+              pathname={pathname}
+              onLogout={handleLogout}
+            />
+          </div>
+          <main className="flex-1 min-w-0 px-4 sm:px-8 py-6">
+            {/* hud-page: each page fades/rises in as it arrives (globals.css). */}
+            <div className="hud-page max-w-6xl mx-auto">{children}</div>
+          </main>
+        </div>
       </div>
-    </div>
+    </NavTransitionContext.Provider>
   );
 }

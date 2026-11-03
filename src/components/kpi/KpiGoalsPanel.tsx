@@ -6,6 +6,8 @@ import type { Employee } from "@/components/kpi/KpiPageClient";
 import KpiGoalForm, { type KpiGoalFormValues } from "@/components/kpi/KpiGoalForm";
 import KpiScoreForm, { type KpiScoreFormValues } from "@/components/kpi/KpiScoreForm";
 import ConfirmModal from "@/components/ConfirmModal";
+import { AnimatePresence } from "motion/react";
+import { HudLoader } from "@/components/hud/Spinner";
 
 const selectClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -49,9 +51,20 @@ export default function KpiGoalsPanel({
       return;
     }
     setLoading(true);
-    const res = await fetch(`/api/kpis?periodId=${periodId}&employeeId=${employeeId}`);
-    setLoading(false);
-    if (res.ok) setKpis((await res.json()).kpis);
+    setError(null);
+    try {
+      const res = await fetch(`/api/kpis?periodId=${periodId}&employeeId=${employeeId}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Couldn't load the goals");
+        return;
+      }
+      setKpis((await res.json()).kpis);
+    } catch {
+      setError("Network error — check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -60,18 +73,23 @@ export default function KpiGoalsPanel({
   }, [periodId, employeeId]);
 
   async function submitNew(values: KpiGoalFormValues): Promise<string | null> {
-    const res = await fetch("/api/kpis", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        periodId,
-        employeeId,
-        title: values.title,
-        description: values.description,
-        target: values.target,
-        weight: values.weight === "" ? null : Number(values.weight),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/kpis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          periodId,
+          employeeId,
+          title: values.title,
+          description: values.description,
+          target: values.target,
+          weight: values.weight === "" ? null : Number(values.weight),
+        }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not add the goal";
@@ -82,16 +100,21 @@ export default function KpiGoalsPanel({
   }
 
   async function submitEdit(id: number, values: KpiGoalFormValues): Promise<string | null> {
-    const res = await fetch(`/api/kpis/${id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: values.title,
-        description: values.description,
-        target: values.target,
-        weight: values.weight === "" ? null : Number(values.weight),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/kpis/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: values.title,
+          description: values.description,
+          target: values.target,
+          weight: values.weight === "" ? null : Number(values.weight),
+        }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not save the goal";
@@ -102,11 +125,16 @@ export default function KpiGoalsPanel({
   }
 
   async function submitScore(id: number, values: KpiScoreFormValues): Promise<string | null> {
-    const res = await fetch(`/api/kpis/${id}/score`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ score: Number(values.score), comment: values.comment }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/kpis/${id}/score`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ score: Number(values.score), comment: values.comment }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       return data.error ?? "Could not save the score";
@@ -128,6 +156,8 @@ export default function KpiGoalsPanel({
       }
       setDeletingGoal(null);
       await load();
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -176,7 +206,7 @@ export default function KpiGoalsPanel({
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-black/50 dark:text-white/50">Loading…</p>
+        <HudLoader label="Loading" />
       ) : (
         <div className="space-y-3 mb-6">
           {kpis.length === 0 && <p className="text-sm text-black/50 dark:text-white/50">No goals set for this period yet.</p>}
@@ -266,16 +296,19 @@ export default function KpiGoalsPanel({
         <p className="text-xs text-black/40 dark:text-white/40">This period is closed — goals can&apos;t be added, changed, or scored.</p>
       )}
 
-      {deletingGoal && (
-        <ConfirmModal
-          title="Delete goal"
-          message={`Delete "${deletingGoal.title}"? This can't be undone.`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={() => removeGoal(deletingGoal.id)}
-          onCancel={() => setDeletingGoal(null)}
-        />
-      )}
+      <AnimatePresence>
+        {deletingGoal && (
+          <ConfirmModal
+            title="Delete goal"
+            message={`Delete "${deletingGoal.title}"? This can't be undone.`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={() => removeGoal(deletingGoal.id)}
+            onCancel={() => setDeletingGoal(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

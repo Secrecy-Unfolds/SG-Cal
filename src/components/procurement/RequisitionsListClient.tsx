@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
 import RequisitionFormModal from "@/components/procurement/RequisitionFormModal";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -11,6 +11,7 @@ import { REQUISITION_STATUS_BADGE_CLASS, REQUISITION_STATUS_LABELS } from "@/lib
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function RequisitionsListClient({
   initial,
@@ -25,7 +26,7 @@ export default function RequisitionsListClient({
   actorId: number;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [workingId, setWorkingId] = useState<number | null>(null);
   const [withdrawing, setWithdrawing] = useState<PurchaseRequisitionRow | null>(null);
@@ -63,7 +64,10 @@ export default function RequisitionsListClient({
         setError(data.error ?? "Failed to decide requisition");
         return;
       }
-      router.refresh();
+      if (status === "approved") router.refresh("Requisition approved");
+      else router.refresh("Requisition rejected", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorkingId(null);
     }
@@ -74,10 +78,16 @@ export default function RequisitionsListClient({
     setError(null);
     try {
       const res = await fetch(`/api/procurement/requisitions/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setWithdrawing(null);
-        router.refresh();
+      if (!res.ok) {
+        // e.g. approved in the meantime: "Only a pending requisition can be withdrawn".
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to withdraw requisition");
+        return;
       }
+      setWithdrawing(null);
+      router.refresh("Requisition withdrawn", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorkingId(null);
     }
@@ -177,27 +187,32 @@ export default function RequisitionsListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <RequisitionFormModal
-          projects={projects}
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <RequisitionFormModal
+            projects={projects}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Requisition created");
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {withdrawing && (
-        <ConfirmModal
-          title="Withdraw requisition"
-          message={`Withdraw the request for "${withdrawing.product_name}"? This permanently deletes it.`}
-          confirmLabel="Withdraw"
-          loading={workingId === withdrawing.id}
-          onConfirm={() => withdraw(withdrawing.id)}
-          onCancel={() => setWithdrawing(null)}
-        />
-      )}
+      <AnimatePresence>
+        {withdrawing && (
+          <ConfirmModal
+            title="Withdraw requisition"
+            message={`Withdraw the request for "${withdrawing.product_name}"? This permanently deletes it.`}
+            confirmLabel="Withdraw"
+            loading={workingId === withdrawing.id}
+            error={error}
+            onConfirm={() => withdraw(withdrawing.id)}
+            onCancel={() => setWithdrawing(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

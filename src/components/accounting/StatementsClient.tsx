@@ -6,6 +6,7 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { HudFrame } from "@/components/hud/HudFrame";
+import { HudLoader } from "@/components/hud/Spinner";
 
 const inputClass =
   "rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent dark:[color-scheme:dark]";
@@ -101,7 +102,7 @@ export default function StatementsClient({
       </div>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
-      {loading && <p className="text-sm text-black/40 dark:text-white/40 mb-4">Loading…</p>}
+      {loading && <HudLoader label="Loading" className="mb-4" />}
 
       <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-black/40 dark:text-white/40">
         Profit &amp; loss — {periodStart} → {periodEnd}

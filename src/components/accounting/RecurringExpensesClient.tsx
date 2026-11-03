@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import RecurringExpenseFormModal from "@/components/accounting/RecurringExpenseFormModal";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
@@ -11,6 +11,7 @@ import { RECURRING_EXPENSE_FREQUENCY_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function RecurringExpensesClient({
   initial,
@@ -23,11 +24,13 @@ export default function RecurringExpensesClient({
   projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<RecurringExpenseRow | null>(null);
   const [deleting, setDeleting] = useState<RecurringExpenseRow | null>(null);
   const [working, setWorking] = useState(false);
+  // Why the delete failed, shown in the confirm dialog.
+  const [error, setError] = useState<string | null>(null);
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const res = await fetch(`/api/recurring-expenses?page=${page}&pageSize=${pageSize}`);
@@ -49,12 +52,18 @@ export default function RecurringExpensesClient({
   async function handleDelete() {
     if (!deleting) return;
     setWorking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/recurring-expenses/${deleting.id}`, { method: "DELETE" });
-      if (res.ok) {
-        setDeleting(null);
-        router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to delete recurring expense");
+        return;
       }
+      setDeleting(null);
+      router.refresh("Recurring expense deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -119,37 +128,44 @@ export default function RecurringExpensesClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <RecurringExpenseFormModal
-          projects={projects}
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editing && (
-        <RecurringExpenseFormModal
-          recurring={editing}
-          projects={projects}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete recurring expense"
-          message={`Delete "${deleting.description || deleting.category || "this recurring expense"}"?`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <RecurringExpenseFormModal
+            projects={projects}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Recurring expense added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <RecurringExpenseFormModal
+            recurring={editing}
+            projects={projects}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Recurring expense saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete recurring expense"
+            message={`Delete "${deleting.description || deleting.category || "this recurring expense"}"?`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

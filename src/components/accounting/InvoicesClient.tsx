@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import InvoiceFormModal from "@/components/accounting/InvoiceFormModal";
 import type { CustomerRow } from "@/lib/customers";
@@ -13,6 +13,14 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
+
+// The toast each row action ends with.
+const INVOICE_ACTION_DONE = {
+  "mark-sent": "Invoice marked sent",
+  "mark-paid": "Invoice marked paid",
+  email: "Invoice emailed",
+} as const;
 
 export default function InvoicesClient({
   initial,
@@ -29,7 +37,7 @@ export default function InvoicesClient({
   projects: ProjectWithTeams[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<{ invoice: IssuedInvoiceRow; lineItems: InvoiceLineItemRow[] } | null>(null);
   const [deleting, setDeleting] = useState<IssuedInvoiceRow | null>(null);
@@ -56,7 +64,13 @@ export default function InvoicesClient({
 
   async function loadForEdit(invoice: IssuedInvoiceRow) {
     setError(null);
-    const res = await fetch(`/api/invoices/${invoice.id}`);
+    let res: Response;
+    try {
+      res = await fetch(`/api/invoices/${invoice.id}`);
+    } catch {
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setError(data.error ?? "Failed to load invoice");
@@ -75,7 +89,9 @@ export default function InvoicesClient({
         setError(data.error ?? "Action failed");
         return;
       }
-      router.refresh();
+      router.refresh(INVOICE_ACTION_DONE[action]);
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(null);
     }
@@ -93,7 +109,9 @@ export default function InvoicesClient({
         return;
       }
       setDeleting(null);
-      router.refresh();
+      router.refresh("Invoice deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(null);
     }
@@ -212,40 +230,47 @@ export default function InvoicesClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <InvoiceFormModal
-          customers={customers}
-          projects={projects}
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editing && (
-        <InvoiceFormModal
-          invoice={editing.invoice}
-          lineItems={editing.lineItems}
-          customers={customers}
-          projects={projects}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete invoice"
-          message={`Delete "${deleting.invoice_number}"?`}
-          confirmLabel="Delete"
-          loading={working === deleting.id}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <InvoiceFormModal
+            customers={customers}
+            projects={projects}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Invoice created");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <InvoiceFormModal
+            invoice={editing.invoice}
+            lineItems={editing.lineItems}
+            customers={customers}
+            projects={projects}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Invoice saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete invoice"
+            message={`Delete "${deleting.invoice_number}"?`}
+            confirmLabel="Delete"
+            loading={working === deleting.id}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

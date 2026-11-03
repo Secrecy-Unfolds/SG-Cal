@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { HudFrameForm } from "@/components/hud/HudFrame";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function ProfileForm() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -96,7 +97,7 @@ export default function ProfileForm() {
           disabled={saving}
           className="w-full bg-accent text-ink btn-skew py-2 text-sm font-medium disabled:opacity-50"
         >
-          {saving ? "Saving..." : "Update password"}
+          <BusyLabel busy={saving} label="Saving...">Update password</BusyLabel>
         </button>
       </span>
     </HudFrameForm>

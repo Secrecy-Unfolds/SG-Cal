@@ -10,6 +10,8 @@ import {
 } from "@/lib/hrDisplay";
 import { formatFileSize } from "@/lib/procurementDisplay";
 import { formatMuscat } from "@/lib/time";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx";
 const optionClass = "bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100";
@@ -150,7 +152,7 @@ export default function EmployeeDocumentsPanel({
                     disabled={deletingId === doc.id}
                     className="text-xs text-red-600 dark:text-red-400 disabled:opacity-50"
                   >
-                    {deletingId === doc.id ? "Deleting..." : "Delete"}
+                    <BusyLabel busy={deletingId === doc.id} label="Deleting...">Delete</BusyLabel>
                   </button>
                 )}
               </li>
@@ -180,7 +182,7 @@ export default function EmployeeDocumentsPanel({
               disabled={uploading}
               className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-1.5 text-xs hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-50"
             >
-              {uploading ? "Uploading..." : "Upload"}
+              <BusyLabel busy={uploading} label="Uploading...">Upload</BusyLabel>
             </button>
           </div>
           <p className="text-xs text-black/40 dark:text-white/40">
@@ -190,16 +192,18 @@ export default function EmployeeDocumentsPanel({
       )}
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
-      {confirmingDelete && (
-        <ConfirmModal
-          title="Delete document"
-          message={`Delete "${confirmingDelete.file_name}"? The file is removed permanently.`}
-          confirmLabel="Delete"
-          loading={deletingId === confirmingDelete.id}
-          onConfirm={() => handleDelete(confirmingDelete)}
-          onCancel={() => setConfirmingDelete(null)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Delete document"
+            message={`Delete "${confirmingDelete.file_name}"? The file is removed permanently.`}
+            confirmLabel="Delete"
+            loading={deletingId === confirmingDelete.id}
+            onConfirm={() => handleDelete(confirmingDelete)}
+            onCancel={() => setConfirmingDelete(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

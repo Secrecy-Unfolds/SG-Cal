@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export type KpiScoreFormValues = { score: string; comment: string };
 
@@ -57,7 +58,7 @@ export default function KpiScoreForm({
           Cancel
         </button>
         <button type="submit" disabled={saving} className="px-4 py-2 text-sm rounded-lg bg-accent text-ink font-semibold disabled:opacity-50">
-          {saving ? "Saving…" : submitLabel}
+          <BusyLabel busy={saving} label="Saving…">{submitLabel}</BusyLabel>
         </button>
       </div>
     </form>

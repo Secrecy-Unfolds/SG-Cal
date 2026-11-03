@@ -65,15 +65,15 @@ describe("layoutRadar", () => {
 });
 
 describe("placementsFromSnapshot", () => {
-  const person = (id: number, titleKey: string | null, departmentId: number | null, reportsToId: number | null = null) => [
+  const person = (id: number, titleKey: string | null, departmentId: number | null, position = "") => [
     id,
-    { id, username: `u${id}`, titleKey, titleName: null, titleQualified: false, departmentId, departmentName: null, reportsToId },
+    { id, username: `u${id}`, titleKey, titleName: null, titleQualified: false, departmentId, departmentName: null, position },
   ] as const;
   const snapshot = {
     people: new Map([
       person(1, "ceo", null),
-      person(2, "chief_officer", null),
-      person(10, "director", null, 2),
+      person(2, "chief_officer", null, "Chief Operating Officer"),
+      person(10, "director", null),
       person(11, null, 20),
       person(12, null, 20),
       person(13, null, 20),
@@ -81,8 +81,9 @@ describe("placementsFromSnapshot", () => {
       person(15, null, 20),
       person(16, null, null),
     ]),
-    boss: new Map(),
-    departments: new Map([[20, { id: 20, managerId: 11, directorId: 10 }]]),
+    // As loadOrgSnapshot() derives it: Director 10 -> Chief Officer 2.
+    boss: new Map([[10, 2]]),
+    departments: new Map([[20, { id: 20, managerId: 11, directorId: 10, chiefOfficer: "Chief Operating Officer" }]]),
     projects: new Map([[30, { id: 30, departmentId: 20, headId: 12 }]]),
     teams: new Map([[40, { id: 40, projectId: 30, leadId: 13 }]]),
     teamOfMember: new Map([[14, 40]]),

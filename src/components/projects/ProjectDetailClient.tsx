@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import PageHeader from "@/components/hud/PageHeader";
 import ProjectFormModal from "@/components/projects/ProjectFormModal";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/projectDisplay";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
+import { AnimatePresence } from "motion/react";
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -38,7 +39,7 @@ export default function ProjectDetailClient({
   // edit/delete/team or member management.
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [working, setWorking] = useState(false);
@@ -54,7 +55,7 @@ export default function ProjectDetailClient({
         setConfirmingDelete(false);
         return;
       }
-      router.push("/projects");
+      router.push("/projects", "Project deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
       setConfirmingDelete(false);
@@ -64,24 +65,35 @@ export default function ProjectDetailClient({
   }
 
   async function addDirectMember(userId: number): Promise<string | null> {
-    const res = await fetch(`/api/projects/${project.id}/members`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/projects/${project.id}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "Failed to add";
-    router.refresh();
+    router.refresh("Member added");
     return null;
   }
 
   async function removeDirectMember(userId: number) {
     setError(null);
-    const res = await fetch(`/api/projects/${project.id}/members/${userId}`, { method: "DELETE" });
+    let res: Response;
+    try {
+      res = await fetch(`/api/projects/${project.id}/members/${userId}`, { method: "DELETE" });
+    } catch {
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     if (!res.ok) {
       setError((await res.json().catch(() => ({}))).error ?? "Failed to remove");
       return;
     }
-    router.refresh();
+    router.refresh("Member removed", "neutral");
   }
 
   return (
@@ -182,28 +194,33 @@ export default function ProjectDetailClient({
         {isAdmin && <AddMemberRow users={users} placeholder="Add a person…" onAdd={addDirectMember} />}
       </div>
 
-      {editing && (
-        <ProjectFormModal
-          project={project}
-          departments={departments}
-          users={users}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {confirmingDelete && (
-        <ConfirmModal
-          title="Delete project"
-          message={`Delete ${project.name}? Its ${project.teams.length} team${project.teams.length === 1 ? "" : "s"} and all memberships are removed, and the Project Head and Team Leads lose those job titles.`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setConfirmingDelete(false)}
-        />
-      )}
+      <AnimatePresence>
+        {editing && (
+          <ProjectFormModal
+            project={project}
+            departments={departments}
+            users={users}
+            onClose={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false);
+              router.refresh("Project saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Delete project"
+            message={`Delete ${project.name}? Its ${project.teams.length} team${project.teams.length === 1 ? "" : "s"} and all memberships are removed, and the Project Head and Team Leads lose those job titles.`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setConfirmingDelete(false)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

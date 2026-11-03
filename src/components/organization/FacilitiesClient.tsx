@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import { FormError } from "@/components/FormError";
 import { FACILITY_TYPES, FACILITY_TYPE_LABELS, type FacilityRow, type FacilityType } from "@/lib/orgDisplay";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -19,7 +21,6 @@ function FacilityFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  useCloseOnEscape(onClose);
   const isEdit = !!facility;
   const [name, setName] = useState(facility?.name ?? "");
   const [address, setAddress] = useState(facility?.address ?? "");
@@ -55,78 +56,73 @@ function FacilityFormModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">
-            {isEdit ? "Edit facility" : "New facility"}
-          </h2>
+    <ModalShell onClose={onClose} onSubmit={handleSubmit} width="max-w-sm" scroll={false}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">
+          {isEdit ? "Edit facility" : "New facility"}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Name</label>
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Type</label>
+        <select
+          className={inputClass}
+          value={facilityType}
+          onChange={(e) => setFacilityType(e.target.value as FacilityType)}
+        >
+          {FACILITY_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {FACILITY_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Address</label>
+        <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
+      </div>
+
+      <FormError message={error} />
+
+      <div className="flex justify-end gap-2 pt-2">
+        <span className="btn-glow inline-block">
           <button
             type="button"
             onClick={onClose}
-            className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+            className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
           >
-            ✕
+            Cancel
           </button>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Name</label>
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Type</label>
-          <select
-            className={inputClass}
-            value={facilityType}
-            onChange={(e) => setFacilityType(e.target.value as FacilityType)}
+        </span>
+        <span className="btn-glow inline-block">
+          <button
+            type="submit"
+            disabled={saving}
+            className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
           >
-            {FACILITY_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {FACILITY_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Address</label>
-          <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
-        </div>
-
-        <FormError message={error} />
-
-        <div className="flex justify-end gap-2 pt-2">
-          <span className="btn-glow inline-block">
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
-            >
-              Cancel
-            </button>
-          </span>
-          <span className="btn-glow inline-block">
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
-          </span>
-        </div>
-      </form>
-    </div>
+            <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
+          </button>
+        </span>
+      </div>
+    </ModalShell>
   );
 }
 
 export default function FacilitiesClient({ facilities }: { facilities: FacilityRow[] }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<FacilityRow | null>(null);
   const [deleting, setDeleting] = useState<FacilityRow | null>(null);
@@ -136,7 +132,7 @@ export default function FacilitiesClient({ facilities }: { facilities: FacilityR
   function afterChange() {
     setShowCreate(false);
     setEditing(null);
-    router.refresh();
+    router.refresh("Facility saved");
   }
 
   async function handleDelete() {
@@ -151,7 +147,7 @@ export default function FacilitiesClient({ facilities }: { facilities: FacilityR
         return;
       }
       setDeleting(null);
-      router.refresh();
+      router.refresh("Facility deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -225,22 +221,29 @@ export default function FacilitiesClient({ facilities }: { facilities: FacilityR
         </table>
       </div>
 
-      {showCreate && <FacilityFormModal onClose={() => setShowCreate(false)} onSaved={afterChange} />}
-      {editing && <FacilityFormModal facility={editing} onClose={() => setEditing(null)} onSaved={afterChange} />}
-      {deleting && (
-        <ConfirmModal
-          title="Delete facility"
-          message={`Delete "${deleting.name}"? ${
-            deleting.usage_count > 0
-              ? `${deleting.usage_count} reference${deleting.usage_count === 1 ? "" : "s"} (inventory items, check-ins, or an employee's usual facility) will be cleared, not deleted.`
-              : "Nothing references it."
-          }`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {showCreate && <FacilityFormModal onClose={() => setShowCreate(false)} onSaved={afterChange} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editing && <FacilityFormModal facility={editing} onClose={() => setEditing(null)} onSaved={afterChange} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete facility"
+            message={`Delete "${deleting.name}"? ${
+              deleting.usage_count > 0
+                ? `${deleting.usage_count} reference${deleting.usage_count === 1 ? "" : "s"} (inventory items, check-ins, or an employee's usual facility) will be cleared, not deleted.`
+                : "Nothing references it."
+            }`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

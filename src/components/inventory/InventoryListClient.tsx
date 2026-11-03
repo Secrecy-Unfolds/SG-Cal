@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import InventoryItemModal from "@/components/inventory/InventoryItemModal";
 import type { InventoryItemRow } from "@/lib/inventory";
 import type { ProjectWithTeams } from "@/lib/projects";
@@ -14,6 +14,8 @@ import { HudFrameButton } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
 import SiblingTeamsSummaryCard from "@/components/organization/SiblingTeamsSummaryCard";
+import { AnimatePresence } from "motion/react";
+import type { ToastTone } from "@/lib/toast";
 
 export default function InventoryListClient({
   initial,
@@ -45,7 +47,7 @@ export default function InventoryListClient({
   // list's own summary line only, not the full edit form.
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<InventoryItemRow | null>(null);
 
@@ -59,10 +61,10 @@ export default function InventoryListClient({
 
   const { pageItems, page, setPage, totalPages, totalCount, loading, error } = useServerPagination(initial, fetchPage);
 
-  function afterChange() {
+  function afterChange(message: string, tone?: ToastTone) {
     setShowCreate(false);
     setEditing(null);
-    router.refresh();
+    router.refresh(message, tone);
   }
 
   return (
@@ -124,29 +126,33 @@ export default function InventoryListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <InventoryItemModal
-          projects={projects}
-          departments={departments}
-          myDepartmentId={myDepartmentId}
-          facilities={facilities}
-          onClose={() => setShowCreate(false)}
-          onSaved={afterChange}
-          onDeleted={afterChange}
-        />
-      )}
-      {isAdmin && editing && (
-        <InventoryItemModal
-          item={editing}
-          projects={projects}
-          departments={departments}
-          myDepartmentId={myDepartmentId}
-          facilities={facilities}
-          onClose={() => setEditing(null)}
-          onSaved={afterChange}
-          onDeleted={afterChange}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <InventoryItemModal
+            projects={projects}
+            departments={departments}
+            myDepartmentId={myDepartmentId}
+            facilities={facilities}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => afterChange("Item added")}
+            onDeleted={() => afterChange("Item deleted", "neutral")}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <InventoryItemModal
+            item={editing}
+            projects={projects}
+            departments={departments}
+            myDepartmentId={myDepartmentId}
+            facilities={facilities}
+            onClose={() => setEditing(null)}
+            onSaved={() => afterChange("Item saved")}
+            onDeleted={() => afterChange("Item deleted", "neutral")}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

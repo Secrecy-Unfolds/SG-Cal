@@ -26,20 +26,34 @@ export default function KpiPeriodsPanel({
   const [endDate, setEndDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  // Opening/closing a period, or reloading the list, failed. The create
+  // form keeps its own `error`, shown inside that form.
+  const [listError, setListError] = useState<string | null>(null);
 
   async function refresh() {
-    const res = await fetch(`/api/kpi-periods?kind=${kind}`);
-    if (res.ok) onPeriodsChange((await res.json()).periods);
+    try {
+      const res = await fetch(`/api/kpi-periods?kind=${kind}`);
+      if (!res.ok) throw new Error("reload failed");
+      onPeriodsChange((await res.json()).periods);
+    } catch {
+      setListError("Saved, but the list couldn't reload — refresh the page.");
+    }
   }
 
   async function createPeriod(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const res = await fetch("/api/kpi-periods", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, startDate, endDate, kind }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/kpi-periods", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, startDate, endDate, kind }),
+      });
+    } catch {
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? "Could not create the period");
@@ -54,13 +68,24 @@ export default function KpiPeriodsPanel({
 
   async function setStatus(id: number, status: "open" | "closed") {
     setBusyId(id);
-    const res = await fetch(`/api/kpi-periods/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    setBusyId(null);
-    if (res.ok) await refresh();
+    setListError(null);
+    try {
+      const res = await fetch(`/api/kpi-periods/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setListError(data.error ?? `Could not ${status === "open" ? "reopen" : "close"} the period`);
+        return;
+      }
+      await refresh();
+    } catch {
+      setListError("Network error — check your connection and try again.");
+    } finally {
+      setBusyId(null);
+    }
   }
 
   return (
@@ -101,6 +126,7 @@ export default function KpiPeriodsPanel({
         </form>
       )}
 
+      {listError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{listError}</p>}
       <div className="rounded-2xl border border-black/5 dark:border-white/10 overflow-x-auto bg-white dark:bg-neutral-900">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wide text-black/40 dark:text-white/40">

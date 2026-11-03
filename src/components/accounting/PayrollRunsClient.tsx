@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import type { PayrollRunRow } from "@/lib/accounting";
 import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 function currentMonthInput(): string {
   const now = new Date();
@@ -24,7 +25,7 @@ export default function PayrollRunsClient({
   initial: PaginatedResult<PayrollRunRow>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [month, setMonth] = useState(currentMonthInput());
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +95,7 @@ export default function PayrollRunsClient({
               disabled={running}
               className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
             >
-              {running ? "Running..." : "Run payroll"}
+              <BusyLabel busy={running} label="Running...">Run payroll</BusyLabel>
             </button>
           </span>
         </HudFrame>

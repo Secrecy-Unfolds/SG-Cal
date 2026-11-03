@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ClosePeriodFormModal from "@/components/accounting/ClosePeriodFormModal";
 import type { ClosedPeriodRow } from "@/lib/periodClosing";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { UserRole } from "@/lib/users";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function ClosedPeriodsClient({
   initial,
@@ -16,7 +18,7 @@ export default function ClosedPeriodsClient({
   initial: PaginatedResult<ClosedPeriodRow>;
   actorRole: UserRole;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [reopeningId, setReopeningId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +51,9 @@ export default function ClosedPeriodsClient({
         setError(data.error ?? "Failed to reopen period");
         return;
       }
-      router.refresh();
+      router.refresh("Period reopened");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setReopeningId(null);
     }
@@ -110,7 +114,7 @@ export default function ClosedPeriodsClient({
                     disabled={reopeningId === p.id}
                     className="text-xs text-accent hover:underline shrink-0 disabled:opacity-50"
                   >
-                    {reopeningId === p.id ? "Reopening..." : "Reopen"}
+                    <BusyLabel busy={reopeningId === p.id} label="Reopening...">Reopen</BusyLabel>
                   </button>
                 )}
               </HudFrame>
@@ -120,15 +124,17 @@ export default function ClosedPeriodsClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {showCreate && (
-        <ClosePeriodFormModal
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showCreate && (
+          <ClosePeriodFormModal
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Period closed");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

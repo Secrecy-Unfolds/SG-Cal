@@ -1,11 +1,14 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel, listUsers } from "@/lib/users";
+import { listUsers } from "@/lib/users";
 import { listDepartments } from "@/lib/org";
 import { listPurchaseOrders } from "@/lib/purchaseOrders";
 import { listInventoryItems } from "@/lib/inventory";
 import { listTransactions } from "@/lib/accounting";
-import { getEmployeeDetails, listAllAttendance, listAllLeaveRequests } from "@/lib/hr";
+import { listAllAttendance, listAllLeaveRequests } from "@/lib/hr";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { canViewDashboard, dashboardViewer } from "@/lib/dashboardAccess";
+import NotAvailable from "@/components/hud/NotAvailable";
 import { getSalesDashboard } from "@/lib/sales";
 import { getCurrentKpiCompletionStats } from "@/lib/kpi";
 import { getCurrentDisciplineCompletionStats } from "@/lib/disciplineKpi";
@@ -19,19 +22,15 @@ import CeoOverviewView, { type CeoOverviewData } from "@/components/ceo/CeoOverv
 
 // The company-wide overview for the CEO: the structure by chief officer, plus
 // the headline figures from Procurement, Inventory, Sales, Accounting and HR.
-// Admin-level, or the specific person who holds the CEO title (same
-// "person, not just a role" pattern now used by the Director and
-// Chief-Officer dashboards — needed so `/`'s CEO/Chief-Officer auto-redirect
-// can't loop back here only to bounce straight out for a non-admin CEO).
+// The CEO and the Super Admin only (lib/dashboardAccess.ts) — anyone else
+// gets the "Not available" page.
 // Money is shown per currency; the blended figure appears only when more
 // than one currency is in use, and uses the same exchange rates as the main
 // dashboard.
 export default async function CeoOverviewPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  const isAdmin = isAdminLevel(session.role);
-  const myDetails = await getEmployeeDetails(session.uid);
-  if (!isAdmin && myDetails?.job_title_key !== "ceo") redirect("/");
+  if (!canViewDashboard(await loadOrgSnapshot(), dashboardViewer(session), { kind: "ceo" })) return <NotAvailable />;
 
   const todayKey = toMuscatDateInput(new Date());
   const [
@@ -119,7 +118,7 @@ export default async function CeoOverviewPage() {
     openPurchaseOrders: purchaseOrders.filter((po) => po.status === "ordered" || po.status === "in_transit").length,
     pendingLeave: allLeave.filter((r) => r.status === "pending").length,
     chiefs: CHIEF_OFFICERS.map((c) => {
-      const under = departments.filter((d) => d.chief_officer === c.value);
+      const under = departments.filter((d) => d.chief_officer === c.title);
       return {
         title: c.title,
         slug: c.slug,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { HudFrame } from "@/components/hud/HudFrame";
 import type { MyKpiRow } from "@/lib/kpi";
+import { HudLoader } from "@/components/hud/Spinner";
 
 // Phase 3: read-only, on Profile — the employee sees their own goals and,
 // once scored, the result and the manager's comment, but can't edit
@@ -10,18 +11,35 @@ import type { MyKpiRow } from "@/lib/kpi";
 export default function MyKPIsCard() {
   const [kpis, setKpis] = useState<MyKpiRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load would otherwise read as "no goals set".
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/kpis/mine")
-      .then((res) => (res.ok ? res.json() : { kpis: [] }))
-      .then((data) => setKpis(data.kpis ?? []))
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ?? "Couldn't load your KPIs");
+        setKpis(data.kpis ?? []);
+      })
+      .catch((e: unknown) => {
+        // fetch() itself rejects with a TypeError when the request never got through.
+        setLoadError(e instanceof TypeError ? "Network error — check your connection and try again." : (e as Error).message);
+      })
       .finally(() => setLoading(false));
   }, []);
 
   if (loading) {
     return (
       <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6">
-        <p className="text-sm text-black/40 dark:text-white/40">Loading…</p>
+        <HudLoader label="Loading" />
+      </HudFrame>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6">
+        <p className="text-sm text-red-600 dark:text-red-400">{loadError}</p>
       </HudFrame>
     );
   }

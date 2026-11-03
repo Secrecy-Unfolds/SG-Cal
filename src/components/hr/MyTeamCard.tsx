@@ -7,6 +7,7 @@ import EmployeeDocumentsPanel from "@/components/hr/EmployeeDocumentsPanel";
 import type { EmployeeDetails } from "@/lib/hr";
 import type { PaginatedResult } from "@/lib/pagination";
 import { formatDateOnly } from "@/lib/procurementDisplay";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
@@ -21,14 +22,21 @@ function TeamMemberRow({ member }: { member: EmployeeDetails }) {
   const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<EmployeeDetails | null>(null);
   const [loading, setLoading] = useState(false);
+  // Shown in place of the details when they couldn't be loaded; opening
+  // the row again retries.
+  const [error, setError] = useState<string | null>(null);
 
   async function toggle() {
     if (!expanded && !detail) {
       setLoading(true);
+      setError(null);
       try {
         const res = await fetch(`/api/hr/employees/${member.user_id}`);
         const data = await res.json().catch(() => ({}));
         if (res.ok) setDetail(data.employee);
+        else setError(data.error ?? "Couldn't load this person's details");
+      } catch {
+        setError("Network error — check your connection and try again.");
       } finally {
         setLoading(false);
       }
@@ -52,10 +60,11 @@ function TeamMemberRow({ member }: { member: EmployeeDetails }) {
           </div>
         </div>
         <span className="text-xs text-accent dark:text-blue-300 shrink-0">
-          {loading ? "Loading…" : expanded ? "Hide" : "Details"}
+          <BusyLabel busy={loading} label="Loading…">{expanded ? "Hide" : "Details"}</BusyLabel>
         </span>
       </button>
 
+      {expanded && !detail && error && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
       {expanded && detail && (
         <div className="mt-3 pt-3 border-t border-black/5 dark:border-white/10 grid grid-cols-2 gap-3 text-sm">
           <DetailRow label="Department" value={detail.department} />

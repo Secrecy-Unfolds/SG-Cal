@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import TransactionFormModal from "@/components/accounting/TransactionFormModal";
 import type { AccountingTransactionRow } from "@/lib/accounting";
@@ -15,7 +15,8 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import { AnimatePresence } from "motion/react";
 
 export default function TransactionsListClient({
   transactions,
@@ -52,16 +53,12 @@ export default function TransactionsListClient({
   // before this component ever sees them (see redactPayrollTransactionsForViewer).
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [decidingId, setDecidingId] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useCloseOnEscape(() => {
-    if (!working && decidingId !== null) setDecidingId(null);
-  });
 
   const pendingCount = useMemo(() => transactions.filter((t) => t.status === "pending").length, [transactions]);
 
@@ -112,7 +109,9 @@ export default function TransactionsListClient({
         return;
       }
       setDeletingId(null);
-      router.refresh();
+      router.refresh("Transaction deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -134,7 +133,10 @@ export default function TransactionsListClient({
         return;
       }
       setDecidingId(null);
-      router.refresh();
+      if (status === "approved") router.refresh("Expense approved");
+      else router.refresh("Expense rejected", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -286,34 +288,45 @@ export default function TransactionsListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <TransactionFormModal
-          financialAccounts={financialAccounts}
-          projects={projects}
-          departments={departments}
-          myDepartmentId={myDepartmentId}
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <TransactionFormModal
+            financialAccounts={financialAccounts}
+            projects={projects}
+            departments={departments}
+            myDepartmentId={myDepartmentId}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Transaction added");
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {deletingTransaction && (
-        <ConfirmModal
-          title="Delete transaction"
-          message={`Delete "${deletingTransaction.description || deletingTransaction.category || "this transaction"}"?`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeletingId(null)}
-        />
-      )}
+      <AnimatePresence>
+        {deletingTransaction && (
+          <ConfirmModal
+            title="Delete transaction"
+            message={`Delete "${deletingTransaction.description || deletingTransaction.category || "this transaction"}"?`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeletingId(null)}
+          />
+        )}
+      </AnimatePresence>
 
-      {decidingId !== null && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-          <div className="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4">
+      <AnimatePresence>
+        {decidingId !== null && (
+          <ModalShell
+            onClose={() => {
+              if (!working) setDecidingId(null);
+            }}
+            width="max-w-sm"
+            scroll={false}
+          >
             <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">Decide expense</h2>
             <p className="text-sm text-black/60 dark:text-white/60">Approve or reject this pending expense.</p>
             <div className="flex justify-end gap-2 pt-2">
@@ -347,9 +360,9 @@ export default function TransactionsListClient({
                 </button>
               </span>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalShell>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

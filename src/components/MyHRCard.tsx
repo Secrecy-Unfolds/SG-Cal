@@ -16,6 +16,8 @@ import {
 import type { FacilityRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { formatMuscatDateTime, toMuscatDateInput } from "@/lib/time";
+import { AnimatePresence } from "motion/react";
+import { HudLoader } from "@/components/hud/Spinner";
 
 export default function MyHRCard({ userId }: { userId: number }) {
   const [employee, setEmployee] = useState<EmployeeDetails | null>(null);
@@ -31,9 +33,17 @@ export default function MyHRCard({ userId }: { userId: number }) {
   const [cancelingRequest, setCancelingRequest] = useState<LeaveRequestRow | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The whole load didn't reach the server: show only that (with a retry),
+  // not the empty sections, which would read as "no attendance/leave".
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  async function loadAll() {
-    setLoading(true);
+  // quiet: refresh the data in place — no loading view (which would also
+  // unmount an open confirm dialog and its error) and no failure view.
+  async function loadAll(quiet = false) {
+    if (!quiet) {
+      setLoading(true);
+      setLoadFailed(false);
+    }
     try {
       const [empRes, reqRes, attRes, balRes, facRes] = await Promise.all([
         fetch(`/api/hr/employees/${userId}`),
@@ -55,8 +65,12 @@ export default function MyHRCard({ userId }: { userId: number }) {
       const loadedFacilities: FacilityRow[] = facRes.ok ? facData.facilities ?? [] : [];
       setFacilities(loadedFacilities);
       setCheckInFacilityId((prev) => (prev !== "" ? prev : empData.employee?.usual_facility_id ?? ""));
+    } catch {
+      // A single section failing just shows empty (handled above); this is
+      // the whole batch not reaching the server.
+      if (!quiet) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
 
@@ -83,6 +97,8 @@ export default function MyHRCard({ userId }: { userId: number }) {
         return;
       }
       await loadAll();
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -96,9 +112,14 @@ export default function MyHRCard({ userId }: { userId: number }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to check out");
+        // 409: already checked out (another tab) or no check-in any more —
+        // show today's real record under the message.
+        if (res.status === 409) loadAll(true);
         return;
       }
       await loadAll();
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -107,12 +128,22 @@ export default function MyHRCard({ userId }: { userId: number }) {
   async function handleCancelRequest() {
     if (!cancelingRequest) return;
     setWorking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/hr/leave-requests/${cancelingRequest.id}`, { method: "DELETE" });
-      if (res.ok) {
-        setCancelingRequest(null);
-        await loadAll();
+      if (!res.ok) {
+        // e.g. HR decided it in the meantime: "Only a pending request can be canceled".
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to cancel the request");
+        // 409/404: decided or removed meanwhile — refresh the list behind the
+        // dialog so Cancel reveals its real status.
+        if (res.status === 409 || res.status === 404) loadAll(true);
+        return;
       }
+      setCancelingRequest(null);
+      await loadAll();
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -121,7 +152,22 @@ export default function MyHRCard({ userId }: { userId: number }) {
   if (loading) {
     return (
       <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6">
-        <p className="text-sm text-black/40 dark:text-white/40">Loading…</p>
+        <HudLoader label="Loading" />
+      </HudFrame>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <HudFrame corners="all" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-6 space-y-3">
+        <p className="text-sm text-red-600 dark:text-red-400">Network error — check your connection and try again.</p>
+        <button
+          type="button"
+          onClick={() => loadAll()}
+          className="text-sm text-accent dark:text-blue-300 hover:underline"
+        >
+          Try again
+        </button>
       </HudFrame>
     );
   }
@@ -388,32 +434,37 @@ export default function MyHRCard({ userId }: { userId: number }) {
         )}
       </div>
 
-      {showRequestModal && (
-        <LeaveRequestModal
-          balance={balance}
-          holidays={holidays}
-          onClose={() => setShowRequestModal(false)}
-          onSaved={() => {
-            setShowRequestModal(false);
-            loadAll();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showRequestModal && (
+          <LeaveRequestModal
+            balance={balance}
+            holidays={holidays}
+            onClose={() => setShowRequestModal(false)}
+            onSaved={() => {
+              setShowRequestModal(false);
+              loadAll();
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {cancelingRequest && (
-        <ConfirmModal
-          title="Cancel leave request"
-          message={`Withdraw your request for ${formatDateOnly(cancelingRequest.start_date)}${
-            cancelingRequest.start_date !== cancelingRequest.end_date
-              ? ` – ${formatDateOnly(cancelingRequest.end_date)}`
-              : ""
-          }?`}
-          confirmLabel="Withdraw"
-          loading={working}
-          onConfirm={handleCancelRequest}
-          onCancel={() => setCancelingRequest(null)}
-        />
-      )}
+      <AnimatePresence>
+        {cancelingRequest && (
+          <ConfirmModal
+            title="Cancel leave request"
+            message={`Withdraw your request for ${formatDateOnly(cancelingRequest.start_date)}${
+              cancelingRequest.start_date !== cancelingRequest.end_date
+                ? ` – ${formatDateOnly(cancelingRequest.end_date)}`
+                : ""
+            }?`}
+            confirmLabel="Withdraw"
+            loading={working}
+            error={error}
+            onConfirm={handleCancelRequest}
+            onCancel={() => setCancelingRequest(null)}
+          />
+        )}
+      </AnimatePresence>
     </HudFrame>
   );
 }

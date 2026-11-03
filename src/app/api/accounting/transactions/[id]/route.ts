@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const existing = await getTransactionById(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (existing.status !== "pending") {
-    return NextResponse.json({ error: "Only a pending expense can be decided" }, { status: 400 });
+    return NextResponse.json({ error: "Only a pending expense can be decided" }, { status: 409 });
   }
 
   const body = await req.json().catch(() => null);

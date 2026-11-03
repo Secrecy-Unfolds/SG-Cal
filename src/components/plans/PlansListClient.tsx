@@ -1,33 +1,49 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import PlanFormModal from "@/components/plans/PlanFormModal";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
 import type { PlanRow } from "@/lib/plans";
 import type { PlanProgress } from "@/lib/planProgress";
 import type { PaginatedResult } from "@/lib/pagination";
-import { PLAN_TYPES, PLAN_TYPE_LABELS, type PlanType } from "@/lib/planDisplay";
+import { PLAN_TYPES, PLAN_TYPE_LABELS, planTypeFromParam, type PlanType } from "@/lib/planDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function PlansListClient({
   plans,
   initial,
   progressByPlan,
-  initialType,
   isAdmin,
 }: {
   plans: PlanRow[];
   initial: PaginatedResult<PlanRow>;
   progressByPlan: Record<number, PlanProgress>;
-  initialType: PlanType;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
-  const [activeType, setActiveType] = useState<PlanType>(initialType);
+  const router = useAppRouter();
+  // The open tab is the URL's `?type=`, the same param plans/page.tsx
+  // builds `initial` from, so a refresh (e.g. after creating an Idea on the
+  // Idea tab) re-renders the tab that's actually open. It used to be local
+  // state while the URL kept the default, and a refresh refilled the
+  // Strategy/Idea tab with Process plans.
+  const activeType = planTypeFromParam(useSearchParams().get("type"));
+
+  // A tab is a view of this page, not a navigation: replaceState (kept in
+  // step with useSearchParams since Next 14.1) changes the URL with no
+  // server round trip and no history entry; the list loads through
+  // useServerPagination's resetKey, as before.
+  function selectType(t: PlanType) {
+    const params = new URLSearchParams(window.location.search);
+    params.set("type", t);
+    window.history.replaceState(null, "", `?${params}`);
+  }
+
   const [showCreate, setShowCreate] = useState(false);
 
   // Admin's real paginated table hits GET /api/plans (Admin-level-only).
@@ -56,7 +72,7 @@ export default function PlansListClient({
 
   function afterChange() {
     setShowCreate(false);
-    router.refresh();
+    router.refresh("Plan created");
   }
 
   return (
@@ -78,7 +94,7 @@ export default function PlansListClient({
         {PLAN_TYPES.map((t) => (
           <button
             key={t}
-            onClick={() => setActiveType(t)}
+            onClick={() => selectType(t)}
             className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${
               activeType === t
                 ? "border-accent text-accent dark:text-blue-300"
@@ -133,9 +149,11 @@ export default function PlansListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {showCreate && (
-        <PlanFormModal defaultPlanType={activeType} onClose={() => setShowCreate(false)} onSaved={afterChange} onDeleted={afterChange} />
-      )}
+      <AnimatePresence>
+        {showCreate && (
+          <PlanFormModal defaultPlanType={activeType} onClose={() => setShowCreate(false)} onSaved={afterChange} onDeleted={afterChange} />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

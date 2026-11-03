@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import { PO_STATUSES, PO_STATUS_BADGE_CLASS, PO_STATUS_LABELS, type POStatus } from "@/lib/purchaseOrdersDisplay";
@@ -10,6 +10,7 @@ import { HudFrame } from "@/components/hud/HudFrame";
 import DeliveryDetailsModal from "@/components/procurement/DeliveryDetailsModal";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
 
 function firstOfMonth(): string {
   const now = new Date();
@@ -23,7 +24,7 @@ export default function PurchaseOrdersListClient({
   initial: PaginatedResult<PurchaseOrderRow>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingDelivery, setEditingDelivery] = useState<PurchaseOrderRow | null>(null);
@@ -62,7 +63,9 @@ export default function PurchaseOrdersListClient({
         setError(data.error ?? "Failed to update status");
         return;
       }
-      router.refresh();
+      router.refresh(`Purchase order marked ${PO_STATUS_LABELS[status].toLowerCase()}`);
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setUpdatingId(null);
     }
@@ -197,16 +200,18 @@ export default function PurchaseOrdersListClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && editingDelivery && (
-        <DeliveryDetailsModal
-          po={editingDelivery}
-          onClose={() => setEditingDelivery(null)}
-          onSaved={() => {
-            setEditingDelivery(null);
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && editingDelivery && (
+          <DeliveryDetailsModal
+            po={editingDelivery}
+            onClose={() => setEditingDelivery(null)}
+            onSaved={() => {
+              setEditingDelivery(null);
+              router.refresh("Delivery details saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

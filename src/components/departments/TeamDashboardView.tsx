@@ -14,18 +14,23 @@ function Field({ label, value }: { label: string; value: string }) {
 export default function TeamDashboardView({
   team,
   project,
+  canOpenProject,
 }: {
   team: TeamRow;
   project: ProjectRow;
+  // A Team Lead / member can't open the Project above (lib/dashboardAccess.ts).
+  canOpenProject: boolean;
 }) {
   return (
     <div>
-      <Link
-        href={`/departments/${project.department_id}/projects/${project.id}`}
-        className="text-xs text-accent dark:text-blue-300 hover:underline"
-      >
-        ← Back to {project.name}
-      </Link>
+      {canOpenProject && (
+        <Link
+          href={`/departments/${project.department_id}/projects/${project.id}`}
+          className="text-xs text-accent dark:text-blue-300 hover:underline"
+        >
+          ← Back to {project.name}
+        </Link>
+      )}
       <PageHeader label={`TEAM · ${project.name.toUpperCase()}`} title={team.name} />
 
       <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 mb-6 bg-white dark:bg-neutral-900">

@@ -19,6 +19,7 @@ import type { DepartmentOption } from "@/components/organization/DepartmentPicke
 import type { UserRole } from "@/lib/users";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
+import TabFade from "@/components/hud/TabFade";
 
 type SubTab = "transactions" | "budgets" | "recurringExpenses" | "recurringIncome" | "accounts" | "closedPeriods";
 
@@ -82,38 +83,40 @@ export default function LedgerPanel({
         onChange={setSubTab}
       />
 
-      {subTab === "transactions" && (
-        <TransactionsListClient
-          transactions={transactions}
-          initialPage={transactionsPage}
-          financialAccounts={financialAccounts}
-          projects={projects}
-          departments={departments}
-          myDepartmentId={myDepartmentId}
-          baseCurrency={baseCurrency}
-          exchangeRateSnapshot={exchangeRateSnapshot}
-          actorRole={actorRole}
-          isAdmin={isAdmin}
-        />
-      )}
-      {subTab === "budgets" && (
-        <ExpenseBudgetsClient
-          budgets={expenseBudgets}
-          initialPage={expenseBudgetsPage}
-          projects={projects}
-          baseCurrency={baseCurrency}
-          exchangeRateSnapshot={exchangeRateSnapshot}
-          isAdmin={isAdmin}
-        />
-      )}
-      {subTab === "recurringExpenses" && (
-        <RecurringExpensesClient initial={recurringExpenses} projects={projects} isAdmin={isAdmin} />
-      )}
-      {subTab === "recurringIncome" && (
-        <RecurringIncomeClient initial={recurringIncome} projects={projects} isAdmin={isAdmin} />
-      )}
-      {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} isAdmin={isAdmin} />}
-      {subTab === "closedPeriods" && <ClosedPeriodsClient initial={closedPeriods} actorRole={actorRole} />}
+      <TabFade tabKey={subTab}>
+        {subTab === "transactions" && (
+          <TransactionsListClient
+            transactions={transactions}
+            initialPage={transactionsPage}
+            financialAccounts={financialAccounts}
+            projects={projects}
+            departments={departments}
+            myDepartmentId={myDepartmentId}
+            baseCurrency={baseCurrency}
+            exchangeRateSnapshot={exchangeRateSnapshot}
+            actorRole={actorRole}
+            isAdmin={isAdmin}
+          />
+        )}
+        {subTab === "budgets" && (
+          <ExpenseBudgetsClient
+            budgets={expenseBudgets}
+            initialPage={expenseBudgetsPage}
+            projects={projects}
+            baseCurrency={baseCurrency}
+            exchangeRateSnapshot={exchangeRateSnapshot}
+            isAdmin={isAdmin}
+          />
+        )}
+        {subTab === "recurringExpenses" && (
+          <RecurringExpensesClient initial={recurringExpenses} projects={projects} isAdmin={isAdmin} />
+        )}
+        {subTab === "recurringIncome" && (
+          <RecurringIncomeClient initial={recurringIncome} projects={projects} isAdmin={isAdmin} />
+        )}
+        {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} isAdmin={isAdmin} />}
+        {subTab === "closedPeriods" && <ClosedPeriodsClient initial={closedPeriods} actorRole={actorRole} />}
+      </TabFade>
     </div>
   );
 }

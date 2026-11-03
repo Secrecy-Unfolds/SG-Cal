@@ -1,6 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import { HudFrame } from "./HudFrame";
+import CountUp from "./CountUp";
 
+// A server component; only the value goes through the client CountUp
+// (numbers count up when the tile appears). tabular-nums keeps the digits
+// one width, so the text doesn't jitter while it counts.
 export default function StatTile({
   icon: Icon,
   value,
@@ -19,7 +23,9 @@ export default function StatTile({
         <Icon size={18} />
       </div>
       <div className="min-w-0">
-        <div className="text-lg font-semibold leading-tight truncate">{value}</div>
+        <div className="text-lg font-semibold leading-tight truncate tabular-nums">
+          <CountUp value={String(value)} />
+        </div>
         <div className="text-xs text-black/50 dark:text-white/50 truncate">{label}</div>
       </div>
     </HudFrame>

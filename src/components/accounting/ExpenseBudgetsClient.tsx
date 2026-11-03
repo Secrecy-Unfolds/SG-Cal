@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import ExpenseBudgetFormModal from "@/components/accounting/ExpenseBudgetFormModal";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function ExpenseBudgetsClient({
   budgets,
@@ -31,11 +32,13 @@ export default function ExpenseBudgetsClient({
   exchangeRateSnapshot: ExchangeRateSnapshot;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<ExpenseBudgetRow | null>(null);
   const [deleting, setDeleting] = useState<ExpenseBudgetRow | null>(null);
   const [working, setWorking] = useState(false);
+  // Why the delete failed, shown in the confirm dialog.
+  const [error, setError] = useState<string | null>(null);
 
   const totalsByCurrency = useMemo(() => {
     const map = new Map<string, { budgeted: number; actual: number }>();
@@ -78,12 +81,18 @@ export default function ExpenseBudgetsClient({
   async function handleDelete() {
     if (!deleting) return;
     setWorking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/expense-budgets/${deleting.id}`, { method: "DELETE" });
-      if (res.ok) {
-        setDeleting(null);
-        router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? "Failed to delete expense budget");
+        return;
       }
+      setDeleting(null);
+      router.refresh("Expense budget deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -190,37 +199,44 @@ export default function ExpenseBudgetsClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreate && (
-        <ExpenseBudgetFormModal
-          projects={projects}
-          onClose={() => setShowCreate(false)}
-          onSaved={() => {
-            setShowCreate(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editing && (
-        <ExpenseBudgetFormModal
-          budget={editing}
-          projects={projects}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete budget"
-          message={`Delete the "${deleting.category}" budget?`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreate && (
+          <ExpenseBudgetFormModal
+            projects={projects}
+            onClose={() => setShowCreate(false)}
+            onSaved={() => {
+              setShowCreate(false);
+              router.refresh("Expense budget added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editing && (
+          <ExpenseBudgetFormModal
+            budget={editing}
+            projects={projects}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Expense budget saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete budget"
+            message={`Delete the "${deleting.category}" budget?`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

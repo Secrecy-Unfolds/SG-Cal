@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import ProductFormModal, { ProductData } from "@/components/procurement/ProductFormModal";
 import VendorFormModal, { ProductVendorData } from "@/components/procurement/VendorFormModal";
@@ -19,6 +19,8 @@ import {
   RFQ_STATUS_LABELS,
   type RfqStatus,
 } from "@/lib/procurementDisplay";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -58,7 +60,7 @@ export default function ProductDetailClient({
   departments: DepartmentOption[];
   myDepartmentId: number | null;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [editingProduct, setEditingProduct] = useState(false);
   const [vendorModal, setVendorModal] = useState<
     { mode: "closed" } | { mode: "add" } | { mode: "edit"; vendor: ProductVendorData }
@@ -85,7 +87,7 @@ export default function ProductDetailClient({
         setError(data.error ?? "Failed to delete product");
         return;
       }
-      router.push("/procurement");
+      router.push("/procurement", "Product deleted", "neutral");
       router.refresh();
     } catch {
       setError("Network error — check your connection and try again.");
@@ -104,7 +106,7 @@ export default function ProductDetailClient({
         setError(data.error ?? "Failed to remove vendor");
         return;
       }
-      router.refresh();
+      router.refresh("Vendor removed", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -144,7 +146,7 @@ export default function ProductDetailClient({
         setError(data.error ?? "Failed to update preferred vendor");
         return;
       }
-      router.refresh();
+      router.refresh("Preferred vendor set");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -162,7 +164,7 @@ export default function ProductDetailClient({
         setError(data.error ?? "Failed to send RFQ");
         return;
       }
-      router.refresh();
+      router.refresh("RFQ sent");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -184,7 +186,9 @@ export default function ProductDetailClient({
         setError(data.error ?? "Failed to update RFQ status");
         return;
       }
-      router.refresh();
+      if (status === "quoted") router.refresh("RFQ marked quoted");
+      else if (status === "declined") router.refresh("RFQ marked declined", "neutral");
+      else router.refresh("RFQ updated");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -263,7 +267,7 @@ export default function ProductDetailClient({
                   disabled={deleting}
                   className="btn-skew border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 px-4 py-2 text-sm font-medium disabled:opacity-50"
                 >
-                  {deleting ? "Deleting..." : "Delete"}
+                  <BusyLabel busy={deleting} label="Deleting...">Delete</BusyLabel>
                 </button>
               </span>
               {!product.project_id && (
@@ -278,7 +282,7 @@ export default function ProductDetailClient({
                   title={!product.preferred_vendor_id ? "Mark a vendor preferred first" : undefined}
                   className="btn-skew border border-black/10 dark:border-white/10 px-4 py-2 text-sm font-medium hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-40"
                 >
-                  {sendingToProcurement ? "Sending..." : "Send to Procurement"}
+                  <BusyLabel busy={sendingToProcurement} label="Sending...">Send to Procurement</BusyLabel>
                 </button>
               </span>
             </div>
@@ -491,82 +495,94 @@ export default function ProductDetailClient({
         </div>
       )}
 
-      {showEvaluation && (
-        <VendorEvaluationModal
-          vendors={vendors}
-          preferredVendorId={product.preferred_vendor_id}
-          onClose={() => setShowEvaluation(false)}
-          onMarkPreferred={(vendor) => {
-            setShowEvaluation(false);
-            handleSetPreferred(vendor.id, vendor.vendor_id);
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {showEvaluation && (
+          <VendorEvaluationModal
+            vendors={vendors}
+            preferredVendorId={product.preferred_vendor_id}
+            onClose={() => setShowEvaluation(false)}
+            onMarkPreferred={(vendor) => {
+              setShowEvaluation(false);
+              handleSetPreferred(vendor.id, vendor.vendor_id);
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {editingProduct && (
-        <ProductFormModal
-          product={product}
-          onClose={() => setEditingProduct(false)}
-          onSaved={() => {
-            setEditingProduct(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {vendorModal.mode === "add" && (
-        <VendorFormModal
-          productId={product.id}
-          existingVendorIds={vendors.map((v) => v.vendor_id)}
-          onClose={() => setVendorModal({ mode: "closed" })}
-          onSaved={() => {
-            setVendorModal({ mode: "closed" });
-            router.refresh();
-          }}
-        />
-      )}
-      {vendorModal.mode === "edit" && (
-        <VendorFormModal
-          productId={product.id}
-          existingVendorIds={vendors.map((v) => v.vendor_id)}
-          vendorLink={vendorModal.vendor}
-          onClose={() => setVendorModal({ mode: "closed" })}
-          onSaved={() => {
-            setVendorModal({ mode: "closed" });
-            router.refresh();
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {editingProduct && (
+          <ProductFormModal
+            product={product}
+            onClose={() => setEditingProduct(false)}
+            onSaved={() => {
+              setEditingProduct(false);
+              router.refresh("Product saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {vendorModal.mode === "add" && (
+          <VendorFormModal
+            productId={product.id}
+            existingVendorIds={vendors.map((v) => v.vendor_id)}
+            onClose={() => setVendorModal({ mode: "closed" })}
+            onSaved={() => {
+              setVendorModal({ mode: "closed" });
+              router.refresh("Vendor added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {vendorModal.mode === "edit" && (
+          <VendorFormModal
+            productId={product.id}
+            existingVendorIds={vendors.map((v) => v.vendor_id)}
+            vendorLink={vendorModal.vendor}
+            onClose={() => setVendorModal({ mode: "closed" })}
+            onSaved={() => {
+              setVendorModal({ mode: "closed" });
+              router.refresh("Vendor saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {confirmingDeleteProduct && (
-        <ConfirmModal
-          title="Delete product"
-          message={
-            vendors.length > 0
-              ? `Delete "${product.name}"? This also drops its ${vendors.length} linked vendor comparison${
-                  vendors.length === 1 ? "" : "s"
-                }${product.preferred_vendor_id ? " — including its preferred vendor" : ""}. This can't be undone.`
-              : `Delete "${product.name}"? This can't be undone.`
-          }
-          confirmLabel="Delete"
-          loading={deleting}
-          onConfirm={handleDeleteProduct}
-          onCancel={() => setConfirmingDeleteProduct(false)}
-        />
-      )}
-      {confirmingRemoveVendor && (
-        <ConfirmModal
-          title={confirmingRemoveVendor.vendor_id === product.preferred_vendor_id ? "Remove preferred vendor" : "Remove vendor"}
-          message={
-            confirmingRemoveVendor.vendor_id === product.preferred_vendor_id
-              ? `"${confirmingRemoveVendor.name}" is this product's preferred vendor. Removing it will clear that preference — the vendor itself isn't deleted, just its link to this product.`
-              : `Remove "${confirmingRemoveVendor.name}" from this product? The vendor itself isn't deleted, just its link to this product.`
-          }
-          confirmLabel="Remove"
-          loading={busyVendorId === confirmingRemoveVendor.id}
-          onConfirm={() => handleDeleteVendor(confirmingRemoveVendor)}
-          onCancel={() => setConfirmingRemoveVendor(null)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmingDeleteProduct && (
+          <ConfirmModal
+            title="Delete product"
+            message={
+              vendors.length > 0
+                ? `Delete "${product.name}"? This also drops its ${vendors.length} linked vendor comparison${
+                    vendors.length === 1 ? "" : "s"
+                  }${product.preferred_vendor_id ? " — including its preferred vendor" : ""}. This can't be undone.`
+                : `Delete "${product.name}"? This can't be undone.`
+            }
+            confirmLabel="Delete"
+            loading={deleting}
+            onConfirm={handleDeleteProduct}
+            onCancel={() => setConfirmingDeleteProduct(false)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {confirmingRemoveVendor && (
+          <ConfirmModal
+            title={confirmingRemoveVendor.vendor_id === product.preferred_vendor_id ? "Remove preferred vendor" : "Remove vendor"}
+            message={
+              confirmingRemoveVendor.vendor_id === product.preferred_vendor_id
+                ? `"${confirmingRemoveVendor.name}" is this product's preferred vendor. Removing it will clear that preference — the vendor itself isn't deleted, just its link to this product.`
+                : `Remove "${confirmingRemoveVendor.name}" from this product? The vendor itself isn't deleted, just its link to this product.`
+            }
+            confirmLabel="Remove"
+            loading={busyVendorId === confirmingRemoveVendor.id}
+            onConfirm={() => handleDeleteVendor(confirmingRemoveVendor)}
+            onCancel={() => setConfirmingRemoveVendor(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

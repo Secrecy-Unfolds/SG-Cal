@@ -2,10 +2,12 @@ import { query } from "@/lib/db";
 import { formatJobTitle, type OrgChartNode, type StructuralKey } from "@/lib/orgDisplay";
 
 // The reporting chain (docs/org-structure-plan.md, "Reporting chain"), derived
-// from Department / Project / Team structure — never stored per person except a
-// Director's Chief Officer:
+// from Department / Project / Team structure — never stored per person:
 //   CEO -> (nobody)                       Chief Officer -> the CEO
-//   Director -> reports_to_id (their Chief Officer)
+//   Director -> the Chief Officer over the Departments they direct (a
+//     Department's chief_officer position, held by one person) — 0.4.34;
+//     employee_details.reports_to_id used to be picked by hand and is no
+//     longer read
 //   a Department's Manager -> that Department's Director
 //   a Team Lead -> the Head of the Team's Project
 //   a Project Head -> the Manager of the Project's Department
@@ -24,10 +26,14 @@ type Person = {
   titleQualified: boolean;
   departmentId: number | null;
   departmentName: string | null;
-  reportsToId: number | null;
+  // Only meaningful for a Chief Officer: which of the four CHIEF_OFFICERS
+  // positions they hold.
+  position: string;
 };
 
-export type Department = { id: number; managerId: number | null; directorId: number | null };
+// `chiefOfficer` = the CHIEF_OFFICERS position title this Department reports
+// up to (departments.chief_officer).
+export type Department = { id: number; managerId: number | null; directorId: number | null; chiefOfficer: string | null };
 export type ProjectNode = { id: number; departmentId: number; headId: number | null };
 export type TeamNode = { id: number; projectId: number; leadId: number | null };
 
@@ -67,19 +73,19 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
       title_qualified: boolean | null;
       department_id: number | null;
       department_name: string | null;
-      reports_to_id: number | null;
+      position: string | null;
     }>(
       `SELECT u.id, u.username, jt.structural_key AS title_key, jt.name AS title_name,
               jt.qualified_by_department AS title_qualified,
-              ed.department_id, d.name AS department_name, ed.reports_to_id
+              ed.department_id, d.name AS department_name, ed.position
        FROM users u
        LEFT JOIN employee_details ed ON ed.user_id = u.id
        LEFT JOIN job_titles jt ON jt.id = ed.job_title_id
        LEFT JOIN departments d ON d.id = ed.department_id
        ORDER BY u.username ASC`
     ),
-    query<{ id: number; manager_id: number | null; director_id: number | null }>(
-      `SELECT id, manager_id, director_id FROM departments`
+    query<{ id: number; manager_id: number | null; director_id: number | null; chief_officer: string | null }>(
+      `SELECT id, manager_id, director_id, chief_officer FROM departments ORDER BY id ASC`
     ),
     query<{ id: number; department_id: number; project_head_id: number | null }>(
       `SELECT id, department_id, project_head_id FROM projects ORDER BY id ASC`
@@ -101,11 +107,14 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
       titleQualified: !!r.title_qualified,
       departmentId: r.department_id,
       departmentName: r.department_name,
-      reportsToId: r.reports_to_id,
+      position: r.position ?? "",
     });
   }
   const departments = new Map<number, Department>(
-    deptRes.rows.map((d) => [d.id, { id: d.id, managerId: d.manager_id, directorId: d.director_id }])
+    deptRes.rows.map((d) => [
+      d.id,
+      { id: d.id, managerId: d.manager_id, directorId: d.director_id, chiefOfficer: d.chief_officer },
+    ])
   );
 
   const projects = new Map<number, ProjectNode>(
@@ -149,6 +158,24 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
   const managerOf = new Map<number, Department>(); // manager user id -> their department
   for (const d of departments.values()) if (d.managerId !== null) managerOf.set(d.managerId, d);
 
+  // A Director's Chief Officer comes from the structure (docs/company-
+  // hierarchy.md: Chief Officer -> Directors -> Departments): the position
+  // their Departments report up to, and whoever holds it (one person per
+  // position, lib/org.ts). By lowest Department id if their Departments
+  // somehow disagree; nobody if they direct none or the seat is empty.
+  const holderOfPosition = new Map<string, number>();
+  for (const p of people.values()) {
+    if (p.titleKey === "chief_officer" && p.position && !holderOfPosition.has(p.position)) {
+      holderOfPosition.set(p.position, p.id);
+    }
+  }
+  const chiefOfficerOfDirector = (directorId: number): number | null => {
+    for (const d of departments.values()) {
+      if (d.directorId === directorId && d.chiefOfficer) return holderOfPosition.get(d.chiefOfficer) ?? null;
+    }
+    return null;
+  };
+
   const boss = new Map<number, number | null>();
   for (const p of people.values()) {
     let bossId: number | null = null;
@@ -157,7 +184,7 @@ export async function loadOrgSnapshot(): Promise<OrgSnapshot> {
     } else if (p.titleKey === "chief_officer") {
       bossId = ceoId;
     } else if (p.titleKey === "director") {
-      bossId = p.reportsToId;
+      bossId = chiefOfficerOfDirector(p.id);
     } else if (managerOf.has(p.id)) {
       bossId = managerOf.get(p.id)!.directorId;
     } else if (teamOfLead.has(p.id)) {

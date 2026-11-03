@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import type { PublicHoliday } from "@/lib/hrDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent dark:[color-scheme:dark]";
@@ -24,7 +26,7 @@ export default function PublicHolidaysClient({
   initial: PaginatedResult<PublicHoliday>;
   readOnly?: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [name, setName] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -73,7 +75,7 @@ export default function PublicHolidaysClient({
       setName("");
       setFromDate("");
       setToDate("");
-      router.refresh();
+      router.refresh("Holiday added");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -91,7 +93,9 @@ export default function PublicHolidaysClient({
         return;
       }
       setConfirmingDelete(null);
-      router.refresh();
+      router.refresh("Holiday deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setDeleting(false);
     }
@@ -135,7 +139,7 @@ export default function PublicHolidaysClient({
             disabled={saving}
             className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
           >
-            {saving ? "Adding..." : "+ Add"}
+            <BusyLabel busy={saving} label="Adding...">+ Add</BusyLabel>
           </button>
         </span>
       </form>
@@ -170,16 +174,19 @@ export default function PublicHolidaysClient({
         </div>
       )}
 
-      {confirmingDelete && (
-        <ConfirmModal
-          title="Remove holiday"
-          message={`Remove ${confirmingDelete.name} on ${formatDateOnly(confirmingDelete.holiday_date)}? It will count as a normal working day for leave again.`}
-          confirmLabel="Remove"
-          loading={deleting}
-          onConfirm={() => handleDelete(confirmingDelete)}
-          onCancel={() => setConfirmingDelete(null)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Remove holiday"
+            message={`Remove ${confirmingDelete.name} on ${formatDateOnly(confirmingDelete.holiday_date)}? It will count as a normal working day for leave again.`}
+            confirmLabel="Remove"
+            loading={deleting}
+            error={error}
+            onConfirm={() => handleDelete(confirmingDelete)}
+            onCancel={() => setConfirmingDelete(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

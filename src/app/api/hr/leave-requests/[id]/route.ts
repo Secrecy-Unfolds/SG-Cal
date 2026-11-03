@@ -25,6 +25,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const existing = await getLeaveRequestById(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Same rule as requisitions: a decision is final. 409 = stale page
+  // (another admin decided it, or the employee canceled), which also makes
+  // AppShell reload the list (lib/staleWrite.ts).
+  if (existing.status !== "pending") {
+    return NextResponse.json({ error: "Only a pending request can be decided" }, { status: 409 });
+  }
 
   const body = await req.json().catch(() => null);
   const status = body?.status;
@@ -33,7 +39,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   const request = await decideLeaveRequest(id, { status, decidedBy: session.uid });
-  if (!request) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // null: decided (or canceled) by someone else between the check above and
+  // the update — the conditional UPDATE made sure only one decision landed.
+  if (!request) return NextResponse.json({ error: "Only a pending request can be decided" }, { status: 409 });
 
   const recipients = await getEmailsByIds([request.user_id]);
   const { subject, html } = leaveRequestDecidedEmail(request, session.username);
@@ -57,7 +65,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: "You can only cancel your own request" }, { status: 403 });
   }
   if (existing.status !== "pending") {
-    return NextResponse.json({ error: "Only a pending request can be canceled" }, { status: 400 });
+    return NextResponse.json({ error: "Only a pending request can be canceled" }, { status: 409 });
   }
 
   await deleteLeaveRequest(id);

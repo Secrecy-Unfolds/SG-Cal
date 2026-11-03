@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import AttendanceRecordModal from "@/components/hr/AttendanceRecordModal";
 import type { AttendanceRecordRow } from "@/lib/hr";
@@ -9,6 +9,7 @@ import { formatMuscatDateTime } from "@/lib/time";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
 
 // Employees' attendance, with Admin-level add / edit / remove. A day with no
 // record is an absence, so "Remove" is how someone is marked absent.
@@ -21,7 +22,7 @@ export default function AttendanceAdminClient({
   employees: { id: number; username: string }[];
   readOnly?: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const params = new URLSearchParams({ scope: "all", page: String(page), pageSize: String(pageSize) });
@@ -49,7 +50,7 @@ export default function AttendanceAdminClient({
   function afterChange() {
     setShowAdd(false);
     setEditing(null);
-    router.refresh();
+    router.refresh("Attendance saved");
   }
 
   async function handleRemove() {
@@ -64,7 +65,7 @@ export default function AttendanceAdminClient({
         return;
       }
       setRemoving(null);
-      router.refresh();
+      router.refresh("Attendance record removed", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -153,27 +154,34 @@ export default function AttendanceAdminClient({
         </>
       )}
 
-      {!readOnly && showAdd && <AttendanceRecordModal employees={employees} onClose={() => setShowAdd(false)} onSaved={afterChange} />}
-      {editing && (
-        <AttendanceRecordModal
-          employees={employees}
-          record={editing}
-          onClose={() => setEditing(null)}
-          onSaved={afterChange}
-        />
-      )}
-      {removing && (
-        <ConfirmModal
-          title="Remove attendance"
-          message={`Remove ${removing.username}'s record for ${formatDateOnly(
-            removing.work_date
-          )}? That day will show as absent (no attendance recorded), and they'll be emailed.`}
-          confirmLabel="Remove"
-          loading={working}
-          onConfirm={handleRemove}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
+      <AnimatePresence>
+        {!readOnly && showAdd && <AttendanceRecordModal employees={employees} onClose={() => setShowAdd(false)} onSaved={afterChange} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editing && (
+          <AttendanceRecordModal
+            employees={employees}
+            record={editing}
+            onClose={() => setEditing(null)}
+            onSaved={afterChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {removing && (
+          <ConfirmModal
+            title="Remove attendance"
+            message={`Remove ${removing.username}'s record for ${formatDateOnly(
+              removing.work_date
+            )}? That day will show as absent (no attendance recorded), and they'll be emailed.`}
+            confirmLabel="Remove"
+            loading={working}
+            error={error}
+            onConfirm={handleRemove}
+            onCancel={() => setRemoving(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

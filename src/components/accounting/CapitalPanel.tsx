@@ -14,6 +14,7 @@ import type { ProjectWithTeams } from "@/lib/projects";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
+import TabFade from "@/components/hud/TabFade";
 
 type SubTab = "entries" | "budgets" | "investors" | "government";
 
@@ -69,32 +70,34 @@ export default function CapitalPanel({
         onChange={setSubTab}
       />
 
-      {subTab === "entries" && (
-        <CapitalLedgerClient
-          entries={capitalEntries}
-          initialPage={capitalEntriesPage}
-          baseCurrency={baseCurrency}
-          exchangeRateSnapshot={exchangeRateSnapshot}
-          isAdmin={isAdmin}
-        />
-      )}
-      {subTab === "budgets" && (
-        <CapitalBudgetsClient
-          budgets={capitalBudgets}
-          initialPage={capitalBudgetsPage}
-          products={products}
-          projects={projects}
-          baseCurrency={baseCurrency}
-          exchangeRateSnapshot={exchangeRateSnapshot}
-          isAdmin={isAdmin}
-        />
-      )}
-      {subTab === "investors" && (
-        <InvestorsClient initial={investors} investments={investments} payouts={payouts} isAdmin={isAdmin} />
-      )}
-      {subTab === "government" && (
-        <GovernmentSupportClient initial={governmentSupporters} records={governmentSupport} isAdmin={isAdmin} />
-      )}
+      <TabFade tabKey={subTab}>
+        {subTab === "entries" && (
+          <CapitalLedgerClient
+            entries={capitalEntries}
+            initialPage={capitalEntriesPage}
+            baseCurrency={baseCurrency}
+            exchangeRateSnapshot={exchangeRateSnapshot}
+            isAdmin={isAdmin}
+          />
+        )}
+        {subTab === "budgets" && (
+          <CapitalBudgetsClient
+            budgets={capitalBudgets}
+            initialPage={capitalBudgetsPage}
+            products={products}
+            projects={projects}
+            baseCurrency={baseCurrency}
+            exchangeRateSnapshot={exchangeRateSnapshot}
+            isAdmin={isAdmin}
+          />
+        )}
+        {subTab === "investors" && (
+          <InvestorsClient initial={investors} investments={investments} payouts={payouts} isAdmin={isAdmin} />
+        )}
+        {subTab === "government" && (
+          <GovernmentSupportClient initial={governmentSupporters} records={governmentSupport} isAdmin={isAdmin} />
+        )}
+      </TabFade>
     </div>
   );
 }

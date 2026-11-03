@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import EditVendorModal from "@/components/procurement/EditVendorModal";
 import VendorDocumentsPanel from "@/components/procurement/VendorDocumentsPanel";
@@ -10,6 +10,8 @@ import type { VendorWithProductsRow } from "@/lib/procurement";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 export default function VendorsListClient({
   initial,
@@ -18,7 +20,7 @@ export default function VendorsListClient({
   initial: PaginatedResult<VendorWithProductsRow>;
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [editing, setEditing] = useState<VendorWithProductsRow | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export default function VendorsListClient({
         setError(data.error ?? "Failed to delete vendor");
         return;
       }
-      router.refresh();
+      router.refresh("Vendor deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -120,7 +122,7 @@ export default function VendorsListClient({
                       disabled={deletingId === v.id}
                       className="text-xs btn-skew border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 px-3 py-1.5 disabled:opacity-50"
                     >
-                      {deletingId === v.id ? "Deleting..." : "Delete"}
+                      <BusyLabel busy={deletingId === v.id} label="Deleting...">Delete</BusyLabel>
                     </button>
                   </span>
                 </div>
@@ -150,32 +152,36 @@ export default function VendorsListClient({
       </div>
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {editing && (
-        <EditVendorModal
-          vendor={editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {confirmingDelete && (
-        <ConfirmModal
-          title="Delete vendor"
-          message={`Delete "${confirmingDelete.name}"? ${
-            confirmingDelete.products.length === 0
-              ? "It isn't linked to any products."
-              : `It will be removed from ${confirmingDelete.products.length} product${
-                  confirmingDelete.products.length === 1 ? "" : "s"
-                }.`
-          }`}
-          confirmLabel="Delete"
-          loading={deletingId === confirmingDelete.id}
-          onConfirm={() => handleDelete(confirmingDelete)}
-          onCancel={() => setConfirmingDelete(null)}
-        />
-      )}
+      <AnimatePresence>
+        {editing && (
+          <EditVendorModal
+            vendor={editing}
+            onClose={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              router.refresh("Vendor saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Delete vendor"
+            message={`Delete "${confirmingDelete.name}"? ${
+              confirmingDelete.products.length === 0
+                ? "It isn't linked to any products."
+                : `It will be removed from ${confirmingDelete.products.length} product${
+                    confirmingDelete.products.length === 1 ? "" : "s"
+                  }.`
+            }`}
+            confirmLabel="Delete"
+            loading={deletingId === confirmingDelete.id}
+            onConfirm={() => handleDelete(confirmingDelete)}
+            onCancel={() => setConfirmingDelete(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

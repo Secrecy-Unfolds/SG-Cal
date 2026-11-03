@@ -15,6 +15,14 @@ export function isPlanType(value: unknown): value is PlanType {
   return PLAN_TYPES.includes(value as PlanType);
 }
 
+// /plans's open tab, from its `?type=` (Process when missing or unknown).
+// The one rule for both plans/page.tsx (which type's first page it loads)
+// and PlansListClient (which tab shows as open) — they must agree, or a
+// refresh fills one tab with another type's plans.
+export function planTypeFromParam(value: string | null | undefined): PlanType {
+  return isPlanType(value) ? value : "process";
+}
+
 // done/not-done plus Blocked/Skipped/N/A (confirmed 2026-09-18/19) —
 // Skipped/N/A satisfy downstream prerequisites but are excluded from the
 // progress percentage (see lib/planSteps.ts / lib/planProgress.ts).

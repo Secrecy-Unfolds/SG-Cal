@@ -1,23 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import type { ErrorReportRow } from "@/lib/errorReports";
 import { formatMuscatDateTime } from "@/lib/time";
 
 export default function ErrorReportsPanel({ reports }: { reports: ErrorReportRow[] }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [workingId, setWorkingId] = useState<number | null>(null);
+  // A failed resolve/ignore, shown under that report's buttons.
+  const [error, setError] = useState<{ id: number; message: string } | null>(null);
 
   async function setStatus(id: number, status: "resolved" | "ignored") {
     setWorkingId(id);
+    setError(null);
     try {
       const res = await fetch(`/api/error-reports/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      if (res.ok) router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError({ id, message: data.error ?? "Failed to update the report" });
+        return;
+      }
+      if (status === "resolved") router.refresh("Report resolved");
+      else router.refresh("Report ignored", "neutral");
+    } catch {
+      setError({ id, message: "Network error — check your connection and try again." });
     } finally {
       setWorkingId(null);
     }
@@ -60,6 +71,7 @@ export default function ErrorReportsPanel({ reports }: { reports: ErrorReportRow
               Ignore
             </button>
           </div>
+          {error?.id === r.id && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{error.message}</p>}
         </div>
       ))}
     </div>

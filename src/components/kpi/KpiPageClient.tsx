@@ -8,6 +8,7 @@ import KpiPeriodsPanel from "@/components/kpi/KpiPeriodsPanel";
 import KpiGoalsPanel from "@/components/kpi/KpiGoalsPanel";
 import KpiTeamSummaryPanel from "@/components/kpi/KpiTeamSummaryPanel";
 import DisciplineScoringPanel from "@/components/kpi/DisciplineScoringPanel";
+import TabFade from "@/components/hud/TabFade";
 
 export type Employee = { id: number; username: string };
 
@@ -79,40 +80,42 @@ export default function KpiPageClient({
     <div>
       <PageHeader label="HR" title="KPIs" />
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === "team" && <KpiTeamSummaryPanel periods={periods} periodId={periodId} onPeriodIdChange={setPeriodId} onView={viewEmployee} />}
-      {tab === "goals" && (
-        <KpiGoalsPanel
-          periods={periods}
-          employees={employees}
-          isAdmin={isAdmin}
-          periodId={periodId}
-          employeeId={employeeId}
-          onPeriodIdChange={setPeriodId}
-          onEmployeeIdChange={setEmployeeId}
-        />
-      )}
-      {tab === "periods" && isAdmin && (
-        <KpiPeriodsPanel periods={periods} onPeriodsChange={handlePeriodsChange} isSuperAdmin={isSuperAdmin} kind="goals" />
-      )}
-      {tab === "discipline" && (
-        <DisciplineScoringPanel
-          periods={disciplinePeriods}
-          employees={employees}
-          isAdmin={isAdmin}
-          periodId={disciplinePeriodId}
-          employeeId={disciplineEmployeeId}
-          onPeriodIdChange={setDisciplinePeriodId}
-          onEmployeeIdChange={setDisciplineEmployeeId}
-        />
-      )}
-      {tab === "discipline-periods" && isAdmin && (
-        <KpiPeriodsPanel
-          periods={disciplinePeriods}
-          onPeriodsChange={handleDisciplinePeriodsChange}
-          isSuperAdmin={isSuperAdmin}
-          kind="discipline"
-        />
-      )}
+      <TabFade tabKey={tab}>
+        {tab === "team" && <KpiTeamSummaryPanel periods={periods} periodId={periodId} onPeriodIdChange={setPeriodId} onView={viewEmployee} />}
+        {tab === "goals" && (
+          <KpiGoalsPanel
+            periods={periods}
+            employees={employees}
+            isAdmin={isAdmin}
+            periodId={periodId}
+            employeeId={employeeId}
+            onPeriodIdChange={setPeriodId}
+            onEmployeeIdChange={setEmployeeId}
+          />
+        )}
+        {tab === "periods" && isAdmin && (
+          <KpiPeriodsPanel periods={periods} onPeriodsChange={handlePeriodsChange} isSuperAdmin={isSuperAdmin} kind="goals" />
+        )}
+        {tab === "discipline" && (
+          <DisciplineScoringPanel
+            periods={disciplinePeriods}
+            employees={employees}
+            isAdmin={isAdmin}
+            periodId={disciplinePeriodId}
+            employeeId={disciplineEmployeeId}
+            onPeriodIdChange={setDisciplinePeriodId}
+            onEmployeeIdChange={setDisciplineEmployeeId}
+          />
+        )}
+        {tab === "discipline-periods" && isAdmin && (
+          <KpiPeriodsPanel
+            periods={disciplinePeriods}
+            onPeriodsChange={handleDisciplinePeriodsChange}
+            isSuperAdmin={isSuperAdmin}
+            kind="discipline"
+          />
+        )}
+      </TabFade>
     </div>
   );
 }

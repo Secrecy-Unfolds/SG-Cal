@@ -1,23 +1,18 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
 import { listDepartments } from "@/lib/org";
 import { listProjects } from "@/lib/projects";
 import { getDepartmentPanels } from "@/lib/departmentDashboards";
-import { getEmployeeDetails } from "@/lib/hr";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { canViewDashboard, dashboardViewer } from "@/lib/dashboardAccess";
+import NotAvailable from "@/components/hud/NotAvailable";
 import { chiefOfficerBySlug } from "@/lib/orgDisplay";
 import ChiefOfficerDashboardView from "@/components/departments/ChiefOfficerDashboardView";
 
 // The dashboard for one chief officer: every Department that reports up to
-// them, grouped under their Director positions. Admin-level, or the
-// specific person who holds this Chief Officer position (resolved via
-// employee_details' job_title_key + position — same "a person, not just a
-// department-level text tag" link `/directors/[position]` already uses via
-// director_id). Previously Admin-level only, "since the chief officers
-// aren't stored as people on these Departments yet" — now they are, so this
-// matches the Director dashboard's own `isAdmin || directsOne` pattern
-// (needed so `/`'s new CEO/Chief-Officer auto-redirect doesn't loop back
-// here only to bounce straight out again for a non-admin Chief Officer).
+// them, grouped under their Director positions. The person who holds this
+// Chief Officer position, the CEO, or the Super Admin (lib/dashboardAccess.ts);
+// anyone else gets the "Not available" page.
 export default async function ChiefOfficerDashboardPage({ params }: { params: { slug: string } }) {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -25,12 +20,13 @@ export default async function ChiefOfficerDashboardPage({ params }: { params: { 
   const chief = chiefOfficerBySlug(params.slug);
   if (!chief) notFound();
 
-  const isAdmin = isAdminLevel(session.role);
-  const myDetails = await getEmployeeDetails(session.uid);
-  const isThisChiefOfficer = myDetails?.job_title_key === "chief_officer" && myDetails.position === chief.value;
-  if (!isAdmin && !isThisChiefOfficer) redirect("/");
+  const allowed = canViewDashboard(await loadOrgSnapshot(), dashboardViewer(session), {
+    kind: "chief_officer",
+    position: chief.title,
+  });
+  if (!allowed) return <NotAvailable />;
 
-  const departments = (await listDepartments()).filter((d) => d.chief_officer === chief.value);
+  const departments = (await listDepartments()).filter((d) => d.chief_officer === chief.title);
   const departmentIds = new Set(departments.map((d) => d.id));
   const projects = (await listProjects()).filter((p) => departmentIds.has(p.department_id));
   // getDepartmentPanels([], ...) means "no department filter" to the panel

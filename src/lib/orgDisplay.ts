@@ -86,18 +86,29 @@ export type OrgChartNode = {
   children: OrgChartNode[];
 };
 
-// The four chief officers, keyed by the value stored in departments.chief_officer.
-// `slug` is the URL segment for /chief-officers/[slug].
+// The four chief officer positions — the only ones there are, written out in
+// full (0.4.33; the short codes CTO/COO/CFO were migrated in db/schema.sql).
+// A Chief Officer's employee_details.position is exactly one `title`, held by
+// one person, and departments.chief_officer is the `title` of the position a
+// Department reports up to. `slug` is the URL segment for
+// /chief-officers/[slug].
 export const CHIEF_OFFICERS = [
-  { value: "CTO", slug: "cto", title: "Chief Technology Officer" },
-  { value: "Head of Engineering", slug: "head-of-engineering", title: "Head of Engineering" },
-  { value: "COO", slug: "coo", title: "Chief Operating Officer" },
-  { value: "CFO", slug: "cfo", title: "Chief Financial Officer" },
+  { title: "Chief Technology Officer", slug: "cto" },
+  { title: "Head of Engineering", slug: "head-of-engineering" },
+  { title: "Chief Operating Officer", slug: "coo" },
+  { title: "Chief Financial Officer", slug: "cfo" },
 ] as const;
 
 export function chiefOfficerBySlug(slug: string) {
   return CHIEF_OFFICERS.find((c) => c.slug === slug) ?? null;
 }
+
+export function isChiefOfficerPosition(position: string): boolean {
+  return CHIEF_OFFICERS.some((c) => c.title === position);
+}
+
+// The CEO's position — the one option for that job title.
+export const CEO_POSITION = "Chief Executive Officer";
 
 // A Director position as shown in the department switcher and on the Director
 // dashboard, without the word "Director": "Director of AI & Data" → "AI & Data",

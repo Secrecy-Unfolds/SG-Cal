@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import { FormError } from "@/components/FormError";
 import type { TeamRow } from "@/lib/projectDisplay";
-import { useCloseOnEscape } from "@/components/useCloseOnEscape";
+import ModalShell from "@/components/ModalShell";
+import { AnimatePresence } from "motion/react";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -29,7 +31,6 @@ function TeamFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  useCloseOnEscape(onClose);
   const isEdit = !!team;
   const [projectId, setProjectId] = useState<number | null>(team?.project_id ?? fixedProjectId ?? null);
   const [name, setName] = useState(team?.name ?? "");
@@ -73,90 +74,88 @@ function TeamFormModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50">
-      <form onSubmit={handleSubmit} className="w-full max-w-sm bg-white dark:bg-neutral-900 rounded-2xl shadow-lg p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">{isEdit ? "Edit team" : "New team"}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
-          >
-            ✕
-          </button>
-        </div>
+    <ModalShell onClose={onClose} onSubmit={handleSubmit} width="max-w-sm" scroll={false}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">{isEdit ? "Edit team" : "New team"}</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70"
+        >
+          ✕
+        </button>
+      </div>
 
-        {!isEdit && !fixedProjectId && (
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Project</label>
-            <select
-              className={selectClass}
-              value={projectId ?? ""}
-              onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option className={optionClass} value="">
-                Choose a project…
-              </option>
-              {projects.map((p) => (
-                <option key={p.id} className={optionClass} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
+      {!isEdit && !fixedProjectId && (
         <div className="space-y-1">
-          <label className="text-sm font-medium">Name</label>
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
-        </div>
-
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Team Lead</label>
+          <label className="text-sm font-medium">Project</label>
           <select
             className={selectClass}
-            value={teamLeadId ?? ""}
-            onChange={(e) => setTeamLeadId(e.target.value ? Number(e.target.value) : null)}
+            value={projectId ?? ""}
+            onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
           >
             <option className={optionClass} value="">
-              Choose the Team Lead…
+              Choose a project…
             </option>
-            {users.map((u) => (
-              <option key={u.id} className={optionClass} value={u.id}>
-                {u.username}
+            {projects.map((p) => (
+              <option key={p.id} className={optionClass} value={p.id}>
+                {p.name}
               </option>
             ))}
           </select>
-          <p className="text-xs text-black/40 dark:text-white/40">
-            Sets their job title to Team Lead. They report to the Project Head; the team&rsquo;s members report to them.
-            A person leads at most one team.
-          </p>
         </div>
+      )}
 
-        <FormError message={error} />
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Name</label>
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus required />
+      </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <span className="btn-glow inline-block">
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
-            >
-              Cancel
-            </button>
-          </span>
-          <span className="btn-glow inline-block">
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
-          </span>
-        </div>
-      </form>
-    </div>
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Team Lead</label>
+        <select
+          className={selectClass}
+          value={teamLeadId ?? ""}
+          onChange={(e) => setTeamLeadId(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option className={optionClass} value="">
+            Choose the Team Lead…
+          </option>
+          {users.map((u) => (
+            <option key={u.id} className={optionClass} value={u.id}>
+              {u.username}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          Sets their job title to Team Lead. They report to the Project Head; the team&rsquo;s members report to them.
+          A person leads at most one team.
+        </p>
+      </div>
+
+      <FormError message={error} />
+
+      <div className="flex justify-end gap-2 pt-2">
+        <span className="btn-glow inline-block">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
+          >
+            Cancel
+          </button>
+        </span>
+        <span className="btn-glow inline-block">
+          <button
+            type="submit"
+            disabled={saving}
+            className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
+          >
+            <BusyLabel busy={saving} label="Saving...">Save</BusyLabel>
+          </button>
+        </span>
+      </div>
+    </ModalShell>
   );
 }
 
@@ -206,7 +205,7 @@ function AddMemberRow({
           disabled={!userId || working}
           className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-1.5 text-xs hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-40"
         >
-          {working ? "Adding..." : "+ Add"}
+          <BusyLabel busy={working} label="Adding...">+ Add</BusyLabel>
         </button>
       </div>
       {error && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{error}</p>}
@@ -236,7 +235,7 @@ export default function TeamsManager({
   // edit/delete team, no add/remove member.
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<TeamRow | null>(null);
   const [deleting, setDeleting] = useState<TeamRow | null>(null);
@@ -246,28 +245,39 @@ export default function TeamsManager({
   function afterChange() {
     setShowCreate(false);
     setEditing(null);
-    router.refresh();
+    router.refresh("Team saved");
   }
 
   async function addMember(teamId: number, userId: number): Promise<string | null> {
-    const res = await fetch(`/api/teams/${teamId}/members`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId }),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/teams/${teamId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+    } catch {
+      return "Network error — check your connection and try again.";
+    }
     if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "Failed to add";
-    router.refresh();
+    router.refresh("Member added");
     return null;
   }
 
   async function removeMember(teamId: number, userId: number) {
     setError(null);
-    const res = await fetch(`/api/teams/${teamId}/members/${userId}`, { method: "DELETE" });
+    let res: Response;
+    try {
+      res = await fetch(`/api/teams/${teamId}/members/${userId}`, { method: "DELETE" });
+    } catch {
+      setError("Network error — check your connection and try again.");
+      return;
+    }
     if (!res.ok) {
       setError((await res.json().catch(() => ({}))).error ?? "Failed to remove");
       return;
     }
-    router.refresh();
+    router.refresh("Member removed", "neutral");
   }
 
   async function handleDelete() {
@@ -281,7 +291,7 @@ export default function TeamsManager({
         return;
       }
       setDeleting(null);
-      router.refresh();
+      router.refresh("Team deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -379,38 +389,45 @@ export default function TeamsManager({
         </div>
       )}
 
-      {showCreate && (
-        <TeamFormModal
-          fixedProjectId={fixedProjectId}
-          projects={projects}
-          users={users}
-          onClose={() => setShowCreate(false)}
-          onSaved={afterChange}
-        />
-      )}
-      {editing && (
-        <TeamFormModal
-          team={editing}
-          projects={projects}
-          users={users}
-          onClose={() => setEditing(null)}
-          onSaved={afterChange}
-        />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete team"
-          message={`Delete the ${deleting.name} team? ${
-            deleting.members.length > 0
-              ? `Its ${deleting.members.length} member${deleting.members.length === 1 ? " is" : "s are"} removed from the team and from the project (add them back if needed). `
-              : ""
-          }The Team Lead loses that job title.`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {showCreate && (
+          <TeamFormModal
+            fixedProjectId={fixedProjectId}
+            projects={projects}
+            users={users}
+            onClose={() => setShowCreate(false)}
+            onSaved={afterChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editing && (
+          <TeamFormModal
+            team={editing}
+            projects={projects}
+            users={users}
+            onClose={() => setEditing(null)}
+            onSaved={afterChange}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete team"
+            message={`Delete the ${deleting.name} team? ${
+              deleting.members.length > 0
+                ? `Its ${deleting.members.length} member${deleting.members.length === 1 ? " is" : "s are"} removed from the team and from the project (add them back if needed). `
+                : ""
+            }The Team Lead loses that job title.`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

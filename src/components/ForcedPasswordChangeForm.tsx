@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ThemeToggle from "@/components/ThemeToggle";
 import { HudFrameForm } from "@/components/hud/HudFrame";
+import BusyLabel from "@/components/hud/BusyLabel";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -11,7 +12,7 @@ const inputClass =
 // Shown after a Super-Admin password reset: the only page a flagged session
 // can reach. "Current password" is the temporary one from the email.
 export default function ForcedPasswordChangeForm({ username, required }: { username: string; required: boolean }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -37,7 +38,7 @@ export default function ForcedPasswordChangeForm({ username, required }: { usern
         setError(data.error ?? "Failed to change password");
         return;
       }
-      router.push("/");
+      router.push("/", "Password changed");
       router.refresh();
     } catch {
       setError("Network error — check your connection and try again.");
@@ -116,7 +117,7 @@ export default function ForcedPasswordChangeForm({ username, required }: { usern
             disabled={saving}
             className="w-full bg-accent text-ink btn-skew py-2 text-sm font-semibold uppercase tracking-wide disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Change password"}
+            <BusyLabel busy={saving} label="Saving...">Change password</BusyLabel>
           </button>
         </span>
         <button

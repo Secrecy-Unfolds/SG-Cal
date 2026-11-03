@@ -12,10 +12,10 @@ export async function POST() {
   const { dateKey } = getMuscatNowParts();
   const existing = await getAttendanceForDate(session.uid, dateKey);
   if (!existing) {
-    return NextResponse.json({ error: "You haven't checked in today yet" }, { status: 400 });
+    return NextResponse.json({ error: "You haven't checked in today yet" }, { status: 409 });
   }
   if (existing.check_out_at) {
-    return NextResponse.json({ error: "Already checked out today" }, { status: 400 });
+    return NextResponse.json({ error: "Already checked out today" }, { status: 409 });
   }
 
   const record = await checkOut(session.uid, dateKey);

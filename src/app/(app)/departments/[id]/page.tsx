@@ -1,7 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { canViewDepartmentDashboard, getDepartmentById } from "@/lib/org";
+import { getDepartmentById } from "@/lib/org";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { canViewDashboard, dashboardViewer } from "@/lib/dashboardAccess";
+import NotAvailable from "@/components/hud/NotAvailable";
 import { listProjects } from "@/lib/projects";
 import { canAccessModule } from "@/lib/orgModules";
 import { getDepartmentPanels } from "@/lib/departmentDashboards";
@@ -18,8 +21,14 @@ export default async function DepartmentDashboardPage({ params }: { params: { id
   const department = await getDepartmentById(id);
   if (!department) notFound();
 
+  // Who may open it: lib/dashboardAccess.ts. `isAdmin` below only decides
+  // the module figures and edit controls once they're in.
+  const allowed = canViewDashboard(await loadOrgSnapshot(), dashboardViewer(session), {
+    kind: "department",
+    departmentId: id,
+  });
+  if (!allowed) return <NotAvailable />;
   const isAdmin = isAdminLevel(session.role);
-  if (!isAdmin && !(await canViewDepartmentDashboard(session.uid, id))) redirect("/");
 
   const projects = await listProjects(id);
 

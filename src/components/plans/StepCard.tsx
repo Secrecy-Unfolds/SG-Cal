@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import type { StepRow } from "@/lib/planSteps";
 import {
   STEP_STATUSES,
@@ -42,7 +42,7 @@ export default function StepCard({
   onEdit: () => void;
   onStatusChange: (status: StepStatus) => Promise<string | null>;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [pendingStatus, setPendingStatus] = useState<StepStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -69,10 +69,6 @@ export default function StepCard({
     const error = await onStatusChange(status);
     if (error) setStatusError(error);
     setPendingStatus(null);
-  }
-
-  function refreshAfterFill() {
-    router.refresh();
   }
 
   return (
@@ -161,10 +157,10 @@ export default function StepCard({
       {!readOnly && expanded && (
         <div className="mt-3 space-y-2 border-t border-black/5 dark:border-white/10 pt-3">
           {hasMomSection && (
-            <MinutesOfMeetingForm stepId={step.id} mom={step.minutes_of_meeting} onSaved={refreshAfterFill} />
+            <MinutesOfMeetingForm stepId={step.id} mom={step.minutes_of_meeting} onSaved={() => router.refresh("Minutes saved")} />
           )}
           {step.deliverable_defs.map((def) => (
-            <DeliverableUploadWidget key={def.id} stepId={step.id} def={def} onChanged={refreshAfterFill} />
+            <DeliverableUploadWidget key={def.id} stepId={step.id} def={def} onChanged={() => router.refresh("Deliverable saved")} />
           ))}
         </div>
       )}

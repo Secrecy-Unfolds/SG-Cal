@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import DepartmentFormModal from "@/components/organization/DepartmentFormModal";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { MODULE_LABELS } from "@/lib/orgModulesDisplay";
+import { AnimatePresence } from "motion/react";
 
 export default function DepartmentsClient({
   initial,
@@ -16,7 +17,7 @@ export default function DepartmentsClient({
   initial: PaginatedResult<DepartmentRow>;
   users: { id: number; username: string }[];
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
@@ -44,7 +45,7 @@ export default function DepartmentsClient({
   function afterChange() {
     setShowCreate(false);
     setEditing(null);
-    router.refresh();
+    router.refresh("Department saved");
   }
 
   async function handleDelete() {
@@ -59,7 +60,7 @@ export default function DepartmentsClient({
         return;
       }
       setDeleting(null);
-      router.refresh();
+      router.refresh("Department deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -143,28 +144,35 @@ export default function DepartmentsClient({
         </>
       )}
 
-      {showCreate && <DepartmentFormModal users={users} onClose={() => setShowCreate(false)} onSaved={afterChange} />}
-      {editing && (
-        <DepartmentFormModal department={editing} users={users} onClose={() => setEditing(null)} onSaved={afterChange} />
-      )}
-      {deleting && (
-        <ConfirmModal
-          title="Delete department"
-          message={`Delete ${deleting.name}? ${
-            deleting.member_count > 0
-              ? `${deleting.member_count} ${deleting.member_count === 1 ? "person" : "people"} will be left without a department. `
-              : ""
-          }${
-            deleting.manager_username || deleting.director_username
-              ? "Its Manager/Director will lose that job title (they keep their other details)."
-              : ""
-          }`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDelete}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <AnimatePresence>
+        {showCreate && <DepartmentFormModal users={users} onClose={() => setShowCreate(false)} onSaved={afterChange} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editing && (
+          <DepartmentFormModal department={editing} users={users} onClose={() => setEditing(null)} onSaved={afterChange} />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deleting && (
+          <ConfirmModal
+            title="Delete department"
+            message={`Delete ${deleting.name}? ${
+              deleting.member_count > 0
+                ? `${deleting.member_count} ${deleting.member_count === 1 ? "person" : "people"} will be left without a department. `
+                : ""
+            }${
+              deleting.manager_username || deleting.director_username
+                ? "Its Manager/Director will lose that job title (they keep their other details)."
+                : ""
+            }`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDelete}
+            onCancel={() => setDeleting(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

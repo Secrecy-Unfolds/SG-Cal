@@ -1862,3 +1862,34 @@ CREATE INDEX IF NOT EXISTS inventory_items_department_id_idx ON inventory_items 
 CREATE INDEX IF NOT EXISTS accounting_transactions_department_id_idx ON accounting_transactions (department_id);
 CREATE INDEX IF NOT EXISTS sales_orders_department_id_idx ON sales_orders (department_id);
 CREATE INDEX IF NOT EXISTS discipline_scores_period_employee_idx ON discipline_scores (period_id, employee_id);
+
+-- 0.4.33: Chief Officer / CEO positions written out in full, from one fixed
+-- list (lib/orgDisplay.ts's CHIEF_OFFICERS / CEO_POSITION; docs/erp-v5-roadmap.md,
+-- "fixed Chief Officer / CEO positions"). The short codes become the full
+-- titles everywhere they're stored: a Department's chief_officer, a Chief
+-- Officer's position, and the CEO's position (always "Chief Executive Officer").
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'chief_officer_full_titles') THEN
+    UPDATE departments SET chief_officer = CASE chief_officer
+        WHEN 'CTO' THEN 'Chief Technology Officer'
+        WHEN 'COO' THEN 'Chief Operating Officer'
+        WHEN 'CFO' THEN 'Chief Financial Officer'
+      END
+      WHERE chief_officer IN ('CTO', 'COO', 'CFO');
+
+    UPDATE employee_details ed SET position = CASE upper(trim(ed.position))
+        WHEN 'CTO' THEN 'Chief Technology Officer'
+        WHEN 'COO' THEN 'Chief Operating Officer'
+        WHEN 'CFO' THEN 'Chief Financial Officer'
+      END
+      FROM job_titles jt
+      WHERE jt.id = ed.job_title_id AND jt.structural_key = 'chief_officer'
+        AND upper(trim(ed.position)) IN ('CTO', 'COO', 'CFO');
+
+    UPDATE employee_details ed SET position = 'Chief Executive Officer'
+      FROM job_titles jt
+      WHERE jt.id = ed.job_title_id AND jt.structural_key = 'ceo';
+
+    INSERT INTO one_time_migrations (key) VALUES ('chief_officer_full_titles');
+  END IF;
+END $$;

@@ -24,18 +24,26 @@ function Field({ label, value }: { label: string; value: string }) {
 export default function ProjectDashboardView({
   project,
   isAdmin,
+  canOpenDepartment,
+  openTeamIds,
 }: {
   project: ProjectDetail;
   isAdmin: boolean;
+  // Whether the viewer may open the Department above / each Team below
+  // (lib/dashboardAccess.ts) — links show only where they'd open.
+  canOpenDepartment: boolean;
+  openTeamIds: number[];
 }) {
   return (
     <div>
-      <Link
-        href={`/departments/${project.department_id}`}
-        className="text-xs text-accent dark:text-blue-300 hover:underline"
-      >
-        ← Back to {project.department_name}
-      </Link>
+      {canOpenDepartment && (
+        <Link
+          href={`/departments/${project.department_id}`}
+          className="text-xs text-accent dark:text-blue-300 hover:underline"
+        >
+          ← Back to {project.department_name}
+        </Link>
+      )}
       <PageHeader label={`PROJECT · ${project.department_name.toUpperCase()}`} title={project.name} />
 
       <div className="rounded-2xl border border-black/5 dark:border-white/10 p-4 mb-6 bg-white dark:bg-neutral-900">
@@ -71,7 +79,11 @@ export default function ProjectDashboardView({
             <TeamSummaryCard
               key={t.id}
               team={t}
-              href={`/departments/${project.department_id}/projects/${project.id}/teams/${t.id}`}
+              href={
+                openTeamIds.includes(t.id)
+                  ? `/departments/${project.department_id}/projects/${project.id}/teams/${t.id}`
+                  : undefined
+              }
             />
           ))}
         </div>

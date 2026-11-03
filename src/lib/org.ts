@@ -1,6 +1,8 @@
 import { query, withTransaction } from "@/lib/db";
 import type { PoolClient } from "pg";
 import {
+  CEO_POSITION,
+  isChiefOfficerPosition,
   isStructureControlled,
   type DepartmentRow,
   type JobTitleRow,
@@ -295,53 +297,29 @@ export async function getDepartmentById(id: number): Promise<DepartmentRow | nul
   return res.rows[0] ?? null;
 }
 
-// The Department a user belongs to, via employee_details — null if they have
-// no employee_details row or no Department set. Used by the per-Department
-// navigation/dashboards to scope a plain user to their own Department.
-export async function getMyDepartmentId(userId: number): Promise<number | null> {
-  const res = await query<{ department_id: number | null }>(
-    `SELECT department_id FROM employee_details WHERE user_id = $1`,
+// A non-admin person's reachable Departments — the ones the Department
+// switcher lists for them, and what "has more than one Department" gates on
+// (a non-admin's access to the Projects list). Their own (listed first), every
+// one they Direct, and, following the structure (docs/company-hierarchy.md),
+// every one under the Chief Officer position they hold; all of them for the
+// CEO. Admin-level doesn't use this — layout.tsx starts from every
+// Department for them.
+export async function listDepartmentsForUser(userId: number): Promise<DepartmentRow[]> {
+  const res = await query<DepartmentRow>(
+    `WITH me AS (
+       SELECT ed.department_id, ed.position, jt.structural_key AS title_key
+       FROM employee_details ed LEFT JOIN job_titles jt ON jt.id = ed.job_title_id
+       WHERE ed.user_id = $1
+     )
+     ${DEPARTMENT_SELECT}
+     WHERE d.id = (SELECT department_id FROM me)
+        OR d.director_id = $1
+        OR (d.chief_officer IS NOT NULL AND d.chief_officer = (SELECT position FROM me WHERE title_key = 'chief_officer'))
+        OR EXISTS (SELECT 1 FROM me WHERE title_key = 'ceo')
+     ORDER BY (d.id = (SELECT department_id FROM me)) IS TRUE DESC, d.name ASC`,
     [userId]
   );
-  return res.rows[0]?.department_id ?? null;
-}
-
-// Whether `userId` may view department `departmentId`'s dashboard: it's
-// their own Department, or they Direct it (Directors aren't placed in a
-// Department — same gap as orgModules.ts's getModuleKeysForUser, fixed the
-// same way).
-export async function canViewDepartmentDashboard(userId: number, departmentId: number): Promise<boolean> {
-  const res = await query<{ ok: boolean }>(
-    `SELECT EXISTS(
-       SELECT 1 FROM employee_details WHERE user_id = $1 AND department_id = $2
-       UNION
-       SELECT 1 FROM departments WHERE id = $2 AND director_id = $1
-     ) AS ok`,
-    [userId, departmentId]
-  );
-  return res.rows[0]?.ok ?? false;
-}
-
-// Departments this person Directs — used to add them to the Department
-// switcher's candidate list alongside their own Department, if any.
-export async function listDepartmentsDirectedBy(userId: number): Promise<DepartmentRow[]> {
-  const res = await query<DepartmentRow>(`${DEPARTMENT_SELECT} WHERE d.director_id = $1 ORDER BY d.name ASC`, [userId]);
   return res.rows;
-}
-
-// A non-admin person's reachable Departments: their own (if any) plus every
-// one they Direct, deduplicated — a Director isn't placed in a Department
-// themselves, so without the directed half their directed Departments would
-// never appear here. Admin-level doesn't use this — they see every
-// Department via listDepartments(). Shared by layout.tsx's switcher and
-// anything else gating on "has more than one Department" (e.g. a
-// non-admin's access to the Projects list).
-export async function listDepartmentsForUser(userId: number): Promise<DepartmentRow[]> {
-  const [myDepartmentId, directed] = await Promise.all([getMyDepartmentId(userId), listDepartmentsDirectedBy(userId)]);
-  const own = myDepartmentId !== null ? await getDepartmentById(myDepartmentId) : null;
-  const all = own ? [own, ...directed] : directed;
-  const seen = new Set<number>();
-  return all.filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)));
 }
 
 // Naming a Manager places them in that Department and gives them the Manager
@@ -477,13 +455,15 @@ export async function deleteDepartment(id: number): Promise<{ ok: true } | { ok:
 // Manager title, a Director / Project Head / Team Lead always has their title.
 // Otherwise the title is picked by hand, except the structure-controlled ones
 // (Manager / Director / Project Head / Team Lead), which can only come from
-// the structure. There is one CEO. `reports_to` only means anything for a
-// Director (their Chief Officer) and is dropped for everyone else.
+// the structure. There is one CEO. A Director's Chief Officer isn't picked
+// here — it follows from the Departments they direct (lib/orgHierarchy.ts).
+// Position is free text except for the CEO (always CEO_POSITION) and a Chief
+// Officer (one of the four CHIEF_OFFICERS titles, one person each).
 export async function resolveEmployeeOrgAssignment(
   userId: number,
-  input: { departmentId: number | null; jobTitleId: number | null; reportsToId: number | null }
+  input: { position: string; departmentId: number | null; jobTitleId: number | null }
 ): Promise<
-  | { ok: true; departmentId: number | null; jobTitleId: number | null; reportsToId: number | null }
+  | { ok: true; position: string; departmentId: number | null; jobTitleId: number | null }
   | { ok: false; error: string }
 > {
   if (input.departmentId !== null) {
@@ -549,29 +529,22 @@ export async function resolveEmployeeOrgAssignment(
     }
   }
 
-  let reportsToId: number | null = null;
-  if (titleKey === "director" && input.reportsToId !== null) {
-    const target = await query<{ key: StructuralKey | null }>(
-      `SELECT jt.structural_key AS key FROM employee_details ed JOIN job_titles jt ON jt.id = ed.job_title_id WHERE ed.user_id = $1`,
-      [input.reportsToId]
-    );
-    if (target.rows[0]?.key !== "chief_officer") {
-      return { ok: false, error: "A Director reports to a Chief Officer — pick someone whose title is Chief Officer" };
+  let position = input.position;
+  if (titleKey === "ceo") {
+    position = CEO_POSITION;
+  } else if (titleKey === "chief_officer") {
+    if (!isChiefOfficerPosition(position)) {
+      return { ok: false, error: "Pick which Chief Officer they are" };
     }
-    reportsToId = input.reportsToId;
+    const holder = await query<{ username: string }>(
+      `SELECT u.username FROM employee_details ed
+       JOIN users u ON u.id = ed.user_id
+       JOIN job_titles jt ON jt.id = ed.job_title_id
+       WHERE jt.structural_key = 'chief_officer' AND ed.position = $1 AND ed.user_id <> $2 LIMIT 1`,
+      [position, userId]
+    );
+    if (holder.rows[0]) return { ok: false, error: `${holder.rows[0].username} is already the ${position}` };
   }
 
-  return { ok: true, departmentId, jobTitleId, reportsToId };
-}
-
-// Users currently titled Chief Officer — the picker for a Director's
-// "reports to".
-export async function listChiefOfficers(): Promise<{ id: number; username: string }[]> {
-  const res = await query<{ id: number; username: string }>(
-    `SELECT u.id, u.username FROM employee_details ed
-     JOIN users u ON u.id = ed.user_id
-     JOIN job_titles jt ON jt.id = ed.job_title_id
-     WHERE jt.structural_key = 'chief_officer' ORDER BY u.username ASC`
-  );
-  return res.rows;
+  return { ok: true, position, departmentId, jobTitleId };
 }

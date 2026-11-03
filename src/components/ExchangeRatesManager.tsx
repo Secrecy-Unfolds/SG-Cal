@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import { HudFrame } from "@/components/hud/HudFrame";
 import SectionLabel from "@/components/hud/SectionLabel";
 import ConfirmModal from "@/components/ConfirmModal";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { ExchangeRateRow } from "@/lib/exchangeRates";
+import { AnimatePresence } from "motion/react";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-2 text-sm";
@@ -22,7 +23,7 @@ export default function ExchangeRatesManager({
   baseCurrency: string;
   initialRates: ExchangeRateRow[];
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [editingRates, setEditingRates] = useState<Record<string, string>>({});
   const [newCurrency, setNewCurrency] = useState("");
   const [newRate, setNewRate] = useState("");
@@ -56,7 +57,7 @@ export default function ExchangeRatesManager({
       });
       setNewCurrency("");
       setNewRate("");
-      router.refresh();
+      router.refresh(`${currency} rate saved`);
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -67,11 +68,19 @@ export default function ExchangeRatesManager({
   async function handleDelete(currency: string) {
     setConfirmingDelete(null);
     setSaving(currency);
+    setError(null);
     try {
       const res = await fetch(`/api/settings/exchange-rates/${encodeURIComponent(currency)}`, {
         method: "DELETE",
       });
-      if (res.ok) router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Failed to delete the ${currency} rate`);
+        return;
+      }
+      router.refresh(`${currency} rate deleted`, "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setSaving(null);
     }
@@ -180,16 +189,18 @@ export default function ExchangeRatesManager({
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
-      {confirmingDelete && (
-        <ConfirmModal
-          title="Remove exchange rate"
-          message={`Remove the exchange rate for ${confirmingDelete}? Transactions in that currency will be excluded from blended totals until a new rate is set.`}
-          confirmLabel="Remove"
-          loading={saving === confirmingDelete}
-          onConfirm={() => handleDelete(confirmingDelete)}
-          onCancel={() => setConfirmingDelete(null)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmingDelete && (
+          <ConfirmModal
+            title="Remove exchange rate"
+            message={`Remove the exchange rate for ${confirmingDelete}? Transactions in that currency will be excluded from blended totals until a new rate is set.`}
+            confirmLabel="Remove"
+            loading={saving === confirmingDelete}
+            onConfirm={() => handleDelete(confirmingDelete)}
+            onCancel={() => setConfirmingDelete(null)}
+          />
+        )}
+      </AnimatePresence>
     </HudFrame>
   );
 }

@@ -53,7 +53,6 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
   const position = str("position");
   const departmentId = typeof body?.departmentId === "number" ? body.departmentId : null;
   const jobTitleId = typeof body?.jobTitleId === "number" ? body.jobTitleId : null;
-  const reportsToId = typeof body?.reportsToId === "number" ? body.reportsToId : null;
   const joinDate = dateOrNull("joinDate");
   const salary = typeof body?.salary === "number" ? body.salary : null;
   const salaryCurrency = str("salaryCurrency") || "OMR";
@@ -93,7 +92,6 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
     position,
     departmentId,
     jobTitleId,
-    reportsToId,
     joinDate,
     salary,
     salaryCurrency,

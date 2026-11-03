@@ -26,7 +26,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const existing = await getRequisitionById(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (existing.status !== "pending") {
-    return NextResponse.json({ error: "Only a pending requisition can be decided" }, { status: 400 });
+    return NextResponse.json({ error: "Only a pending requisition can be decided" }, { status: 409 });
   }
 
   const body = await req.json().catch(() => null);
@@ -62,7 +62,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: "You can only withdraw your own requisition" }, { status: 403 });
   }
   if (existing.status !== "pending") {
-    return NextResponse.json({ error: "Only a pending requisition can be withdrawn" }, { status: 400 });
+    return NextResponse.json({ error: "Only a pending requisition can be withdrawn" }, { status: 409 });
   }
 
   await deleteRequisition(id);

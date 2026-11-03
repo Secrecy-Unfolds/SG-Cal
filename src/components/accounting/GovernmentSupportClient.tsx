@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import GovernmentSupporterFormModal from "@/components/accounting/GovernmentSupporterFormModal";
 import GovernmentSupportFormModal from "@/components/accounting/GovernmentSupportFormModal";
@@ -11,6 +11,7 @@ import { SUPPORTER_TYPE_LABELS } from "@/lib/governmentSupportDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
+import { AnimatePresence } from "motion/react";
 
 export default function GovernmentSupportClient({
   initial,
@@ -21,7 +22,7 @@ export default function GovernmentSupportClient({
   records: GovernmentSupportRow[];
   isAdmin: boolean;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [showCreateSupporter, setShowCreateSupporter] = useState(false);
   const [editingSupporter, setEditingSupporter] = useState<GovernmentSupporterRow | null>(null);
   const [deletingSupporter, setDeletingSupporter] = useState<GovernmentSupporterRow | null>(null);
@@ -59,7 +60,9 @@ export default function GovernmentSupportClient({
         return;
       }
       setDeletingSupporter(null);
-      router.refresh();
+      router.refresh("Supporter deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -77,7 +80,9 @@ export default function GovernmentSupportClient({
         return;
       }
       setDeletingRecordId(null);
-      router.refresh();
+      router.refresh("Support record deleted", "neutral");
+    } catch {
+      setError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
@@ -199,55 +204,67 @@ export default function GovernmentSupportClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      {isAdmin && showCreateSupporter && (
-        <GovernmentSupporterFormModal
-          onClose={() => setShowCreateSupporter(false)}
-          onSaved={() => {
-            setShowCreateSupporter(false);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && editingSupporter && (
-        <GovernmentSupporterFormModal
-          supporter={editingSupporter}
-          onClose={() => setEditingSupporter(null)}
-          onSaved={() => {
-            setEditingSupporter(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {isAdmin && recordingFor && (
-        <GovernmentSupportFormModal
-          supporter={recordingFor}
-          onClose={() => setRecordingFor(null)}
-          onSaved={() => {
-            setRecordingFor(null);
-            router.refresh();
-          }}
-        />
-      )}
-      {deletingSupporter && (
-        <ConfirmModal
-          title="Delete supporter"
-          message={`Delete "${deletingSupporter.name}"? This also removes their support records (the capital ledger entries stay).`}
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDeleteSupporter}
-          onCancel={() => setDeletingSupporter(null)}
-        />
-      )}
-      {deletingRecordId !== null && (
-        <ConfirmModal
-          title="Delete support record"
-          message="Delete this support record? The capital ledger entry it posted stays."
-          confirmLabel="Delete"
-          loading={working}
-          onConfirm={handleDeleteRecord}
-          onCancel={() => setDeletingRecordId(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isAdmin && showCreateSupporter && (
+          <GovernmentSupporterFormModal
+            onClose={() => setShowCreateSupporter(false)}
+            onSaved={() => {
+              setShowCreateSupporter(false);
+              router.refresh("Supporter added");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && editingSupporter && (
+          <GovernmentSupporterFormModal
+            supporter={editingSupporter}
+            onClose={() => setEditingSupporter(null)}
+            onSaved={() => {
+              setEditingSupporter(null);
+              router.refresh("Supporter saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isAdmin && recordingFor && (
+          <GovernmentSupportFormModal
+            supporter={recordingFor}
+            onClose={() => setRecordingFor(null)}
+            onSaved={() => {
+              setRecordingFor(null);
+              router.refresh("Support recorded");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deletingSupporter && (
+          <ConfirmModal
+            title="Delete supporter"
+            message={`Delete "${deletingSupporter.name}"? This also removes their support records (the capital ledger entries stay).`}
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDeleteSupporter}
+            onCancel={() => setDeletingSupporter(null)}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {deletingRecordId !== null && (
+          <ConfirmModal
+            title="Delete support record"
+            message="Delete this support record? The capital ledger entry it posted stays."
+            confirmLabel="Delete"
+            loading={working}
+            error={error}
+            onConfirm={handleDeleteRecord}
+            onCancel={() => setDeletingRecordId(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
