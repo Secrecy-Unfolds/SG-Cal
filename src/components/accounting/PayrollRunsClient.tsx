@@ -7,6 +7,8 @@ import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import BusyLabel from "@/components/hud/BusyLabel";
+import ConfirmModal from "@/components/ConfirmModal";
+import { AnimatePresence } from "motion/react";
 
 function currentMonthInput(): string {
   const now = new Date();
@@ -28,6 +30,10 @@ export default function PayrollRunsClient({
   const router = useAppRouter();
   const [month, setMonth] = useState(currentMonthInput());
   const [running, setRunning] = useState(false);
+  // Run payroll asks first (0.4.66): a month can only be run once, and the
+  // run posts one salary expense per paid employee straight to the ledger.
+  // A refusal (already run, closed period, network) shows inside the dialog.
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -64,6 +70,7 @@ export default function PayrollRunsClient({
         setError(data.error ?? "Failed to run payroll");
         return;
       }
+      setConfirming(false);
       setSuccessMessage(`Payroll run — ${data.transactionsCreated} employee${data.transactionsCreated === 1 ? "" : "s"} paid.`);
       router.refresh();
     } catch {
@@ -91,8 +98,12 @@ export default function PayrollRunsClient({
           </div>
           <span className="btn-glow inline-block">
             <button
-              onClick={handleRunPayroll}
-              disabled={running}
+              onClick={() => {
+                setError(null);
+                setSuccessMessage(null);
+                setConfirming(true);
+              }}
+              disabled={running || !month}
               className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
             >
               <BusyLabel busy={running} label="Running...">Run payroll</BusyLabel>
@@ -101,7 +112,6 @@ export default function PayrollRunsClient({
         </HudFrame>
       )}
 
-      {error && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{error}</p>}
       {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{pageError}</p>}
       {successMessage && <p className="text-sm text-green-600 dark:text-green-400 mb-3">{successMessage}</p>}
 
@@ -125,6 +135,21 @@ export default function PayrollRunsClient({
         </div>
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
+
+      <AnimatePresence>
+        {isAdmin && confirming && (
+          <ConfirmModal
+            title="Run payroll"
+            message={`Run payroll for ${formatRunMonth(`${month}-01`)}? This posts one salary expense for every employee with a salary set, dated the 1st of that month. A month can only be run once.`}
+            confirmLabel="Run payroll"
+            danger={false}
+            loading={running}
+            error={error}
+            onConfirm={handleRunPayroll}
+            onCancel={() => setConfirming(false)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

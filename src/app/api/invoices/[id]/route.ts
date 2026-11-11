@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { deleteInvoice, getInvoiceById, listLineItemsForInvoice, updateInvoice } from "@/lib/invoices";
 import type { LineItemInput } from "@/lib/invoices";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -37,7 +38,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await getInvoiceById(id);
-  if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("invoice") }, { status: 404 });
   const lineItems = await listLineItemsForInvoice(id);
   return NextResponse.json({ invoice, lineItems });
 }
@@ -68,7 +69,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   try {
     const invoice = await updateInvoice(id, { customerId, currency, date, dueDate, lineItems });
-    if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!invoice) return NextResponse.json({ error: goneMessage("invoice") }, { status: 404 });
     return NextResponse.json({ invoice });
   } catch (err: any) {
     if (err?.message === "INVOICE_PAID") {

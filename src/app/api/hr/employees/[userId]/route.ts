@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getEmployeeDetailsForViewer, upsertEmployeeDetails } from "@/lib/hr";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,7 @@ export async function GET(_req: NextRequest, { params }: { params: { userId: str
   const result = await getEmployeeDetailsForViewer(userId, session.uid, session.role);
   if (!result.ok) {
     return NextResponse.json(
-      { error: result.reason === "not_found" ? "Not found" : "Not allowed" },
+      { error: result.reason === "not_found" ? goneMessage("employee record") : "Not allowed" },
       { status: result.reason === "not_found" ? 404 : 403 }
     );
   }

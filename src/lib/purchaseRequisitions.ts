@@ -1,5 +1,5 @@
-import { query } from "@/lib/db";
-import { createProduct } from "@/lib/procurement";
+import { query, withTransaction } from "@/lib/db";
+import { insertProduct } from "@/lib/procurement";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
 
@@ -104,52 +104,71 @@ export async function createRequisition(input: {
   return created;
 }
 
-export async function deleteRequisition(id: number): Promise<void> {
-  await query(`DELETE FROM purchase_requisitions WHERE id = $1`, [id]);
+// Withdraws a *pending* requisition only — the DELETE itself checks, so a
+// withdraw racing an approval can't delete the just-approved requisition
+// (and orphan its new product). false: nothing deleted (no longer pending,
+// or already gone).
+export async function deleteRequisition(id: number): Promise<boolean> {
+  const res = await query(`DELETE FROM purchase_requisitions WHERE id = $1 AND status = 'pending'`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // Approving is what actually creates the real Planning product — a
 // requisition is "a stage before Planning itself," not a parallel record.
 // Confirmed: any Admin-level can decide (not Super-Admin-only), matching
 // the rest of Procurement's Admin/Super-Admin-equal treatment.
+//
+// Decides a *pending* requisition only, in one transaction. The
+// conditional UPDATE claims the row first: a second decision at the same
+// moment waits on that row's lock, then finds it no longer pending — so
+// two approvals can't create two products or send two emails. Only the
+// winner creates the product, and if that insert fails the whole decision
+// rolls back (the requisition stays pending, no half-approved state).
+// null: no longer pending, or gone (withdrawn) — the route tells which.
 export async function decideRequisition(
   id: number,
   input: { status: "approved" | "rejected"; decidedBy: number }
 ): Promise<PurchaseRequisitionRow | null> {
-  const existing = await getRequisitionById(id);
-  if (!existing) return null;
+  const decided = await withTransaction(async (client) => {
+    const claim = await client.query<
+      Pick<PurchaseRequisitionRow, "product_name" | "description" | "quantity_needed" | "quantity_unit" | "justification">
+    >(
+      `UPDATE purchase_requisitions SET status = $1, decided_by = $2, decided_at = now()
+       WHERE id = $3 AND status = 'pending'
+       RETURNING product_name, description, quantity_needed, quantity_unit, justification`,
+      [input.status, input.decidedBy, id]
+    );
+    const req = claim.rows[0];
+    if (!req) return false;
 
-  let productId: number | null = null;
-  if (input.status === "approved") {
-    const product = await createProduct({
-      name: existing.product_name,
-      pictureUrl: null,
-      description: existing.description,
-      requiredFor: "",
-      projectId: null,
-      requiredBy: null,
-      quantityNeeded: existing.quantity_needed,
-      quantityUnit: existing.quantity_unit,
-      customsNotes: "",
-      unitPrice: null,
-      shippingCost: null,
-      customsCost: null,
-      currency: "OMR",
-      purchaseDateExpected: null,
-      expectedArrival: null,
-      status: "planning",
-      preferenceRemarks: existing.justification
-        ? `From Purchase Requisition #${existing.id}: ${existing.justification}`
-        : `From Purchase Requisition #${existing.id}`,
-      notificationsMuted: false,
-      createdBy: input.decidedBy,
-    });
-    productId = product.id;
-  }
-
-  await query(
-    `UPDATE purchase_requisitions SET status = $1, decided_by = $2, decided_at = now(), product_id = $3 WHERE id = $4`,
-    [input.status, input.decidedBy, productId, id]
-  );
+    if (input.status === "approved") {
+      const productId = await insertProduct(client, {
+        name: req.product_name,
+        pictureUrl: null,
+        description: req.description,
+        requiredFor: "",
+        projectId: null,
+        requiredBy: null,
+        quantityNeeded: req.quantity_needed,
+        quantityUnit: req.quantity_unit,
+        customsNotes: "",
+        unitPrice: null,
+        shippingCost: null,
+        customsCost: null,
+        currency: "OMR",
+        purchaseDateExpected: null,
+        expectedArrival: null,
+        status: "planning",
+        preferenceRemarks: req.justification
+          ? `From Purchase Requisition #${id}: ${req.justification}`
+          : `From Purchase Requisition #${id}`,
+        notificationsMuted: false,
+        createdBy: input.decidedBy,
+      });
+      await client.query(`UPDATE purchase_requisitions SET product_id = $1 WHERE id = $2`, [productId, id]);
+    }
+    return true;
+  });
+  if (!decided) return null;
   return getRequisitionById(id);
 }

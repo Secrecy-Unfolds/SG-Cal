@@ -7,6 +7,7 @@ import {
   listDisciplineDimensions,
   upsertDisciplineScore,
 } from "@/lib/disciplineKpi";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 
   const period = await getKpiPeriodById(periodId);
-  if (!period || period.kind !== "discipline") return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!period || period.kind !== "discipline") return NextResponse.json({ error: goneMessage("discipline period") }, { status: 404 });
 
   const [dimensions, scores, auto] = await Promise.all([
     listDisciplineDimensions(),
@@ -73,12 +74,12 @@ export async function POST(req: NextRequest) {
   }
 
   const period = await getKpiPeriodById(periodId);
-  if (!period || period.kind !== "discipline") return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!period || period.kind !== "discipline") return NextResponse.json({ error: goneMessage("discipline period") }, { status: 404 });
   if (period.status !== "open") return NextResponse.json({ error: "This period is closed" }, { status: 409 });
 
   const dimensions = await listDisciplineDimensions();
   const dimension = dimensions.find((d) => d.id === dimensionId);
-  if (!dimension) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!dimension) return NextResponse.json({ error: goneMessage("discipline dimension") }, { status: 404 });
   if (dimension.category !== "rated") {
     return NextResponse.json({ error: `"${dimension.label}" is computed automatically — it can't be scored by hand` }, { status: 400 });
   }

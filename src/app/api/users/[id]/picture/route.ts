@@ -3,6 +3,7 @@ import { put } from "@vercel/blob";
 import { getSession } from "@/lib/auth";
 import { canEditUserDetails, getUserById } from "@/lib/users";
 import { query } from "@/lib/db";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   const target = await getUserById(id);
-  if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: goneMessage("user account") }, { status: 404 });
   if (!canEditUserDetails(session.role, target.role)) {
     return NextResponse.json({ error: "You don't have permission to edit this account's picture" }, { status: 403 });
   }
@@ -75,7 +76,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   }
 
   const target = await getUserById(id);
-  if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: goneMessage("user account") }, { status: 404 });
   if (!canEditUserDetails(session.role, target.role)) {
     return NextResponse.json({ error: "You don't have permission to edit this account's picture" }, { status: 403 });
   }

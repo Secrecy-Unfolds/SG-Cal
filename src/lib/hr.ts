@@ -16,6 +16,7 @@ import type { StructuralKey } from "@/lib/orgDisplay";
 import { isAdminLevel, type UserRole } from "@/lib/users";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { logFieldDiffs } from "@/lib/auditLog";
+import { goneMessage } from "@/lib/notFound";
 
 // Single source of truth lives in hrDisplay.ts (client-safe — no server-only
 // imports), so client components can use it directly without pulling in `pg`.
@@ -173,7 +174,7 @@ export async function upsertEmployeeDetails(
   actor: { id: number; username: string }
 ): Promise<{ ok: true; employee: EmployeeDetails } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getEmployeeDetails(userId);
-  if (!existing) return { ok: false, error: "User not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("user account"), notFound: true };
 
   // Department / title / position go through the structure rules
   // (lib/org.ts): a Department's Manager/Director keep the role-driven
@@ -273,7 +274,7 @@ export async function upsertEmployeeDetails(
   };
   await logFieldDiffs("employee_details", userId, existing, newRow, EMPLOYEE_DETAILS_AUDIT_FIELDS, actor.id, actor.username);
   const employee = await getEmployeeDetails(userId);
-  return employee ? { ok: true, employee } : { ok: false, error: "User not found", notFound: true };
+  return employee ? { ok: true, employee } : { ok: false, error: goneMessage("user account"), notFound: true };
 }
 
 // ---- Hierarchical read access (0.2.17) ----
@@ -460,9 +461,11 @@ export async function listExpiringDocumentsNeedingReminder(): Promise<ExpiringDo
   return res.rows;
 }
 
-export async function markExpiryReminderSent(userId: number, kind: ExpiringDocumentReminder["kind"]): Promise<void> {
+export async function markExpiryReminderSent(userId: number, kind: ExpiringDocumentReminder["kind"]): Promise<boolean> {
   const column = `${kind}_expiry_reminder_sent_at`;
-  await query(`UPDATE employee_details SET ${column} = now() WHERE user_id = $1`, [userId]);
+  // A claim (0.4.65) — see markStartReminderSent in lib/events.ts.
+  const res = await query(`UPDATE employee_details SET ${column} = now() WHERE user_id = $1 AND ${column} IS NULL`, [userId]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // ---- Leave requests ----
@@ -559,8 +562,14 @@ export async function decideLeaveRequest(
   return getLeaveRequestById(id);
 }
 
-export async function deleteLeaveRequest(id: number): Promise<void> {
-  await query(`DELETE FROM leave_requests WHERE id = $1`, [id]);
+// Cancels a *pending* request only (0.4.61, v5 "Half-done and double-run
+// writes" item 6) — the DELETE itself checks, so a cancel racing an
+// approval can't delete the just-approved leave after the employee got the
+// "approved" email (the twin of 0.4.52's requisition-withdraw fix). false:
+// nothing deleted (decided meanwhile, or already gone).
+export async function deleteLeaveRequest(id: number): Promise<boolean> {
+  const res = await query(`DELETE FROM leave_requests WHERE id = $1 AND status = 'pending'`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // ---- Public holidays + leave balance (0.2.11) ----
@@ -796,7 +805,7 @@ export async function adminCreateAttendance(input: {
   if (timeError) return { ok: false, error: timeError };
 
   const user = await query<{ id: number }>(`SELECT id FROM users WHERE id = $1`, [input.userId]);
-  if (user.rows.length === 0) return { ok: false, error: "Employee not found" };
+  if (user.rows.length === 0) return { ok: false, error: goneMessage("user account") };
 
   const res = await query<{ id: number }>(
     `INSERT INTO attendance_records (user_id, work_date, check_in_at, check_out_at, edited_by, edited_at)
@@ -820,7 +829,7 @@ export async function adminUpdateAttendance(
   input: { checkInAt: Date; checkOutAt: Date | null; editedBy: number }
 ): Promise<{ ok: true; record: AttendanceRecordRow } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getAttendanceById(id);
-  if (!existing) return { ok: false, error: "Not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("attendance record"), notFound: true };
   const timeError = validateAttendanceTimes(existing.work_date, input.checkInAt, input.checkOutAt);
   if (timeError) return { ok: false, error: timeError };
 
@@ -829,7 +838,7 @@ export async function adminUpdateAttendance(
     [input.checkInAt, input.checkOutAt, input.editedBy, id]
   );
   const record = await getAttendanceById(id);
-  if (!record) return { ok: false, error: "Not found", notFound: true };
+  if (!record) return { ok: false, error: goneMessage("attendance record"), notFound: true };
   return { ok: true, record };
 }
 

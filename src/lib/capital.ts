@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { query } from "@/lib/db";
 import type { CapitalSource } from "@/lib/capitalDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -57,19 +58,28 @@ export async function getCapitalEntryById(id: number): Promise<CapitalEntryRow |
 // grants, "other") and, as postCapitalEntry below, for the "one action,
 // linked auto-posting" flow from investments/government support — mirroring
 // postExpenseForPurchaseOrder() in lib/accounting.ts.
-export async function createCapitalEntry(input: {
+export type CapitalEntryInput = {
   source: CapitalSource;
   amount: number;
   currency: string;
   date: string;
   description: string;
   createdBy: number | null;
-}): Promise<CapitalEntryRow> {
-  const res = await query<{ id: number }>(
-    `INSERT INTO capital_entries (source, amount, currency, date, description, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [input.source, input.amount, input.currency, input.date, input.description, input.createdBy]
-  );
+};
+
+const INSERT_CAPITAL_ENTRY = `INSERT INTO capital_entries (source, amount, currency, date, description, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`;
+const capitalEntryParams = (input: CapitalEntryInput) => [
+  input.source,
+  input.amount,
+  input.currency,
+  input.date,
+  input.description,
+  input.createdBy,
+];
+
+export async function createCapitalEntry(input: CapitalEntryInput): Promise<CapitalEntryRow> {
+  const res = await query<{ id: number }>(INSERT_CAPITAL_ENTRY, capitalEntryParams(input));
   const created = await getCapitalEntryById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created capital entry");
   return created;
@@ -80,7 +90,12 @@ export async function deleteCapitalEntry(id: number): Promise<void> {
 }
 
 // Called by lib/investors.ts (on investment creation) and
-// lib/governmentSupport.ts (on support-record creation). Returns the created
-// capital_entries row so the caller can store its id back on the
-// investment/support record.
-export const postCapitalEntry = createCapitalEntry;
+// lib/governmentSupport.ts (on support-record creation), on their
+// transaction client (0.4.60, v5 "Half-done and double-run writes" item 5):
+// the capital entry and the record it backs commit together, so a failed
+// record insert can't leave capital inflated by an entry with no investor or
+// supporter behind it. Returns the new id for the caller to store.
+export async function postCapitalEntry(client: PoolClient, input: CapitalEntryInput): Promise<number> {
+  const res = await client.query<{ id: number }>(INSERT_CAPITAL_ENTRY, capitalEntryParams(input));
+  return res.rows[0].id;
+}

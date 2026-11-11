@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { markInvoicePaid } from "@/lib/invoices";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,6 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await markInvoicePaid(id);
-  if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("invoice") }, { status: 404 });
   return NextResponse.json({ invoice });
 }

@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getStepById } from "@/lib/planSteps";
 import { upsertMinutesOfMeeting } from "@/lib/planMinutesOfMeeting";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!stepId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const step = await getStepById(stepId);
-  if (!step) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!step) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
   if (step.step_type !== "meeting") {
     return NextResponse.json({ error: "Minutes of Meeting only applies to Meeting-type steps" }, { status: 400 });
   }

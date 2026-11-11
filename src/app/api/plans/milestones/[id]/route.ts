@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteMilestone, getMilestoneById, updateMilestone } from "@/lib/planMilestones";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -45,7 +46,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getMilestoneById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("milestone") }, { status: 404 });
 
   await deleteMilestone(id);
   return NextResponse.json({ ok: true });

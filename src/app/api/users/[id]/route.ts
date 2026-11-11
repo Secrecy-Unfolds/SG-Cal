@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canAssignRole, getUserById, isAdminLevel, isUserRole, updateUserRole } from "@/lib/users";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const existing = await getUserById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("user account") }, { status: 404 });
   if (existing.role === "super_admin") {
     return NextResponse.json({ error: "The Super Admin's role can't be changed here" }, { status: 403 });
   }

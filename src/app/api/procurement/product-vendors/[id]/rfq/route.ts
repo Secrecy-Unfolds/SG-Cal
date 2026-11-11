@@ -5,6 +5,7 @@ import { getProductById, getProductVendorById, isRfqStatus, markRfqSent, updateR
 import { sendMail } from "@/lib/mailer";
 import { rfqEmail } from "@/lib/procurementEmailTemplates";
 import { renderRfqPdf } from "@/lib/pdf/rfqPdf";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -26,15 +27,15 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getProductVendorById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("vendor entry", "removed from its product") }, { status: 404 });
   if (!existing.email) {
     return NextResponse.json({ error: "This vendor has no email on file — add one before sending an RFQ" }, { status: 400 });
   }
   const product = await getProductById(existing.product_id);
-  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  if (!product) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   const vendor = await markRfqSent(id);
-  if (!vendor) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!vendor) return NextResponse.json({ error: goneMessage("vendor entry", "removed from its product") }, { status: 404 });
 
   const buffer = await renderRfqPdf(product, vendor);
   const { subject, html } = rfqEmail(product, vendor, session.username);
@@ -70,7 +71,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const vendor = await updateRfqStatus(id, body.status);
-  if (!vendor) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!vendor) return NextResponse.json({ error: goneMessage("vendor entry", "removed from its product") }, { status: 404 });
 
   return NextResponse.json({ vendor });
 }

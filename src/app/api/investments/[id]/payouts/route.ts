@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createPayout, getInvestmentById, listPayoutsForInvestment } from "@/lib/investors";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!investmentId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const investment = await getInvestmentById(investmentId);
-  if (!investment) return NextResponse.json({ error: "Investment not found" }, { status: 404 });
+  if (!investment) return NextResponse.json({ error: goneMessage("investment") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const amount = typeof body?.amount === "number" ? body.amount : NaN;

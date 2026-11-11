@@ -16,6 +16,7 @@ import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDispl
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import ModalShell from "@/components/ModalShell";
+import { FormError } from "@/components/FormError";
 import { AnimatePresence } from "motion/react";
 
 export default function TransactionsListClient({
@@ -55,10 +56,23 @@ export default function TransactionsListClient({
 }) {
   const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
-  const [decidingId, setDecidingId] = useState<number | null>(null);
+  // Each dialog keeps the row it was opened for (0.4.67), not just its id:
+  // a refused action (404/409) reloads the page data (lib/staleWrite.ts),
+  // and a dialog that looked its row up by id in the reloaded list closed
+  // itself the moment the row was gone — taking its error message with it.
+  const [deletingTransaction, setDeletingTransaction] = useState<AccountingTransactionRow | null>(null);
+  const [decidingTransaction, setDecidingTransaction] = useState<AccountingTransactionRow | null>(null);
+  const [movingTransaction, setMovingTransaction] = useState<AccountingTransactionRow | null>(null);
+  const deletingId = deletingTransaction?.id ?? null;
+  const decidingId = decidingTransaction?.id ?? null;
+  const movingId = movingTransaction?.id ?? null;
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The Decide dialog and the Move confirm show their own errors inside
+  // themselves — the page-level `error` above renders behind the backdrop,
+  // so a refused decision (409) used to look like a dead click.
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
 
   const pendingCount = useMemo(() => transactions.filter((t) => t.status === "pending").length, [transactions]);
 
@@ -108,7 +122,7 @@ export default function TransactionsListClient({
         setError(data.error ?? "Failed to delete transaction");
         return;
       }
-      setDeletingId(null);
+      setDeletingTransaction(null);
       router.refresh("Transaction deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
@@ -120,7 +134,7 @@ export default function TransactionsListClient({
   async function handleDecide(status: "approved" | "rejected") {
     if (decidingId === null) return;
     setWorking(true);
-    setError(null);
+    setDecideError(null);
     try {
       const res = await fetch(`/api/accounting/transactions/${decidingId}`, {
         method: "PATCH",
@@ -129,20 +143,39 @@ export default function TransactionsListClient({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Failed to decide expense");
+        setDecideError(data.error ?? "Failed to decide expense");
         return;
       }
-      setDecidingId(null);
+      setDecidingTransaction(null);
       if (status === "approved") router.refresh("Expense approved");
       else router.refresh("Expense rejected", "neutral");
     } catch {
-      setError("Network error — check your connection and try again.");
+      setDecideError("Network error — check your connection and try again.");
     } finally {
       setWorking(false);
     }
   }
 
-  const deletingTransaction = transactions.find((t) => t.id === deletingId) ?? null;
+  async function handleMove() {
+    if (movingId === null) return;
+    setWorking(true);
+    setMoveError(null);
+    try {
+      const res = await fetch(`/api/accounting/transactions/${movingId}/resubmit`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setMoveError(data.error ?? "Failed to move expense");
+        return;
+      }
+      setMovingTransaction(null);
+      router.refresh("Expense moved to today — pending approval again");
+    } catch {
+      setMoveError("Network error — check your connection and try again.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const res = await fetch(`/api/accounting/transactions?page=${page}&pageSize=${pageSize}`);
@@ -267,15 +300,29 @@ export default function TransactionsListClient({
                 <span className="text-sm font-medium">{formatMoney(t.amount, t.currency)}</span>
                 {t.status === "pending" && actorRole === "super_admin" && (
                   <button
-                    onClick={() => setDecidingId(t.id)}
+                    onClick={() => {
+                      setDecideError(null);
+                      setDecidingTransaction(t);
+                    }}
                     className="text-xs text-accent hover:underline"
                   >
                     Decide
                   </button>
                 )}
+                {t.status === "rejected" && t.in_closed_period && isAdmin && (
+                  <button
+                    onClick={() => {
+                      setMoveError(null);
+                      setMovingTransaction(t);
+                    }}
+                    className="text-xs text-accent hover:underline"
+                  >
+                    Move to open period
+                  </button>
+                )}
                 {isAdmin && (
                   <button
-                    onClick={() => setDeletingId(t.id)}
+                    onClick={() => setDeletingTransaction(t)}
                     className="text-xs text-red-600 dark:text-red-400 hover:underline"
                   >
                     Delete
@@ -313,7 +360,24 @@ export default function TransactionsListClient({
             loading={working}
             error={error}
             onConfirm={handleDelete}
-            onCancel={() => setDeletingId(null)}
+            onCancel={() => setDeletingTransaction(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {movingTransaction && (
+          <ConfirmModal
+            title="Move to open period"
+            message={`Move "${movingTransaction.description || movingTransaction.category || "this expense"}" from ${
+              movingTransaction.date
+            } (a closed period) to today, and send it back to a Super Admin for approval? It was rejected, so it never counted toward the closed period's totals — those don't change.`}
+            confirmLabel="Move"
+            danger={false}
+            loading={working}
+            error={moveError}
+            onConfirm={handleMove}
+            onCancel={() => setMovingTransaction(null)}
           />
         )}
       </AnimatePresence>
@@ -322,18 +386,26 @@ export default function TransactionsListClient({
         {decidingId !== null && (
           <ModalShell
             onClose={() => {
-              if (!working) setDecidingId(null);
+              if (!working) setDecidingTransaction(null);
             }}
             width="max-w-sm"
             scroll={false}
           >
             <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">Decide expense</h2>
-            <p className="text-sm text-black/60 dark:text-white/60">Approve or reject this pending expense.</p>
+            {decidingTransaction?.in_closed_period ? (
+              <p className="text-sm text-amber-700 dark:text-amber-300">
+                Dated {decidingTransaction.date}, in a closed period — it can&apos;t be approved there. You can reject
+                it, then use &ldquo;Move to open period&rdquo; to decide it again.
+              </p>
+            ) : (
+              <p className="text-sm text-black/60 dark:text-white/60">Approve or reject this pending expense.</p>
+            )}
+            <FormError message={decideError} />
             <div className="flex justify-end gap-2 pt-2">
               <span className="btn-glow inline-block">
                 <button
                   type="button"
-                  onClick={() => setDecidingId(null)}
+                  onClick={() => setDecidingTransaction(null)}
                   className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5"
                 >
                   Cancel
@@ -352,7 +424,8 @@ export default function TransactionsListClient({
               <span className="btn-glow inline-block">
                 <button
                   type="button"
-                  disabled={working}
+                  disabled={working || Boolean(decidingTransaction?.in_closed_period)}
+                  title={decidingTransaction?.in_closed_period ? "Dated in a closed period" : undefined}
                   onClick={() => handleDecide("approved")}
                   className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
                 >

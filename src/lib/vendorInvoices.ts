@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
 import { getPurchaseOrderById } from "@/lib/purchaseOrders";
 import { getTransactionById } from "@/lib/accounting";
 import type { AccountingTransactionRow } from "@/lib/accounting";
@@ -69,29 +69,35 @@ export async function createVendorInvoice(input: {
   const description = `${po.product_name} (PO #${po.id}, ${po.vendor_name})${
     input.invoiceNumber ? ` — Invoice ${input.invoiceNumber}` : ""
   }`;
-  const txRes = await query<{ id: number }>(
-    `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, purchase_order_id)
-     VALUES ($1, $2, $3, $4, 'expense', 'Procurement', $5) RETURNING id`,
-    [input.invoiceDate, description, input.amount, input.currency, po.id]
-  );
-  const transaction = await getTransactionById(txRes.rows[0].id);
+  // One transaction (0.4.60, v5 "Half-done and double-run writes" item 4):
+  // the expense and the invoice it belongs to commit together. Before, the
+  // expense was posted first on its own, so a failed invoice insert left an
+  // expense in the ledger that no PO screen showed.
+  const ids = await withTransaction(async (client) => {
+    const txRes = await client.query<{ id: number }>(
+      `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, purchase_order_id)
+       VALUES ($1, $2, $3, $4, 'expense', 'Procurement', $5) RETURNING id`,
+      [input.invoiceDate, description, input.amount, input.currency, po.id]
+    );
+    const invRes = await client.query<{ id: number }>(
+      `INSERT INTO vendor_invoices (purchase_order_id, invoice_number, invoice_date, amount, currency, due_date, transaction_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [
+        input.purchaseOrderId,
+        input.invoiceNumber,
+        input.invoiceDate,
+        input.amount,
+        input.currency,
+        input.dueDate,
+        txRes.rows[0].id,
+        input.createdBy,
+      ]
+    );
+    return { transactionId: txRes.rows[0].id, invoiceId: invRes.rows[0].id };
+  });
+  const transaction = await getTransactionById(ids.transactionId);
   if (!transaction) throw new Error("Failed to load created transaction");
-
-  const invRes = await query<{ id: number }>(
-    `INSERT INTO vendor_invoices (purchase_order_id, invoice_number, invoice_date, amount, currency, due_date, transaction_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [
-      input.purchaseOrderId,
-      input.invoiceNumber,
-      input.invoiceDate,
-      input.amount,
-      input.currency,
-      input.dueDate,
-      transaction.id,
-      input.createdBy,
-    ]
-  );
-  const invoice = await getVendorInvoiceById(invRes.rows[0].id);
+  const invoice = await getVendorInvoiceById(ids.invoiceId);
   if (!invoice) throw new Error("Failed to load created invoice");
   return { invoice, transaction };
 }

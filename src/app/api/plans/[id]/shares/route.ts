@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
+import { findMissingUserIds, isAdminLevel, MISSING_USER_ERROR } from "@/lib/users";
 import { getPlanById } from "@/lib/plans";
 import { listPlanShares, setPlanShares } from "@/lib/planShares";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const plan = await getPlanById(id);
-  if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!plan) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
 
   const users = await listPlanShares(id);
   return NextResponse.json({ users });
@@ -41,7 +42,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const plan = await getPlanById(id);
-  if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!plan) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
   if (plan.parent_milestone_id !== null) {
     return NextResponse.json({ error: "A Stage can't be shared directly — share its Strategy instead" }, { status: 400 });
   }
@@ -51,6 +52,11 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     ? body.userIds.filter((id: unknown): id is number => typeof id === "number")
     : [];
 
+  // Checked before the write (0.4.64) — a stale picker's deleted user used
+  // to fail the insert after every existing share had been deleted.
+  if ((await findMissingUserIds(userIds)).length > 0) {
+    return NextResponse.json({ error: MISSING_USER_ERROR }, { status: 409 });
+  }
   await setPlanShares(id, userIds, session.uid);
   const users = await listPlanShares(id);
   return NextResponse.json({ users });

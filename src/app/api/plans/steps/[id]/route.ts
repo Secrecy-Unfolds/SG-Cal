@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
-import { deleteStep, getStepById, setStepPrerequisites, updateStep } from "@/lib/planSteps";
+import { findMissingUserIds, isAdminLevel, MISSING_USER_ERROR } from "@/lib/users";
+import { checkStepPrerequisites, deleteStep, getStepById, setStepPrerequisites, updateStep } from "@/lib/planSteps";
 import { isDeliverableKind, type DeliverableKind } from "@/lib/planDeliverables";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getStepById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const title = typeof body?.title === "string" ? body.title.trim() : "";
@@ -59,6 +60,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "Invalid start/end date" }, { status: 400 });
   }
 
+  // Both checked before the first write (0.4.64): the step's fields used to
+  // be saved first and a bad prerequisite rejected after — an error shown
+  // for an edit that had in fact half-landed.
+  if (prerequisiteStepIds !== undefined) {
+    const prereqCheck = await checkStepPrerequisites(id, existing.plan_id, prerequisiteStepIds);
+    if (!prereqCheck.ok) return NextResponse.json({ error: prereqCheck.error }, { status: 400 });
+  }
+  if (attendeeIds && (await findMissingUserIds(attendeeIds)).length > 0) {
+    return NextResponse.json({ error: MISSING_USER_ERROR }, { status: 409 });
+  }
+
   const result = await updateStep(id, {
     title,
     notes,
@@ -91,7 +103,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getStepById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
 
   await deleteStep(id);
   return NextResponse.json({ ok: true });

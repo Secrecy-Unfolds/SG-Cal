@@ -39,6 +39,18 @@ type AssignableUser = { id: number; username: string };
 // Guards against a request hanging forever (e.g. a slow upstream) by
 // aborting and surfacing a normal error instead of leaving the UI stuck
 // showing "Saving..."/"Deleting..." indefinitely.
+// One random save key per open "New meeting/task" form (0.4.70): every save
+// attempt from this form sends it, so a retry after a timeout or a network
+// error updates the event the first attempt may already have created instead
+// of creating a second one (see createEvent in lib/events.ts).
+// crypto.getRandomValues, not randomUUID: the latter only exists on https or
+// localhost pages.
+function newSaveKey(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 20000): Promise<Response> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -67,6 +79,7 @@ export default function EventModal({
   onDeleted: () => void;
 }) {
   const isEdit = !!event;
+  const [saveKey] = useState(newSaveKey);
   const initialStart = event ? new Date(event.start_at) : defaultDate ?? new Date();
   const initialEnd = event?.end_at ? new Date(event.end_at) : null;
   const canPickAnyAssignee = currentUser.role !== "user";
@@ -202,6 +215,7 @@ export default function EventModal({
           assigneeId: isTask ? assigneeId : null,
           status: isTask ? status : "backlog",
           attendeeIds: !isTask ? attendees.map((a) => a.id) : [],
+          ...(isEdit ? {} : { clientKey: saveKey }),
         }),
       });
       const data = await res.json().catch(() => ({}));

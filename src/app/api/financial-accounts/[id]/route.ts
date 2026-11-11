@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteFinancialAccount, updateFinancialAccount } from "@/lib/financialAccounts";
 import { isFinancialAccountType } from "@/lib/accountingDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
   const account = await updateFinancialAccount(id, { name, accountType, currency }, { id: session.uid, username: session.username });
-  if (!account) return NextResponse.json({ error: "Account not found" }, { status: 404 });
+  if (!account) return NextResponse.json({ error: goneMessage("account") }, { status: 404 });
   return NextResponse.json({ account });
 }
 

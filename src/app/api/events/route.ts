@@ -4,16 +4,14 @@ import { isAdminLevel } from "@/lib/users";
 import { getSubordinateIds, loadOrgSnapshot } from "@/lib/orgHierarchy";
 import {
   createEvent,
-  getEventById,
   isEventType,
   isEventVisibleToViewer,
   isTaskStatus,
   listEventsBetween,
   resolveTaskAssignment,
-  setAttendees,
   validateEventTiming,
 } from "@/lib/events";
-import { getEmailsByIds } from "@/lib/users";
+import { findMissingUserIds, getEmailsByIds, MISSING_USER_ERROR } from "@/lib/users";
 import { sendMailInBackground, getAllRecipientEmails } from "@/lib/mailer";
 import { eventCreatedEmail } from "@/lib/emailTemplates";
 
@@ -92,7 +90,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: assignment.error }, { status: assignment.httpStatus });
   }
 
-  let event = await createEvent({
+  // Checked before the first write (0.4.64) — a stale picker's deleted user
+  // used to fail the attendee insert after the event was already created
+  // (since 0.4.70 both are one transaction, but a clean 409 still beats a
+  // rolled-back 500).
+  if (type === "meeting" && (await findMissingUserIds(requestedAttendeeIds)).length > 0) {
+    return NextResponse.json({ error: MISSING_USER_ERROR }, { status: 409 });
+  }
+
+  // 0.4.70: the form's save key (one per open "New meeting/task" form). A
+  // retry with the same key updates the event the first attempt created
+  // instead of making a second one; the event and its attendees are saved
+  // in one transaction (createEvent in lib/events.ts).
+  const clientKey =
+    typeof body?.clientKey === "string" && /^[A-Za-z0-9-]{16,100}$/.test(body.clientKey) ? body.clientKey : null;
+
+  const result = await createEvent({
     title,
     description,
     type,
@@ -102,19 +115,27 @@ export async function POST(req: NextRequest) {
     createdBy: session.uid,
     assigneeId: assignment.assigneeId,
     status: assignment.status,
+    attendeeIds: requestedAttendeeIds,
+    clientKey,
   });
+  if (!result) {
+    return NextResponse.json({ error: "This save key belongs to another event — reload the page and try again" }, { status: 409 });
+  }
+  const { event, created, previousAttendeeIds } = result;
 
+  // A first save emails as before. A retry that landed on the existing event
+  // emails only attendees it added — everyone else was told the first time.
   let recipients: string[];
   if (type === "meeting") {
-    await setAttendees(event.id, requestedAttendeeIds);
-    event = (await getEventById(event.id)) ?? event;
-    recipients = await getEmailsByIds(event.attendees.map((a) => a.id));
+    const before = new Set(created ? [] : previousAttendeeIds ?? []);
+    recipients = await getEmailsByIds(event.attendees.map((a) => a.id).filter((id) => !before.has(id)));
   } else {
-    recipients = await getAllRecipientEmails("calendar");
+    recipients = created ? await getAllRecipientEmails("calendar") : [];
+  }
+  if (recipients.length > 0) {
+    const { subject, html } = eventCreatedEmail(event);
+    sendMailInBackground({ to: recipients, subject, html });
   }
 
-  const { subject, html } = eventCreatedEmail(event);
-  sendMailInBackground({ to: recipients, subject, html });
-
-  return NextResponse.json({ event }, { status: 201 });
+  return NextResponse.json({ event }, { status: created ? 201 : 200 });
 }

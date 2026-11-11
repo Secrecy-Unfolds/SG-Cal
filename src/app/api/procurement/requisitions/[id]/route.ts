@@ -4,6 +4,7 @@ import { getEmailsByIds, isAdminLevel } from "@/lib/users";
 import { decideRequisition, deleteRequisition, getRequisitionById } from "@/lib/purchaseRequisitions";
 import { sendMailInBackground } from "@/lib/mailer";
 import { requisitionDecidedEmail } from "@/lib/procurementEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getRequisitionById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("requisition", "withdrawn") }, { status: 404 });
   if (existing.status !== "pending") {
     return NextResponse.json({ error: "Only a pending requisition can be decided" }, { status: 409 });
   }
@@ -36,7 +37,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   const requisition = await decideRequisition(id, { status, decidedBy: session.uid });
-  if (!requisition) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // null: decided or withdrawn by someone else between the check above and
+  // the update — the conditional UPDATE made sure only one decision landed.
+  if (!requisition) {
+    const gone = !(await getRequisitionById(id));
+    return gone
+      ? NextResponse.json({ error: goneMessage("requisition", "withdrawn") }, { status: 404 })
+      : NextResponse.json({ error: "Only a pending requisition can be decided" }, { status: 409 });
+  }
 
   if (requisition.requested_by) {
     const recipients = await getEmailsByIds([requisition.requested_by]);
@@ -56,7 +64,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getRequisitionById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("requisition", "withdrawn") }, { status: 404 });
 
   if (existing.requested_by !== session.uid) {
     return NextResponse.json({ error: "You can only withdraw your own requisition" }, { status: 403 });
@@ -65,6 +73,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     return NextResponse.json({ error: "Only a pending requisition can be withdrawn" }, { status: 409 });
   }
 
-  await deleteRequisition(id);
+  // false: decided (or withdrawn in another tab) between the check above and
+  // the delete — the conditional DELETE never removes a decided requisition.
+  if (!(await deleteRequisition(id))) {
+    return NextResponse.json({ error: "Only a pending requisition can be withdrawn" }, { status: 409 });
+  }
   return NextResponse.json({ ok: true });
 }

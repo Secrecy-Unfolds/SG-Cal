@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canManageEmployeeKpis, deleteKpi, getKpiById, getKpiPeriodById, updateKpiGoal } from "@/lib/kpi";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getKpiById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("KPI") }, { status: 404 });
 
   if (!(await canManageEmployeeKpis(session, existing.employee_id))) {
     return NextResponse.json({ error: "You can only edit goals for your own direct reports" }, { status: 403 });
@@ -48,7 +49,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getKpiById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("KPI") }, { status: 404 });
 
   if (!(await canManageEmployeeKpis(session, existing.employee_id))) {
     return NextResponse.json({ error: "You can only edit goals for your own direct reports" }, { status: 403 });

@@ -10,6 +10,7 @@ import {
 } from "@/lib/orgDisplay";
 import { MODULE_KEYS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { goneMessage } from "@/lib/notFound";
 
 export type { DepartmentRow, JobTitleRow } from "@/lib/orgDisplay";
 
@@ -62,13 +63,13 @@ export async function updateJobTitle(
       `UPDATE job_titles SET name = $1, level = $2, qualified_by_department = $3 WHERE id = $4`,
       [input.name, input.level, input.qualifiedByDepartment, id]
     );
-    if ((res.rowCount ?? 0) === 0) return { ok: false, error: "Not found", notFound: true };
+    if ((res.rowCount ?? 0) === 0) return { ok: false, error: goneMessage("job title"), notFound: true };
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "A job title with that name already exists" };
     throw err;
   }
   const title = await getJobTitleById(id);
-  return title ? { ok: true, title } : { ok: false, error: "Not found", notFound: true };
+  return title ? { ok: true, title } : { ok: false, error: goneMessage("job title"), notFound: true };
 }
 
 // The six structural titles (CEO ... Team Lead) can be renamed but never
@@ -406,7 +407,7 @@ export async function updateDepartment(
   input: DepartmentInput
 ): Promise<{ ok: true; department: DepartmentRow } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getDepartmentById(id);
-  if (!existing) return { ok: false, error: "Not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("department"), notFound: true };
   const peopleError = await validateDepartmentPeople(input, id);
   if (peopleError) return { ok: false, error: peopleError };
   try {
@@ -423,7 +424,7 @@ export async function updateDepartment(
     throw err;
   }
   const department = await getDepartmentById(id);
-  return department ? { ok: true, department } : { ok: false, error: "Not found", notFound: true };
+  return department ? { ok: true, department } : { ok: false, error: goneMessage("department"), notFound: true };
 }
 
 // Members simply lose their Department (FK ON DELETE SET NULL); the Manager

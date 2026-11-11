@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { checkCloseEligibility, closePurchaseOrder, forceClosePurchaseOrder, getPurchaseOrderById } from "@/lib/purchaseOrders";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getPurchaseOrderById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  if (existing.status === "closed") return NextResponse.json({ error: ALREADY_CLOSED_ERROR }, { status: 409 });
 
   const body = await req.json().catch(() => null);
   const force = body?.force === true;
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
     if (!reason) return NextResponse.json({ error: "A reason is required to force-close" }, { status: 400 });
     const order = await forceClosePurchaseOrder(id, reason);
-    return NextResponse.json({ order });
+    return order ? NextResponse.json({ order }) : lostClose(id);
   }
 
   const eligibility = await checkCloseEligibility(id);
@@ -42,5 +44,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: eligibility.reason }, { status: 400 });
   }
   const order = await closePurchaseOrder(id);
-  return NextResponse.json({ order });
+  return order ? NextResponse.json({ order }) : lostClose(id);
+}
+
+const ALREADY_CLOSED_ERROR = "This purchase order is already closed";
+
+// null from either close: closed (or deleted) by someone else between the
+// check above and the conditional UPDATE.
+async function lostClose(id: number) {
+  return (await getPurchaseOrderById(id))
+    ? NextResponse.json({ error: ALREADY_CLOSED_ERROR }, { status: 409 })
+    : NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
 }

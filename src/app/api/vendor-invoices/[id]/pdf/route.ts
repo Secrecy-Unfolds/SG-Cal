@@ -5,6 +5,7 @@ import { canAccessModule } from "@/lib/orgModules";
 import { getVendorInvoiceById } from "@/lib/vendorInvoices";
 import { getPurchaseOrderById } from "@/lib/purchaseOrders";
 import { renderVendorInvoicePdf } from "@/lib/pdf/vendorInvoicePdf";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -25,9 +26,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await getVendorInvoiceById(id);
-  if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("vendor invoice") }, { status: 404 });
   const po = await getPurchaseOrderById(invoice.purchase_order_id);
-  if (!po) return NextResponse.json({ error: "Purchase order not found" }, { status: 404 });
+  if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
 
   const buffer = await renderVendorInvoicePdf(invoice, po);
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteCustomer, updateCustomer } from "@/lib/customers";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
   const customer = await updateCustomer(id, { name, contact, email, address });
-  if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+  if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   return NextResponse.json({ customer });
 }
 

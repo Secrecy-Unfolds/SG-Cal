@@ -13,6 +13,29 @@ declare global {
   var __pgPool: Pool | undefined;
 }
 
+// How long opening a new connection may take before it fails (0.4.68, the
+// user's call): 10 s in production; longer under `next dev`, which talks to
+// the Neon dev branch over a slower link (~1.2 s per new connection
+// measured from here) and may have to wake it from scale-to-zero first.
+// There used to be no limit at all — on 2026-11-10 a dropped connection
+// attempt hung a request for 69 s before pg gave up, the button spinning
+// the whole time. On timeout pg-pool rejects ("timeout exceeded when trying
+// to connect") and the request fails through the normal error path.
+export function connectTimeoutMs(nodeEnv: string | undefined): number {
+  return nodeEnv === "production" ? 10_000 : 30_000;
+}
+
+// How long an unused connection stays open for reuse (0.4.69, the user's
+// call). Under `next dev`, 60 s: each new connection to the Neon dev branch
+// costs ~1.2 s from here, so keeping them a minute removes most of the lag
+// between clicks — and stays well under the 5 min after which Neon suspends
+// the dev compute. Production keeps pg-pool's 10 s default: connecting is
+// fast there, and on Vercel a long-idle connection in a paused instance can
+// be silently dead by the next request.
+export function idleTimeoutMs(nodeEnv: string | undefined): number {
+  return nodeEnv === "production" ? 10_000 : 60_000;
+}
+
 function createPool() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
@@ -29,6 +52,8 @@ function createPool() {
     ssl: connectionString.includes("sslmode=disable")
       ? false
       : { rejectUnauthorized: false },
+    connectionTimeoutMillis: connectTimeoutMs(process.env.NODE_ENV),
+    idleTimeoutMillis: idleTimeoutMs(process.env.NODE_ENV),
   });
 }
 

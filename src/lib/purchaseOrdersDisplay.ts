@@ -11,6 +11,12 @@ export type POStatus = "ordered" | "in_transit" | "received" | "cancelled" | "cl
 // eligibility check (or the explicit force-close path).
 export const PO_STATUSES: POStatus[] = ["ordered", "in_transit", "received", "cancelled"];
 
+// 0.4.55: a closed PO takes no further changes — the PO detail page already
+// hides every write control once closed; the routes now refuse them too
+// (status, delivery, GRN, vendor invoice, payment, closing again), with this
+// one message. "cancelled" is final for its *status* only.
+export const PO_CLOSED_ERROR = "This purchase order is closed — it can't be changed any more";
+
 export const PO_STATUS_LABELS: Record<POStatus, string> = {
   ordered: "Ordered",
   in_transit: "In Transit/Customs",

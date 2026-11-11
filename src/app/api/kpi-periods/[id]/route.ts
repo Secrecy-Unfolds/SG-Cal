@@ -5,6 +5,7 @@ import { getKpiPeriodById, setKpiPeriodStatus } from "@/lib/kpi";
 import { getDisciplineScoreSummary, getDisciplineScoredEmployeeIds } from "@/lib/disciplineKpi";
 import { sendMailInBackground } from "@/lib/mailer";
 import { disciplineReviewClosedEmail } from "@/lib/disciplineKpiEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const period = await getKpiPeriodById(id);
-  if (!period) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!period) return NextResponse.json({ error: goneMessage("KPI period") }, { status: 404 });
 
   if (status === "closed") {
     if (!isAdminLevel(session.role)) {

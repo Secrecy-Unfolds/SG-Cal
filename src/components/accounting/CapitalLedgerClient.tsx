@@ -31,7 +31,9 @@ export default function CapitalLedgerClient({
 }) {
   const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  // Keeps the row it was opened for (0.4.67) — see TransactionsListClient.
+  const [deletingEntry, setDeletingEntry] = useState<CapitalEntryRow | null>(null);
+  const deletingId = deletingEntry?.id ?? null;
   const [working, setWorking] = useState(false);
   // Why the delete failed, shown in the confirm dialog.
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export default function CapitalLedgerClient({
         setError(data.error ?? "Failed to delete capital entry");
         return;
       }
-      setDeletingId(null);
+      setDeletingEntry(null);
       router.refresh("Capital entry deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
@@ -74,7 +76,6 @@ export default function CapitalLedgerClient({
     }
   }
 
-  const deletingEntry = entries.find((e) => e.id === deletingId) ?? null;
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const res = await fetch(`/api/capital?page=${page}&pageSize=${pageSize}`);
@@ -148,7 +149,7 @@ export default function CapitalLedgerClient({
               <div className="flex items-center gap-3 shrink-0">
                 <span className="text-sm font-medium">{formatMoney(e.amount, e.currency)}</span>
                 {isAdmin && (
-                  <button onClick={() => setDeletingId(e.id)} className="text-xs text-red-600 dark:text-red-400 hover:underline">
+                  <button onClick={() => setDeletingEntry(e)} className="text-xs text-red-600 dark:text-red-400 hover:underline">
                     Delete
                   </button>
                 )}
@@ -180,7 +181,7 @@ export default function CapitalLedgerClient({
             loading={working}
             error={error}
             onConfirm={handleDelete}
-            onCancel={() => setDeletingId(null)}
+            onCancel={() => setDeletingEntry(null)}
           />
         )}
       </AnimatePresence>

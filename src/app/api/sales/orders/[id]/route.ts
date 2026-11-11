@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { getSalesOrderById, updateSalesOrderDraft } from "@/lib/sales";
 import { orderErrorResponse, parseOrderBody } from "@/app/api/sales/_shared";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   const detail = await getSalesOrderById(id);
-  if (!detail) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!detail) return NextResponse.json({ error: goneMessage("sales order") }, { status: 404 });
   return NextResponse.json(detail);
 }
 
@@ -38,7 +39,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (parsed.items.length === 0) return NextResponse.json({ error: "Add at least one line" }, { status: 400 });
   try {
     const found = await updateSalesOrderDraft(id, parsed);
-    if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!found) return NextResponse.json({ error: goneMessage("sales order") }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return orderErrorResponse(err);

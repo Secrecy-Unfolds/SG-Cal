@@ -5,6 +5,7 @@ import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { createKpi, getDirectReportIds, getKpiPeriodById, isDirectReportOf, listKpisForPeriod } from "@/lib/kpi";
 import { sendMailInBackground } from "@/lib/mailer";
 import { kpiGoalSetEmail } from "@/lib/kpiEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
   }
 
   const period = await getKpiPeriodById(periodId);
-  if (!period) return NextResponse.json({ error: "Period not found" }, { status: 404 });
+  if (!period) return NextResponse.json({ error: goneMessage("KPI period") }, { status: 404 });
   if (period.status !== "open") return NextResponse.json({ error: "This period is closed" }, { status: 409 });
 
   const admin = isAdminLevel(session.role);

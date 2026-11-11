@@ -13,6 +13,7 @@ import {
 } from "@/lib/procurement";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { preferredVendorChangedEmail, productDeletedEmail, productUpdatedEmail } from "@/lib/procurementEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -78,7 +79,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const product = await getProductById(id);
-  if (!product) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!product) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   const vendors = await listVendorsForProduct(id);
   return NextResponse.json({ product, vendors });
@@ -95,7 +96,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getProductById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const input = parseProductBody(body);
@@ -111,7 +112,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   const product = await updateProduct(id, input);
-  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  if (!product) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   if (!product.notifications_muted) {
     const recipients = await getAdminLevelRecipientEmails("procurement");
@@ -140,7 +141,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getProductById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   await deleteProduct(id);
 

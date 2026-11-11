@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createGovernmentSupport, listGovernmentSupport } from "@/lib/governmentSupport";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ record }, { status: 201 });
   } catch (err: any) {
     if (err?.message === "Supporter not found") {
-      return NextResponse.json({ error: "Supporter not found" }, { status: 404 });
+      return NextResponse.json({ error: goneMessage("supporter") }, { status: 404 });
     }
     throw err;
   }

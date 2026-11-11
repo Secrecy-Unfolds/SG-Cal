@@ -5,6 +5,7 @@ import { deletePlan, getPlanById, updatePlan } from "@/lib/plans";
 import { listStepsForPlan } from "@/lib/planSteps";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { planDeletedEmail, planUpdatedEmail } from "@/lib/planEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const plan = await getPlanById(id);
-  if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!plan) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
 
   const steps = await listStepsForPlan(id);
   return NextResponse.json({ plan, steps });
@@ -84,7 +85,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getPlanById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
 
   await deletePlan(id);
 

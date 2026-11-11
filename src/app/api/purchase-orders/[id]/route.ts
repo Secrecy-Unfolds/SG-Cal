@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { isPOStatus, updatePurchaseOrderDelivery, updatePurchaseOrderStatus } from "@/lib/purchaseOrders";
+import { getPurchaseOrderById, isPOStatus, updatePurchaseOrderDelivery, updatePurchaseOrderStatus } from "@/lib/purchaseOrders";
+import { PO_CLOSED_ERROR, PO_STATUS_LABELS } from "@/lib/purchaseOrdersDisplay";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { purchaseOrderStatusChangedEmail } from "@/lib/purchaseOrderEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -27,8 +29,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
-  const order = await updatePurchaseOrderStatus(id, body.status);
-  if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const result = await updatePurchaseOrderStatus(id, body.status);
+  if (!result.ok) {
+    if (result.reason === "NOT_FOUND") return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+    return NextResponse.json(
+      { error: `This purchase order is ${PO_STATUS_LABELS[result.status].toLowerCase()} — its status can't change any more` },
+      { status: 409 }
+    );
+  }
+  const order = result.order;
 
   const recipients = await getAdminLevelRecipientEmails("procurement");
   const { subject, html } = purchaseOrderStatusChangedEmail(order, session.username);
@@ -59,8 +68,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const expectedArrival =
     typeof body?.expectedArrival === "string" && body.expectedArrival ? body.expectedArrival : null;
 
+  const current = await getPurchaseOrderById(id);
+  if (!current) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  if (current.status === "closed") return NextResponse.json({ error: PO_CLOSED_ERROR }, { status: 409 });
+
   const order = await updatePurchaseOrderDelivery(id, { carrier, trackingReference, quantityReceived, expectedArrival });
-  if (!order) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!order) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
 
   return NextResponse.json({ order });
 }

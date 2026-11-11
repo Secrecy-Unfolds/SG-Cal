@@ -3,11 +3,13 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { getPurchaseOrderById } from "@/lib/purchaseOrders";
+import { PO_CLOSED_ERROR } from "@/lib/purchaseOrdersDisplay";
 import { createVendorInvoice, listVendorInvoicesForPO } from "@/lib/vendorInvoices";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { getEmailsByIds } from "@/lib/users";
 import { getDepartmentLeadershipEmails, resolvePurchaseDepartmentId } from "@/lib/orgNotify";
 import { transactionFromVendorInvoiceEmail } from "@/lib/accountingEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -41,7 +43,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const po = await getPurchaseOrderById(id);
-  if (!po) return NextResponse.json({ error: "Purchase order not found" }, { status: 404 });
+  if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  if (po.status === "closed") return NextResponse.json({ error: PO_CLOSED_ERROR }, { status: 409 });
 
   const body = await req.json().catch(() => null);
   const invoiceNumber = typeof body?.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";

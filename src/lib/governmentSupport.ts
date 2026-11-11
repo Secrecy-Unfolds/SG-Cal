@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
 import { postCapitalEntry } from "@/lib/capital";
 import type { SupporterType } from "@/lib/governmentSupportDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -120,21 +120,24 @@ export async function createGovernmentSupport(input: {
   const supporter = await getGovernmentSupporterById(input.supporterId);
   if (!supporter) throw new Error("Supporter not found");
 
-  const capitalEntry = await postCapitalEntry({
-    source: "government",
-    amount: input.amount,
-    currency: input.currency,
-    date: input.date,
-    description: `Support from ${supporter.name}`,
-    createdBy: input.createdBy,
+  // One transaction (0.4.60) — see postCapitalEntry() in lib/capital.ts.
+  const id = await withTransaction(async (client) => {
+    const capitalEntryId = await postCapitalEntry(client, {
+      source: "government",
+      amount: input.amount,
+      currency: input.currency,
+      date: input.date,
+      description: `Support from ${supporter.name}`,
+      createdBy: input.createdBy,
+    });
+    const res = await client.query<{ id: number }>(
+      `INSERT INTO government_support (supporter_id, amount, currency, date, expectations, capital_entry_id, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [input.supporterId, input.amount, input.currency, input.date, input.expectations, capitalEntryId, input.createdBy]
+    );
+    return res.rows[0].id;
   });
-
-  const res = await query<{ id: number }>(
-    `INSERT INTO government_support (supporter_id, amount, currency, date, expectations, capital_entry_id, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [input.supporterId, input.amount, input.currency, input.date, input.expectations, capitalEntry.id, input.createdBy]
-  );
-  const created = await getGovernmentSupportById(res.rows[0].id);
+  const created = await getGovernmentSupportById(id);
   if (!created) throw new Error("Failed to load created government support record");
   return created;
 }

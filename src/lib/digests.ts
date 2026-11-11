@@ -2,7 +2,7 @@ import { listEventsForRecipient } from "@/lib/events";
 import { getAllRecipients, sendMail } from "@/lib/mailer";
 import { midnightDigestEmail, saturdayDigestEmail } from "@/lib/emailTemplates";
 import { getMuscatNowParts } from "@/lib/time";
-import { getDigestSettings, markSent, wasSentToday } from "@/lib/settings";
+import { claimDigestSend, getDigestSettings, releaseDigestSend } from "@/lib/settings";
 
 export type DigestOutcome = {
   attempted: boolean;
@@ -57,11 +57,18 @@ export async function maybeSendDailyDigest(): Promise<DigestOutcome> {
   if (hhmm < midnightDigestTime) {
     return { attempted: false, sent: false, recipientsNotified: 0, reason: "not yet time" };
   }
-  if (await wasSentToday("midnight", dateKey)) {
+  // Claim first (0.4.65) — see claimDigestSend in lib/settings.ts.
+  const claim = await claimDigestSend("midnight", dateKey);
+  if (!claim.claimed) {
     return { attempted: false, sent: false, recipientsNotified: 0, reason: "already sent today" };
   }
-  const recipientsNotified = await sendDailyDigestNow(midnightDigestWindowHours);
-  await markSent("midnight", dateKey);
+  let recipientsNotified: number;
+  try {
+    recipientsNotified = await sendDailyDigestNow(midnightDigestWindowHours);
+  } catch (err) {
+    await releaseDigestSend("midnight", dateKey, claim.previous);
+    throw err;
+  }
   return { attempted: true, sent: recipientsNotified > 0, recipientsNotified };
 }
 
@@ -85,10 +92,16 @@ export async function maybeSendWeeklyDigest(): Promise<DigestOutcome> {
   if (hhmm < saturdayDigestTime) {
     return { attempted: false, sent: false, recipientsNotified: 0, reason: "not yet time" };
   }
-  if (await wasSentToday("saturday", dateKey)) {
+  const claim = await claimDigestSend("saturday", dateKey);
+  if (!claim.claimed) {
     return { attempted: false, sent: false, recipientsNotified: 0, reason: "already sent today" };
   }
-  const recipientsNotified = await sendWeeklyDigestNow(saturdayDigestWindowDays);
-  await markSent("saturday", dateKey);
+  let recipientsNotified: number;
+  try {
+    recipientsNotified = await sendWeeklyDigestNow(saturdayDigestWindowDays);
+  } catch (err) {
+    await releaseDigestSend("saturday", dateKey, claim.previous);
+    throw err;
+  }
   return { attempted: true, sent: recipientsNotified > 0, recipientsNotified };
 }

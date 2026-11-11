@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteEmployeeDocument, getEmployeeDocument } from "@/lib/hr";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { userId: 
   if (!userId || !docId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const doc = await getEmployeeDocument(docId);
-  if (!doc || doc.user_id !== userId) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!doc || doc.user_id !== userId) return NextResponse.json({ error: goneMessage("document") }, { status: 404 });
 
   await deleteEmployeeDocument(docId);
   return NextResponse.json({ ok: true });

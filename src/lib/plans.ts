@@ -6,6 +6,7 @@ import { getMilestoneById, validateStagePrerequisite } from "@/lib/planMilestone
 import { earliestStartUnderPlan, getFloorForPlanStart, getFloorForStage } from "@/lib/planStartRules";
 import { daysBetweenDates, startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { goneMessage } from "@/lib/notFound";
 
 export type PlanRow = {
   id: number;
@@ -129,7 +130,7 @@ export async function updatePlan(
   }
 ): Promise<{ ok: true; plan: PlanRow } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getPlanById(id);
-  if (!existing) return { ok: false, error: "Not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("plan"), notFound: true };
 
   const isStage = existing.parent_milestone_id !== null;
   const noun = isStage ? "A stage" : `A ${existing.plan_type}`;
@@ -159,7 +160,7 @@ export async function updatePlan(
     [input.name, input.description, input.startDate, input.projectId, prerequisiteStageId, id]
   );
   const plan = await getPlanById(id);
-  if (!plan) return { ok: false, error: "Not found", notFound: true };
+  if (!plan) return { ok: false, error: goneMessage("plan"), notFound: true };
   return { ok: true, plan };
 }
 
@@ -334,7 +335,7 @@ export async function duplicatePlan(
   createdBy: number
 ): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   const plan = await getPlanById(id);
-  if (!plan) return { ok: false, error: "Not found" };
+  if (!plan) return { ok: false, error: goneMessage("plan") };
   if (plan.parent_milestone_id !== null) {
     return { ok: false, error: "A Stage can't be duplicated directly — duplicate its Strategy instead" };
   }
@@ -472,12 +473,12 @@ export async function addProcessToStrategy(
   createdBy: number
 ): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   const plan = await getPlanById(planId);
-  if (!plan) return { ok: false, error: "Not found" };
+  if (!plan) return { ok: false, error: goneMessage("plan") };
   if (plan.plan_type !== "process" || plan.parent_milestone_id !== null) {
     return { ok: false, error: "Only a standalone Process can be added to a Strategy as a Stage" };
   }
   const milestone = await getMilestoneById(input.milestoneId);
-  if (!milestone) return { ok: false, error: "Milestone not found" };
+  if (!milestone) return { ok: false, error: goneMessage("milestone") };
 
   const floor = await getFloorForStage(input.milestoneId);
   const earliestStep = await earliestStartUnderPlan(planId);
@@ -536,7 +537,7 @@ export async function addProcessToStrategy(
 
 export async function promoteIdeaToProcess(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
   const plan = await getPlanById(id);
-  if (!plan) return { ok: false, error: "Not found" };
+  if (!plan) return { ok: false, error: goneMessage("plan") };
   if (plan.plan_type !== "idea") return { ok: false, error: "Only an Idea can be promoted" };
 
   await query(`UPDATE plans SET plan_type = 'process', updated_at = now() WHERE id = $1`, [id]);
@@ -559,7 +560,7 @@ export async function promoteIdeaToStrategy(
   createdBy: number
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const plan = await getPlanById(id);
-  if (!plan) return { ok: false, error: "Not found" };
+  if (!plan) return { ok: false, error: goneMessage("plan") };
   if (plan.plan_type !== "idea") return { ok: false, error: "Only an Idea can be promoted" };
   if (input.milestones.length === 0) return { ok: false, error: "At least one milestone is required" };
   for (const m of input.milestones) {

@@ -46,6 +46,12 @@ CREATE INDEX IF NOT EXISTS events_start_at_idx ON events (start_at);
 CREATE INDEX IF NOT EXISTS events_type_idx ON events (type);
 CREATE INDEX IF NOT EXISTS events_assignee_id_idx ON events (assignee_id);
 CREATE INDEX IF NOT EXISTS events_status_idx ON events (status);
+-- 0.4.70: the "save key" a new-event form sends with every save attempt, so
+-- a retry (after a timeout, a dropped connection, a double click) updates the
+-- same event instead of creating a second one. NULL for events not created
+-- through that form (plan steps, rows from before 0.4.70).
+ALTER TABLE events ADD COLUMN IF NOT EXISTS client_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS events_client_key_idx ON events (client_key) WHERE client_key IS NOT NULL;
 
 -- Meeting attendees (meetings only — tasks keep their existing single
 -- assignee model). The creator is always inserted here too, so recipient

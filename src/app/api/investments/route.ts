@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createInvestment, listInvestments } from "@/lib/investors";
 import { isInvestmentType } from "@/lib/investorsDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ investment }, { status: 201 });
   } catch (err: any) {
     if (err?.message === "Investor not found") {
-      return NextResponse.json({ error: "Investor not found" }, { status: 404 });
+      return NextResponse.json({ error: goneMessage("investor") }, { status: 404 });
     }
     throw err;
   }

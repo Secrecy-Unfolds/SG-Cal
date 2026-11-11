@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { SalesOrderItemInput } from "@/lib/sales";
+import { goneMessage } from "@/lib/notFound";
 
 // Shared body parsing for the sales order routes. Returns an error message
 // (for a 400) or the cleaned fields.
@@ -42,11 +43,11 @@ export function parseOrderBody(body: unknown):
 export function orderErrorResponse(err: unknown): NextResponse {
   const code = err instanceof Error ? err.message : "";
   const messages: Record<string, [number, string]> = {
-    NOT_FOUND: [404, "Order not found"],
+    NOT_FOUND: [404, goneMessage("sales order")],
     NOT_DRAFT: [409, "Only a draft order can be edited"],
     BAD_STATUS: [409, "That step doesn't apply to this order's current status"],
     NO_ITEMS: [400, "Add at least one line before confirming"],
-    "Customer not found": [400, "Customer not found"],
+    "Customer not found": [400, goneMessage("customer")],
   };
   const hit = messages[code];
   if (hit) return NextResponse.json({ error: hit[1] }, { status: hit[0] });

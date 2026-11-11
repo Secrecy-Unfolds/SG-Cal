@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteVendor, getVendorById, updateVendorIdentity } from "@/lib/procurement";
 import { normalizeWebsite } from "@/lib/procurementDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,7 @@ export async function PUT(req: NextRequest, { params }: { params: { vendorId: st
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getVendorById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("vendor") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -55,7 +56,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { vendorId
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getVendorById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("vendor") }, { status: 404 });
 
   await deleteVendor(id);
   return NextResponse.json({ ok: true });

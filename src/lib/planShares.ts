@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
 import { isAdminLevel, type UserRole } from "@/lib/users";
 
 export type PlanShareUser = { id: number; username: string };
@@ -17,17 +17,23 @@ export async function listPlanShares(planId: number): Promise<PlanShareUser[]> {
 // placeholder index is reused across every row in the VALUES list since
 // it's the same value for all of them (a single-request bulk share, not a
 // truly per-recipient action).
+//
+// Delete + re-insert in one transaction (0.4.64, v5 "Half-done and
+// double-run writes" item 10): a failing insert used to leave the plan
+// shared with nobody.
 export async function setPlanShares(planId: number, userIds: number[], sharedBy: number): Promise<void> {
   const uniqueIds = Array.from(new Set(userIds));
-  await query(`DELETE FROM plan_shares WHERE plan_id = $1`, [planId]);
-  if (uniqueIds.length > 0) {
-    const values = uniqueIds.map((_, i) => `($1, $${i + 2}, $${uniqueIds.length + 2})`).join(", ");
-    await query(`INSERT INTO plan_shares (plan_id, user_id, shared_by) VALUES ${values}`, [
-      planId,
-      ...uniqueIds,
-      sharedBy,
-    ]);
-  }
+  await withTransaction(async (client) => {
+    await client.query(`DELETE FROM plan_shares WHERE plan_id = $1`, [planId]);
+    if (uniqueIds.length > 0) {
+      const values = uniqueIds.map((_, i) => `($1, $${i + 2}, $${uniqueIds.length + 2})`).join(", ");
+      await client.query(`INSERT INTO plan_shares (plan_id, user_id, shared_by) VALUES ${values}`, [
+        planId,
+        ...uniqueIds,
+        sharedBy,
+      ]);
+    }
+  });
 }
 
 // Every root-level plan_id (parent_milestone_id IS NULL) shared with this

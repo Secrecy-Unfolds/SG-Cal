@@ -12,9 +12,10 @@ import {
   updateEvent,
   validateEventTiming,
 } from "@/lib/events";
-import { getEmailsByIds } from "@/lib/users";
+import { findMissingUserIds, getEmailsByIds, MISSING_USER_ERROR } from "@/lib/users";
 import { sendMailInBackground, getAllRecipientEmails } from "@/lib/mailer";
 import { eventCanceledEmail, eventUpdatedEmail, meetingAttendeeRemovedEmail } from "@/lib/emailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -31,7 +32,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getEventById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("event") }, { status: 404 });
 
   if (!canEditTask({ uid: session.uid, role: session.role }, existing)) {
     return NextResponse.json(
@@ -78,6 +79,11 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: assignment.error }, { status: assignment.httpStatus });
   }
 
+  // Checked before the first write (0.4.64) — see POST /api/events.
+  if (type === "meeting" && (await findMissingUserIds(requestedAttendeeIds)).length > 0) {
+    return NextResponse.json({ error: MISSING_USER_ERROR }, { status: 409 });
+  }
+
   let event = await updateEvent(id, {
     title,
     description,
@@ -88,7 +94,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     assigneeId: assignment.assigneeId,
     status: assignment.status,
   });
-  if (!event) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+  if (!event) return NextResponse.json({ error: goneMessage("event") }, { status: 404 });
 
   let recipients: string[];
   if (type === "meeting") {
@@ -123,7 +129,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getEventById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("event") }, { status: 404 });
 
   if (!canEditTask({ uid: session.uid, role: session.role }, existing)) {
     return NextResponse.json(

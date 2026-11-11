@@ -3,7 +3,10 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { getVendorInvoiceById } from "@/lib/vendorInvoices";
+import { getPurchaseOrderById } from "@/lib/purchaseOrders";
+import { PO_CLOSED_ERROR } from "@/lib/purchaseOrdersDisplay";
 import { createPayment, listPaymentsForInvoice } from "@/lib/vendorPayments";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -37,7 +40,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await getVendorInvoiceById(id);
-  if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("vendor invoice") }, { status: 404 });
+  const po = await getPurchaseOrderById(invoice.purchase_order_id);
+  if (po?.status === "closed") return NextResponse.json({ error: PO_CLOSED_ERROR }, { status: 409 });
 
   const body = await req.json().catch(() => null);
   const amount = typeof body?.amount === "number" ? body.amount : NaN;

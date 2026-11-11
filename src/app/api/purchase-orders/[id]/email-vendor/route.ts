@@ -6,6 +6,7 @@ import { getVendorById } from "@/lib/procurement";
 import { renderPurchaseOrderPdf } from "@/lib/pdf/purchaseOrderPdf";
 import { purchaseOrderVendorEmail } from "@/lib/purchaseOrderEmailTemplates";
 import { sendMail } from "@/lib/mailer";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -28,7 +29,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const po = await getPurchaseOrderById(id);
-  if (!po) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
 
   const vendor = po.vendor_id ? await getVendorById(po.vendor_id) : null;
   if (!vendor?.email) {

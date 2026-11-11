@@ -94,6 +94,24 @@ export async function listUsersBasic(): Promise<UserBasic[]> {
   return res.rows;
 }
 
+// 0.4.64 (v5 "Half-done and double-run writes" item 10): the ids in a
+// picked list (plan shares, meeting attendees) that no longer have an
+// account — checked before the first write, so a picker loaded before
+// someone's account was deleted gets a clean 409 instead of a foreign-key
+// failure half-way through saving. (The 409 also reloads the page's server
+// data via lib/staleWrite.ts, but a picker that fetched its own list won't
+// see that — hence the message asks for a reload.)
+export async function findMissingUserIds(ids: number[]): Promise<number[]> {
+  const unique = Array.from(new Set(ids));
+  if (unique.length === 0) return [];
+  const res = await query<{ id: number }>(`SELECT id FROM users WHERE id = ANY($1::int[])`, [unique]);
+  const found = new Set(res.rows.map((r) => r.id));
+  return unique.filter((id) => !found.has(id));
+}
+
+export const MISSING_USER_ERROR =
+  "Someone you picked no longer has an account — reload the page and pick again.";
+
 export async function getEmailsByIds(ids: number[]): Promise<string[]> {
   if (ids.length === 0) return [];
   const res = await query<{ email: string }>(

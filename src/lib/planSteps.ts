@@ -9,6 +9,7 @@ import type { TaskStatus } from "@/lib/eventDisplay";
 import { isDeliverableDefFilled, type DeliverableDefRow, type DeliverableKind } from "@/lib/planDeliverables";
 import { isMinutesOfMeetingFilled, type MinutesOfMeetingRow } from "@/lib/planMinutesOfMeeting";
 import { getMilestoneProgress } from "@/lib/planProgress";
+import { goneMessage } from "@/lib/notFound";
 
 export type StepRow = {
   id: number;
@@ -172,8 +173,10 @@ export async function listStepsNeedingOverdueReminder(): Promise<OverdueStepRemi
   return res.rows;
 }
 
-export async function markOverdueReminderSent(id: number): Promise<void> {
-  await query(`UPDATE steps SET overdue_reminder_sent_at = now() WHERE id = $1`, [id]);
+// A claim (0.4.65) — see markStartReminderSent in lib/events.ts.
+export async function markOverdueReminderSent(id: number): Promise<boolean> {
+  const res = await query(`UPDATE steps SET overdue_reminder_sent_at = now() WHERE id = $1 AND overdue_reminder_sent_at IS NULL`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // "Upcoming" reminder (0.2.10): a task due within the next 3 hours, or a
@@ -202,8 +205,10 @@ export async function listStepsNeedingUpcomingReminder(): Promise<UpcomingStepRe
   return res.rows;
 }
 
-export async function markUpcomingReminderSent(id: number): Promise<void> {
-  await query(`UPDATE steps SET upcoming_reminder_sent_at = now() WHERE id = $1`, [id]);
+// A claim (0.4.65) — see markStartReminderSent in lib/events.ts.
+export async function markUpcomingReminderSent(id: number): Promise<boolean> {
+  const res = await query(`UPDATE steps SET upcoming_reminder_sent_at = now() WHERE id = $1 AND upcoming_reminder_sent_at IS NULL`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // Plan authoring (steps included) is Admin-level-only end to end (see
@@ -350,7 +355,7 @@ export async function updateStep(
   }
 ): Promise<{ ok: true; step: StepRow } | { ok: false; error: string }> {
   const existing = await getStepById(id);
-  if (!existing) return { ok: false, error: "Not found" };
+  if (!existing) return { ok: false, error: goneMessage("step") };
 
   const isMeeting = existing.step_type === "meeting";
   const assigneeId = isMeeting ? null : input.assigneeId;
@@ -485,7 +490,11 @@ async function dependsOn(fromStepId: number, targetStepId: number): Promise<bool
 
 // Replaces a step's full prerequisite list — confirmed 2026-09-18: "a real
 // graph, not a strict chain," so a step can have more than one.
-export async function setStepPrerequisites(
+// The checks alone (0.4.64): PUT /api/plans/steps/[id] runs this *before*
+// saving the step's other fields — it used to save them first and only then
+// reject a bad prerequisite, so the user saw an error for an edit that had
+// in fact half-landed.
+export async function checkStepPrerequisites(
   stepId: number,
   planId: number,
   prerequisiteStepIds: number[]
@@ -508,14 +517,30 @@ export async function setStepPrerequisites(
       }
     }
   }
-  await query(`DELETE FROM step_prerequisites WHERE step_id = $1`, [stepId]);
-  if (uniqueIds.length > 0) {
-    const values = uniqueIds.map((_, i) => `($1, $${i + 2})`).join(", ");
-    await query(`INSERT INTO step_prerequisites (step_id, prerequisite_step_id) VALUES ${values}`, [
-      stepId,
-      ...uniqueIds,
-    ]);
-  }
+  return { ok: true };
+}
+
+export async function setStepPrerequisites(
+  stepId: number,
+  planId: number,
+  prerequisiteStepIds: number[]
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const checked = await checkStepPrerequisites(stepId, planId, prerequisiteStepIds);
+  if (!checked.ok) return checked;
+  const uniqueIds = Array.from(new Set(prerequisiteStepIds));
+  // Delete + re-insert in one transaction (0.4.64, v5 "Half-done and
+  // double-run writes" item 10): a failing insert used to leave the step
+  // with no prerequisites at all.
+  await withTransaction(async (client) => {
+    await client.query(`DELETE FROM step_prerequisites WHERE step_id = $1`, [stepId]);
+    if (uniqueIds.length > 0) {
+      const values = uniqueIds.map((_, i) => `($1, $${i + 2})`).join(", ");
+      await client.query(`INSERT INTO step_prerequisites (step_id, prerequisite_step_id) VALUES ${values}`, [
+        stepId,
+        ...uniqueIds,
+      ]);
+    }
+  });
   return { ok: true };
 }
 

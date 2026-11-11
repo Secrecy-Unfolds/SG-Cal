@@ -10,6 +10,7 @@ import {
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { vendorAddedEmail } from "@/lib/procurementEmailTemplates";
 import { normalizeWebsite } from "@/lib/procurementDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!productId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const product = await getProductById(productId);
-  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  if (!product) return NextResponse.json({ error: goneMessage("product") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const offering = parseOfferingBody(body);

@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addVendorDocument, getVendorById } from "@/lib/procurement";
 import { isVendorDocumentCategory } from "@/lib/procurementDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: { vendorId: s
 
   const vendorId = parseId(params.vendorId);
   if (!vendorId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  if (!(await getVendorById(vendorId))) return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
+  if (!(await getVendorById(vendorId))) return NextResponse.json({ error: goneMessage("vendor") }, { status: 404 });
 
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return NextResponse.json(

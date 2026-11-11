@@ -1,5 +1,6 @@
 import { del } from "@vercel/blob";
-import { query } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
+import { toMuscatDateInput } from "@/lib/time";
 import { listEmployeesWithDetails } from "@/lib/hr";
 import type { UserRole } from "@/lib/users";
 import { getBaseCurrency } from "@/lib/settings";
@@ -64,7 +65,17 @@ export type AccountingTransactionRow = {
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
+  // Dated inside a still-closed period (lib/periodClosing.ts) — computed
+  // live, so reopening the period clears it. Drives the Decide dialog's
+  // blocked Approve and the "Move to open period" action (0.4.54).
+  in_closed_period: boolean;
 };
+
+// The same "still closed" test as isDateInClosedPeriod(), for an
+// accounting_transactions row aliased `alias`.
+const inClosedPeriodSql = (alias: string) =>
+  `EXISTS (SELECT 1 FROM closed_periods cp
+           WHERE cp.reopened_at IS NULL AND cp.period_start <= ${alias}.date AND cp.period_end >= ${alias}.date)`;
 
 const TRANSACTION_SELECT = `
   SELECT t.id, t.date, t.description, t.amount, t.currency, t.type, t.category,
@@ -74,7 +85,8 @@ const TRANSACTION_SELECT = `
          t.decided_by, du.username AS decided_by_username, t.decided_at,
          t.project_id, pr.name AS project_name, t.team_id, tm.name AS team_name,
          t.department_id, dept.name AS department_name,
-         t.created_by, u.username AS created_by_username, t.created_at
+         t.created_by, u.username AS created_by_username, t.created_at,
+         ${inClosedPeriodSql("t")} AS in_closed_period
   FROM accounting_transactions t
   LEFT JOIN users u ON u.id = t.created_by
   LEFT JOIN users du ON du.id = t.decided_by
@@ -234,28 +246,94 @@ async function decideTransactionStatus(
 // Super-Admin-only — approve or reject a pending expense. A rejected
 // transaction stays in the system (for audit) but, like a pending one,
 // never counts toward the ledger's totals — only 'approved' rows do.
+//
+// Decides a *pending* expense only — the UPDATE itself checks, so two
+// decisions at the same moment can't both land (before, the second
+// silently replaced the first, e.g. approved → rejected, with an audit row
+// and a "decided" email for each). null: no longer pending, or gone — the
+// route tells which. The audit diff is always pending → new status, since
+// that's the only row the UPDATE can match.
+//
+// Approving is also refused while the expense's date is in a closed period
+// (0.4.54, the user's call: approving would change that closed month's
+// totals; rejecting doesn't, so it stays allowed — and a rejected one can
+// then be moved to the open period, resubmitRejectedTransaction() below).
+// Checked inside the UPDATE, so a period closed a moment earlier still
+// counts; the route reports it as its own 409.
 export async function decideTransaction(
   id: number,
   input: { status: "approved" | "rejected"; decidedBy: number; decidedByUsername: string }
 ): Promise<AccountingTransactionRow | null> {
-  const before = await getTransactionById(id);
-  await query(`UPDATE accounting_transactions SET status = $1, decided_by = $2, decided_at = now() WHERE id = $3`, [
-    input.status,
-    input.decidedBy,
+  const res = await query(
+    `UPDATE accounting_transactions t SET status = $1, decided_by = $2, decided_at = now()
+     WHERE t.id = $3 AND t.status = 'pending'
+       AND ($1::text <> 'approved' OR NOT ${inClosedPeriodSql("t")})`,
+    [input.status, input.decidedBy, id]
+  );
+  if (res.rowCount === 0) return null;
+  await logFieldDiffs(
+    "accounting_transaction",
     id,
-  ]);
-  if (before) {
-    await logFieldDiffs(
-      "accounting_transaction",
-      id,
-      { status: before.status },
-      { status: input.status },
-      ["status"],
-      input.decidedBy,
-      input.decidedByUsername
-    );
-  }
+    { status: "pending" },
+    { status: input.status },
+    ["status"],
+    input.decidedBy,
+    input.decidedByUsername
+  );
   return getTransactionById(id);
+}
+
+export type ResubmitResult =
+  | { ok: true; transaction: AccountingTransactionRow }
+  | { ok: false; reason: "NOT_FOUND" | "NOT_REJECTED" | "NOT_IN_CLOSED_PERIOD" | "TODAY_CLOSED" };
+
+// 0.4.54, the user's call: a *rejected* expense dated in a closed period
+// can "jump into the currently opened one" — its date moves to today
+// (Muscat) and it goes back to pending for a fresh decision. Only rejected
+// ones (they never counted toward the closed month's totals, so moving one
+// out changes nothing already reported) and only while their date is
+// still closed (an open-period rejection has nothing to escape). Row-locked
+// in one transaction, so two clicks can't both move it.
+export async function resubmitRejectedTransaction(
+  id: number,
+  actor: { id: number; username: string }
+): Promise<ResubmitResult> {
+  const today = toMuscatDateInput(new Date());
+  type Moved = { ok: true; oldDate: string } | Extract<ResubmitResult, { ok: false }>;
+  const outcome = await withTransaction(async (client): Promise<Moved> => {
+    const cur = await client.query<{ date: string; status: TransactionStatus; in_closed_period: boolean }>(
+      `SELECT t.date, t.status, ${inClosedPeriodSql("t")} AS in_closed_period
+       FROM accounting_transactions t WHERE t.id = $1 FOR UPDATE`,
+      [id]
+    );
+    const row = cur.rows[0];
+    if (!row) return { ok: false, reason: "NOT_FOUND" };
+    if (row.status !== "rejected") return { ok: false, reason: "NOT_REJECTED" };
+    if (!row.in_closed_period) return { ok: false, reason: "NOT_IN_CLOSED_PERIOD" };
+    const todayClosed = await client.query(
+      `SELECT 1 FROM closed_periods WHERE reopened_at IS NULL AND period_start <= $1 AND period_end >= $1 LIMIT 1`,
+      [today]
+    );
+    if (todayClosed.rows.length > 0) return { ok: false, reason: "TODAY_CLOSED" };
+    await client.query(
+      `UPDATE accounting_transactions SET date = $1, status = 'pending', decided_by = NULL, decided_at = NULL WHERE id = $2`,
+      [today, id]
+    );
+    return { ok: true, oldDate: row.date };
+  });
+  if (!outcome.ok) return outcome;
+  await logFieldDiffs(
+    "accounting_transaction",
+    id,
+    { date: outcome.oldDate, status: "rejected" },
+    { date: today, status: "pending" },
+    ["date", "status"],
+    actor.id,
+    actor.username
+  );
+  const transaction = await getTransactionById(id);
+  if (!transaction) return { ok: false, reason: "NOT_FOUND" };
+  return { ok: true, transaction };
 }
 
 // Blocks deleting a transaction dated inside a still-closed period — same
@@ -336,30 +414,57 @@ export type RunPayrollResult =
 // One expense transaction per employee with a salary set. `runMonth` is a
 // "YYYY-MM-01" date string; the UNIQUE constraint on payroll_runs.run_month
 // is what actually stops a month being run twice (surfaced here as a 409).
+//
+// All or nothing (0.4.57, v5 "Half-done and double-run writes" item 1): the
+// run row and every salary posting commit together. Before, each was its
+// own pooled call, so a failure partway (a dropped connection, a timeout)
+// left the run row — and the UNIQUE then refused every retry, "already been
+// run" — with only some salaries in the ledger and no in-app repair. Two
+// runs for one month at the same moment: the second's INSERT waits on the
+// first's uncommitted UNIQUE entry, then gets 23505 → the same answer. The
+// salaries go in as one multi-row INSERT (one round trip, not one each).
+//
+// Also refused for a month inside a closed period (0.4.57): the salaries
+// post as approved expenses dated `runMonth`, which would change that
+// closed month's totals — the rule createTransaction() already enforces.
 export async function runPayroll(runMonth: string, actor: { id: number; username: string }): Promise<RunPayrollResult> {
+  if (await isDateInClosedPeriod(runMonth)) {
+    return { ok: false, error: "That month is inside a closed accounting period — reopen it before running payroll" };
+  }
+
   const employees = await listEmployeesWithDetails();
   const payable = employees.filter((e) => e.salary !== null);
 
   let runId: number;
   try {
-    const res = await query<{ id: number }>(
-      `INSERT INTO payroll_runs (run_month, run_by) VALUES ($1, $2) RETURNING id`,
-      [runMonth, actor.id]
-    );
-    runId = res.rows[0].id;
+    runId = await withTransaction(async (client) => {
+      const res = await client.query<{ id: number }>(
+        `INSERT INTO payroll_runs (run_month, run_by) VALUES ($1, $2) RETURNING id`,
+        [runMonth, actor.id]
+      );
+      const id = res.rows[0].id;
+      if (payable.length > 0) {
+        await client.query(
+          `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, payroll_run_id, created_by)
+           SELECT $1::date, s.description, s.amount, s.currency, 'expense', 'Payroll', $2::int, $3::int
+           FROM unnest($4::text[], $5::numeric[], $6::text[]) AS s(description, amount, currency)`,
+          [
+            runMonth,
+            id,
+            actor.id,
+            payable.map((e) => `Salary — ${e.username}`),
+            payable.map((e) => e.salary),
+            payable.map((e) => e.salary_currency),
+          ]
+        );
+      }
+      return id;
+    });
   } catch (err: any) {
-    if (err?.code === "23505") {
+    if (err?.code === "23505" && (!err.table || err.table === "payroll_runs")) {
       return { ok: false, error: "Payroll has already been run for this month" };
     }
     throw err;
-  }
-
-  for (const e of payable) {
-    await query(
-      `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, payroll_run_id, created_by)
-       VALUES ($1, $2, $3, $4, 'expense', 'Payroll', $5, $6)`,
-      [runMonth, `Salary — ${e.username}`, e.salary, e.salary_currency, runId, actor.id]
-    );
   }
 
   const totalsByCurrency: Record<string, number> = {};

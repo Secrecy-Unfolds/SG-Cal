@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteDepartment, getDepartmentById, updateDepartment } from "@/lib/org";
 import { isModuleKey, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -43,7 +44,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  if (!(await getDepartmentById(id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await getDepartmentById(id))) return NextResponse.json({ error: goneMessage("department") }, { status: 404 });
 
   const result = await deleteDepartment(id);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });

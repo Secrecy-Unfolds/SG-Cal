@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteCapitalBudget, updateCapitalBudget } from "@/lib/capitalBudgets";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const budget = await updateCapitalBudget(id, { label, periodStart, periodEnd, productId, amount, currency });
-  if (!budget) return NextResponse.json({ error: "Budget not found" }, { status: 404 });
+  if (!budget) return NextResponse.json({ error: goneMessage("capital budget") }, { status: 404 });
   return NextResponse.json({ budget });
 }
 

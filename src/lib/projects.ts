@@ -10,6 +10,7 @@ import {
 } from "@/lib/org";
 import type { PersonRef, ProjectDetail, ProjectRow, ProjectStatus, TeamRow } from "@/lib/projectDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { goneMessage } from "@/lib/notFound";
 
 export type { ProjectDetail, ProjectRow, TeamRow } from "@/lib/projectDisplay";
 
@@ -239,7 +240,7 @@ export async function updateProject(
   input: ProjectInput
 ): Promise<{ ok: true; project: ProjectRow } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getProjectById(id);
-  if (!existing) return { ok: false, error: "Not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("project"), notFound: true };
   const error = await validateProject(input, id);
   if (error) return { ok: false, error };
   try {
@@ -271,7 +272,7 @@ export async function updateProject(
     throw err;
   }
   const project = await getProjectById(id);
-  return project ? { ok: true, project } : { ok: false, error: "Not found", notFound: true };
+  return project ? { ok: true, project } : { ok: false, error: goneMessage("project"), notFound: true };
 }
 
 // Deletes the Project with its Teams and memberships (FK cascades); the Head
@@ -322,7 +323,7 @@ export async function updateTeam(
   input: { name: string; teamLeadId: number }
 ): Promise<{ ok: true; team: TeamRow } | { ok: false; error: string; notFound?: boolean }> {
   const existing = await getTeamById(id);
-  if (!existing) return { ok: false, error: "Not found", notFound: true };
+  if (!existing) return { ok: false, error: goneMessage("team"), notFound: true };
   const roleError = await validateStructuralRoleHolder(input.teamLeadId, "team_lead", { teamId: id });
   if (roleError) return { ok: false, error: roleError };
   try {
@@ -342,7 +343,7 @@ export async function updateTeam(
     throw err;
   }
   const team = await getTeamById(id);
-  return team ? { ok: true, team } : { ok: false, error: "Not found", notFound: true };
+  return team ? { ok: true, team } : { ok: false, error: goneMessage("team"), notFound: true };
 }
 
 // Members simply leave the Team (they fall back to the Department Manager as
@@ -373,7 +374,7 @@ async function memberBlocker(userId: number): Promise<string | null> {
 
 export async function addTeamMember(teamId: number, userId: number): Promise<{ ok: true } | { ok: false; error: string }> {
   const team = await getTeamById(teamId);
-  if (!team) return { ok: false, error: "Team not found" };
+  if (!team) return { ok: false, error: goneMessage("team") };
   const blocker = await memberBlocker(userId);
   if (blocker) return { ok: false, error: blocker };
 
@@ -409,7 +410,7 @@ export async function addProjectMember(
   projectId: number,
   userId: number
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!(await getProjectById(projectId))) return { ok: false, error: "Project not found" };
+  if (!(await getProjectById(projectId))) return { ok: false, error: goneMessage("project") };
   const blocker = await memberBlocker(userId);
   if (blocker) return { ok: false, error: blocker };
 

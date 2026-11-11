@@ -1,4 +1,5 @@
-import { query } from "@/lib/db";
+import type { PoolClient } from "pg";
+import { query, withTransaction } from "@/lib/db";
 import type { AssetType } from "@/lib/inventoryDisplay";
 import { computeDepreciatedValue } from "@/lib/inventoryDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -133,11 +134,28 @@ export type InventoryItemInput = {
 };
 
 export async function createInventoryItem(input: InventoryItemInput): Promise<InventoryItemRow> {
+  const id = await withTransaction((client) => insertInventoryItem(client, input));
+  const created = await getInventoryItemById(id);
+  if (!created) throw new Error("Failed to load created inventory item");
+  return created;
+}
+
+// The INSERT alone, on a caller's transaction client (0.4.63, v5 "Half-done
+// and double-run writes" item 8) — shared by createInventoryItem() and
+// createGoodsReceipt() (lib/goodsReceipts.ts), which creates the item, its
+// PO link (`purchaseOrderId`, now set in the same INSERT) and the GRN in one
+// transaction. Returns the id only: a pooled read can't see the row before
+// the caller commits.
+export async function insertInventoryItem(
+  client: PoolClient,
+  input: InventoryItemInput,
+  link: { purchaseOrderId?: number | null } = {}
+): Promise<number> {
   const departmentId = await resolveDepartmentId(input);
-  const res = await query<{ id: number }>(
+  const res = await client.query<{ id: number }>(
     `INSERT INTO inventory_items
-       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, facility_id, notes, project_id, team_id, department_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+       (name, asset_type, quantity, quantity_unit, purchase_cost, currency, purchase_date, current_value, useful_life_months, location, facility_id, notes, project_id, team_id, department_id, purchase_order_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
     [
       input.name,
       input.assetType,
@@ -154,11 +172,10 @@ export async function createInventoryItem(input: InventoryItemInput): Promise<In
       input.projectId ?? null,
       input.teamId ?? null,
       departmentId,
+      link.purchaseOrderId ?? null,
     ]
   );
-  const created = await getInventoryItemById(res.rows[0].id);
-  if (!created) throw new Error("Failed to load created inventory item");
-  return created;
+  return res.rows[0].id;
 }
 
 export async function updateInventoryItem(id: number, input: InventoryItemInput): Promise<InventoryItemRow | null> {

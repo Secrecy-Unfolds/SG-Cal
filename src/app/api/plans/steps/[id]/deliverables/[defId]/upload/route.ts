@@ -3,6 +3,7 @@ import { put } from "@vercel/blob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addDeliverableFileVersion, getDeliverableDefKind, getDeliverableDefStepId } from "@/lib/planDeliverables";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
 
   const [defStepId, kind] = await Promise.all([getDeliverableDefStepId(defId), getDeliverableDefKind(defId)]);
   if (defStepId === null || defStepId !== stepId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ error: goneMessage("deliverable") }, { status: 404 });
   }
   if (kind !== "image" && kind !== "pdf") {
     return NextResponse.json({ error: "This deliverable doesn't accept a file upload" }, { status: 400 });

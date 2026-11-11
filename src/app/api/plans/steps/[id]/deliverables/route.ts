@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getStepById } from "@/lib/planSteps";
 import { addDeliverableDef, isDeliverableKind } from "@/lib/planDeliverables";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!stepId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const step = await getStepById(stepId);
-  if (!step) return NextResponse.json({ error: "Step not found" }, { status: 404 });
+  if (!step) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const kind = body?.kind;

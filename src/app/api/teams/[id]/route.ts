@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteTeam, getTeamById, updateTeam } from "@/lib/projects";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -40,7 +41,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  if (!(await getTeamById(id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await getTeamById(id))) return NextResponse.json({ error: goneMessage("team") }, { status: 404 });
 
   await deleteTeam(id);
   return NextResponse.json({ ok: true });

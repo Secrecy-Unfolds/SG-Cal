@@ -7,6 +7,7 @@ import type { LineItemInput } from "@/lib/invoices";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (err: any) {
     if (err?.message === "Customer not found") {
-      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
     }
     throw err;
   }

@@ -1,5 +1,4 @@
-import { query } from "@/lib/db";
-import { getTransactionById } from "@/lib/accounting";
+import { query, withTransaction } from "@/lib/db";
 import type { RecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -148,22 +147,36 @@ export async function processRecurringExpenses(): Promise<{ posted: number }> {
     [today]
   );
 
+  //
+  // Per row, one transaction (0.4.59, v5 "Half-done and double-run writes"
+  // item 3). The UPDATE claims the occurrence first: it advances the date
+  // only if it's still the date this sweep read, so a second sweep running
+  // at the same time (a scheduler retry after a timeout, a manual hit on
+  // the URL) waits on the row lock, then matches nothing and posts nothing.
+  // The posting is inside the same transaction, so a failed insert also
+  // un-advances the date — the next sweep retries it, instead of the old
+  // "posted, but the advance failed → posted again next sweep". Posts the
+  // row's values as they stand at the claim (RETURNING), not the earlier read.
   let posted = 0;
   for (const r of due.rows) {
-    const res = await query<{ id: number }>(
-      `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, recurring_expense_id, status)
-       VALUES ($1, $2, $3, $4, 'expense', $5, $6, 'approved') RETURNING id`,
-      [r.next_run_date, r.description, r.amount, r.currency, r.category, r.id]
-    );
-    await getTransactionById(res.rows[0].id); // ensures the row exists before advancing (surfaces a failure loudly rather than silently)
-
-    await query(
-      `UPDATE recurring_expenses
-       SET next_run_date = next_run_date + ($1)::interval, updated_at = now()
-       WHERE id = $2`,
-      [FREQUENCY_INTERVAL[r.frequency], r.id]
-    );
-    posted++;
+    const claimed = await withTransaction(async (client) => {
+      const claim = await client.query<Pick<RecurringExpenseRow, "description" | "amount" | "currency" | "category">>(
+        `UPDATE recurring_expenses
+         SET next_run_date = next_run_date + ($1)::interval, updated_at = now()
+         WHERE id = $2 AND active = true AND next_run_date = $3
+         RETURNING description, amount, currency, category`,
+        [FREQUENCY_INTERVAL[r.frequency], r.id, r.next_run_date]
+      );
+      const cur = claim.rows[0];
+      if (!cur) return false;
+      await client.query(
+        `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, recurring_expense_id, status)
+         VALUES ($1, $2, $3, $4, 'expense', $5, $6, 'approved')`,
+        [r.next_run_date, cur.description, cur.amount, cur.currency, cur.category, r.id]
+      );
+      return true;
+    });
+    if (claimed) posted++;
   }
 
   return { posted };

@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
 import { postCapitalEntry } from "@/lib/capital";
 import type { InvestmentStatus, InvestmentType } from "@/lib/investorsDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -118,21 +118,24 @@ export async function createInvestment(input: {
   const investor = await getInvestorById(input.investorId);
   if (!investor) throw new Error("Investor not found");
 
-  const capitalEntry = await postCapitalEntry({
-    source: "investor",
-    amount: input.amount,
-    currency: input.currency,
-    date: input.date,
-    description: `Investment from ${investor.name} (${input.investmentType})`,
-    createdBy: input.createdBy,
+  // One transaction (0.4.60) — see postCapitalEntry() in lib/capital.ts.
+  const id = await withTransaction(async (client) => {
+    const capitalEntryId = await postCapitalEntry(client, {
+      source: "investor",
+      amount: input.amount,
+      currency: input.currency,
+      date: input.date,
+      description: `Investment from ${investor.name} (${input.investmentType})`,
+      createdBy: input.createdBy,
+    });
+    const res = await client.query<{ id: number }>(
+      `INSERT INTO investments (investor_id, investment_type, amount, currency, date, terms, status, capital_entry_id, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8) RETURNING id`,
+      [input.investorId, input.investmentType, input.amount, input.currency, input.date, input.terms, capitalEntryId, input.createdBy]
+    );
+    return res.rows[0].id;
   });
-
-  const res = await query<{ id: number }>(
-    `INSERT INTO investments (investor_id, investment_type, amount, currency, date, terms, status, capital_entry_id, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8) RETURNING id`,
-    [input.investorId, input.investmentType, input.amount, input.currency, input.date, input.terms, capitalEntry.id, input.createdBy]
-  );
-  const created = await getInvestmentById(res.rows[0].id);
+  const created = await getInvestmentById(id);
   if (!created) throw new Error("Failed to load created investment");
   return created;
 }

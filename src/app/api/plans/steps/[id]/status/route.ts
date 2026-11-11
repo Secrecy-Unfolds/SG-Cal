@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { updateStepStatus } from "@/lib/planSteps";
 import { isStepStatus, STEP_DONE_BLOCK_REASON_LABELS } from "@/lib/planDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -35,7 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const result = await updateStepStatus(id, body.status, session.uid);
   if (!result.ok) {
     if (result.reason === "not_found") {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
     }
     return NextResponse.json(
       { error: STEP_DONE_BLOCK_REASON_LABELS[result.reason], reason: result.reason },

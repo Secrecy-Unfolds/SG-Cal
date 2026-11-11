@@ -5,6 +5,7 @@ import { canAccessModule } from "@/lib/orgModules";
 import { getCustomerById } from "@/lib/customers";
 import { getInvoiceById, listLineItemsForInvoice } from "@/lib/invoices";
 import { renderInvoicePdf } from "@/lib/pdf/invoicePdf";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await getInvoiceById(id);
-  if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("invoice") }, { status: 404 });
 
   const token = req.nextUrl.searchParams.get("token");
   let authorized = token !== null && token === invoice.access_token;
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const customer = await getCustomerById(invoice.customer_id);
-  if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+  if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   const lineItems = await listLineItemsForInvoice(id);
 
   const buffer = await renderInvoicePdf(invoice, lineItems, customer);

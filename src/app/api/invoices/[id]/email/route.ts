@@ -6,6 +6,7 @@ import { getInvoiceById, listLineItemsForInvoice, markInvoiceSent } from "@/lib/
 import { renderInvoicePdf } from "@/lib/pdf/invoicePdf";
 import { invoiceEmail } from "@/lib/invoicesEmailTemplates";
 import { sendMail } from "@/lib/mailer";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -30,13 +31,13 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const invoice = await getInvoiceById(id);
-  if (!invoice) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!invoice) return NextResponse.json({ error: goneMessage("invoice") }, { status: 404 });
   if (!invoice.customer_email) {
     return NextResponse.json({ error: "This customer has no email address on file" }, { status: 400 });
   }
 
   const customer = await getCustomerById(invoice.customer_id);
-  if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+  if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   const lineItems = await listLineItemsForInvoice(id);
 
   const buffer = await renderInvoicePdf(invoice, lineItems, customer);

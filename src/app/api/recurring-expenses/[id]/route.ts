@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteRecurringExpense, updateRecurringExpense } from "@/lib/recurringExpenses";
 import { isRecurringExpenseFrequency } from "@/lib/accountingDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const recurring = await updateRecurringExpense(id, { description, category, amount, currency, frequency, nextRunDate, active });
-  if (!recurring) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!recurring) return NextResponse.json({ error: goneMessage("recurring expense") }, { status: 404 });
   return NextResponse.json({ recurring });
 }
 

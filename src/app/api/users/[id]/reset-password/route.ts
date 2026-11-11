@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { getUserById } from "@/lib/users";
 import { sendMailInBackground } from "@/lib/mailer";
 import { passwordResetEmail } from "@/lib/userEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   }
 
   const target = await getUserById(id);
-  if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: goneMessage("user account") }, { status: 404 });
 
   const tempPassword = generateTempPassword();
   const passwordHash = await hashPassword(tempPassword);

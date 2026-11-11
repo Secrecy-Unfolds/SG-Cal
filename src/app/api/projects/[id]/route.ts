@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteProject, getProjectById, updateProject } from "@/lib/projects";
 import { parseProjectBody } from "@/lib/projectInput";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -38,7 +39,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  if (!(await getProjectById(id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await getProjectById(id))) return NextResponse.json({ error: goneMessage("project") }, { status: 404 });
 
   await deleteProject(id);
   return NextResponse.json({ ok: true });

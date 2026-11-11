@@ -9,6 +9,7 @@ export default function ConfirmModal({
   title,
   message,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   danger = true,
   loading = false,
   error = null,
@@ -18,6 +19,10 @@ export default function ConfirmModal({
   title: string;
   message: string;
   confirmLabel?: string;
+  // The back-out button's label (0.4.67). Pass something else when the
+  // action itself is a "Cancel …" — "Cancel" beside "Cancel order" reads as
+  // two ways to cancel the order.
+  cancelLabel?: string;
   danger?: boolean;
   loading?: boolean;
   // Why the confirmed action failed — shown here, inside the dialog, since
@@ -52,7 +57,7 @@ export default function ConfirmModal({
             disabled={loading}
             className="btn-skew px-4 py-2 text-sm border border-black/10 dark:border-white/10 hover:bg-black/[0.03] dark:hover:bg-white/5 disabled:opacity-50"
           >
-            Cancel
+            {cancelLabel}
           </button>
         </span>
         <span className={`inline-block ${danger ? "btn-glow-red" : "btn-glow"}`}>

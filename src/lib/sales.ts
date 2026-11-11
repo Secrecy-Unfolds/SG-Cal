@@ -1,13 +1,14 @@
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
-import { createInvoice } from "@/lib/invoices";
+import { insertInvoice } from "@/lib/invoices";
 import { getCustomerById } from "@/lib/customers";
 
 // Sales module: sales orders over the existing customers and issued invoices.
 // Draft -> confirmed -> invoiced, or cancelled from draft/confirmed. Only a
 // draft's lines can be edited; invoicing posts a real issued invoice through
-// createInvoice() and links it back to the order.
+// insertInvoice() (lib/invoices.ts) and links it back to the order, in one
+// transaction.
 
 export type SalesOrderStatus = "draft" | "confirmed" | "invoiced" | "cancelled";
 export type SalesOrderAction = "confirm" | "cancel" | "invoice";
@@ -140,60 +141,104 @@ export async function updateSalesOrderDraft(
     departmentId: number | null;
   }
 ): Promise<boolean> {
-  const current = await query<{ status: SalesOrderStatus }>(`SELECT status FROM sales_orders WHERE id = $1`, [id]);
-  if (!current.rows[0]) return false;
-  if (current.rows[0].status !== "draft") throw new Error("NOT_DRAFT");
   if (!(await getCustomerById(input.customerId))) throw new Error("Customer not found");
 
-  await withTransaction(async (client) => {
-    await client.query(
-      `UPDATE sales_orders SET customer_id = $1, currency = $2, order_date = $3, notes = $4, department_id = $5, updated_at = now() WHERE id = $6`,
+  // The draft check is the UPDATE itself (0.4.62, v5 "Half-done and
+  // double-run writes" item 7): it takes the order's row lock, so an edit
+  // and a Confirm at the same moment run one after the other — before, an
+  // edit that read "draft" just before a Confirm could replace a confirmed
+  // order's lines.
+  const outcome = await withTransaction(async (client): Promise<"OK" | "NOT_DRAFT" | "GONE"> => {
+    const res = await client.query(
+      `UPDATE sales_orders SET customer_id = $1, currency = $2, order_date = $3, notes = $4, department_id = $5, updated_at = now()
+       WHERE id = $6 AND status = 'draft'`,
       [input.customerId, input.currency, input.orderDate, input.notes, input.departmentId, id]
     );
+    if (res.rowCount === 0) {
+      const cur = await client.query(`SELECT 1 FROM sales_orders WHERE id = $1`, [id]);
+      return cur.rows.length > 0 ? "NOT_DRAFT" : "GONE";
+    }
     await client.query(`DELETE FROM sales_order_items WHERE order_id = $1`, [id]);
     await insertItems(client, id, input.items);
+    return "OK";
   });
+  if (outcome === "GONE") return false;
+  if (outcome === "NOT_DRAFT") throw new Error("NOT_DRAFT");
   return true;
 }
 
-// Moves an order along the flow. Each step checks the status it expects, so a
-// stale or repeated click can't run a step twice.
+// Moves an order along the flow. Each step is one conditional UPDATE on the
+// status it expects (0.4.62, v5 "Half-done and double-run writes" item 7),
+// so steps racing each other run one after the other on the order's row
+// lock and the loser gets BAD_STATUS — before, Confirm and Cancel read the
+// status and then wrote unconditionally: a Cancel racing Invoice could mark
+// an invoiced order "cancelled" while its invoice lived on, and a Confirm
+// racing Cancel could un-cancel it.
 export async function applySalesOrderAction(id: number, action: SalesOrderAction, userId: number): Promise<void> {
-  const detail = await getSalesOrderById(id);
-  if (!detail) throw new Error("NOT_FOUND");
-  const { order, items } = detail;
-
   if (action === "confirm") {
-    if (order.status !== "draft") throw new Error("BAD_STATUS");
-    if (items.length === 0) throw new Error("NO_ITEMS");
-    await query(`UPDATE sales_orders SET status = 'confirmed', updated_at = now() WHERE id = $1`, [id]);
+    const res = await query(
+      `UPDATE sales_orders o SET status = 'confirmed', updated_at = now()
+       WHERE o.id = $1 AND o.status = 'draft' AND EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = o.id)`,
+      [id]
+    );
+    if (res.rowCount === 0) throw new Error(await whyStepRefused(id));
     return;
   }
 
   if (action === "cancel") {
-    if (order.status !== "draft" && order.status !== "confirmed") throw new Error("BAD_STATUS");
-    await query(`UPDATE sales_orders SET status = 'cancelled', updated_at = now() WHERE id = $1`, [id]);
+    const res = await query(
+      `UPDATE sales_orders SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status IN ('draft', 'confirmed')`,
+      [id]
+    );
+    if (res.rowCount === 0) throw new Error(await whyStepRefused(id));
     return;
   }
 
-  // invoice
-  if (order.status !== "confirmed") throw new Error("BAD_STATUS");
-  const invoice = await createInvoice({
-    customerId: order.customer_id,
-    currency: order.currency,
-    date: new Date().toISOString().slice(0, 10),
-    dueDate: null,
-    lineItems: items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: i.unit_price })),
-    createdBy: userId,
+  // invoice — one transaction: claim the order (confirmed → invoiced), then
+  // create the invoice from its lines and link it. Before, the invoice was
+  // created first and the link was conditional, so the losing click of two
+  // left an extra, unlinked draft invoice in the Invoices list.
+  const invoiced = await withTransaction(async (client) => {
+    const claim = await client.query<{ customer_id: number; currency: string }>(
+      `UPDATE sales_orders SET status = 'invoiced', updated_at = now() WHERE id = $1 AND status = 'confirmed'
+       RETURNING customer_id, currency`,
+      [id]
+    );
+    const order = claim.rows[0];
+    if (!order) return false;
+    const items = await client.query<Pick<SalesOrderItemRow, "description" | "quantity" | "unit_price">>(
+      `SELECT description, quantity, unit_price FROM sales_order_items WHERE order_id = $1 ORDER BY sort_order ASC, id ASC`,
+      [id]
+    );
+    const invoiceId = await insertInvoice(client, {
+      customerId: order.customer_id,
+      currency: order.currency,
+      date: new Date().toISOString().slice(0, 10),
+      dueDate: null,
+      lineItems: items.rows.map((i) => ({
+        description: i.description,
+        quantity: Number(i.quantity),
+        unitPrice: Number(i.unit_price),
+      })),
+      createdBy: userId,
+    });
+    await client.query(`UPDATE sales_orders SET invoice_id = $1 WHERE id = $2`, [invoiceId, id]);
+    return true;
   });
-  // Conditional on status, so a concurrent second invoice click can't link
-  // a second invoice to the same order.
-  const linked = await query(
-    `UPDATE sales_orders SET status = 'invoiced', invoice_id = $1, updated_at = now()
-     WHERE id = $2 AND status = 'confirmed'`,
-    [invoice.id, id]
+  if (!invoiced) throw new Error(await whyStepRefused(id));
+}
+
+// After a step's conditional UPDATE matched nothing: which error to report.
+async function whyStepRefused(id: number): Promise<"NOT_FOUND" | "BAD_STATUS" | "NO_ITEMS"> {
+  const res = await query<{ status: SalesOrderStatus; has_items: boolean }>(
+    `SELECT o.status, EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = o.id) AS has_items
+     FROM sales_orders o WHERE o.id = $1`,
+    [id]
   );
-  if (linked.rowCount === 0) throw new Error("BAD_STATUS");
+  const row = res.rows[0];
+  if (!row) return "NOT_FOUND";
+  if (row.status === "draft" && !row.has_items) return "NO_ITEMS";
+  return "BAD_STATUS";
 }
 
 // ---- Dashboard ----

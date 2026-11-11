@@ -9,6 +9,7 @@ import {
 } from "@/lib/procurement";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { vendorDeletedEmail, vendorUpdatedEmail } from "@/lib/procurementEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -58,7 +59,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getProductVendorById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("vendor entry", "removed from its product") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   const offering = parseOfferingBody(body);
@@ -86,7 +87,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getProductVendorById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("vendor entry", "removed from its product") }, { status: 404 });
 
   const product = await getProductById(existing.product_id);
 

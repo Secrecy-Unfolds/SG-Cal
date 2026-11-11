@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import type { FacilityRow, FacilityType } from "@/lib/orgDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export type { FacilityRow, FacilityType } from "@/lib/orgDisplay";
 export { FACILITY_TYPES, FACILITY_TYPE_LABELS, isFacilityType } from "@/lib/orgDisplay";
@@ -57,13 +58,13 @@ export async function updateFacility(
       `UPDATE facilities SET name = $1, address = $2, facility_type = $3, updated_at = now() WHERE id = $4`,
       [input.name, input.address, input.facilityType, id]
     );
-    if ((res.rowCount ?? 0) === 0) return { ok: false, error: "Not found", notFound: true };
+    if ((res.rowCount ?? 0) === 0) return { ok: false, error: goneMessage("facility"), notFound: true };
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "A facility with that name already exists" };
     throw err;
   }
   const facility = await getFacilityById(id);
-  return facility ? { ok: true, facility } : { ok: false, error: "Not found", notFound: true };
+  return facility ? { ok: true, facility } : { ok: false, error: goneMessage("facility"), notFound: true };
 }
 
 // Safe unconditionally — every reference (Inventory items, Attendance

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteDeliverableDef, getDeliverableDefKind, getDeliverableDefStepId, setDeliverableTextValue } from "@/lib/planDeliverables";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -28,7 +29,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
 
   const [defStepId, kind] = await Promise.all([getDeliverableDefStepId(defId), getDeliverableDefKind(defId)]);
   if (defStepId === null || defStepId !== stepId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ error: goneMessage("deliverable") }, { status: 404 });
   }
   if (kind !== "text") {
     return NextResponse.json({ error: "Only a text deliverable can be filled this way — use the upload route for image/pdf" }, { status: 400 });
@@ -54,7 +55,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
 
   const defStepId = await getDeliverableDefStepId(defId);
   if (defStepId === null || defStepId !== stepId) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return NextResponse.json({ error: goneMessage("deliverable") }, { status: 404 });
   }
 
   await deleteDeliverableDef(defId);

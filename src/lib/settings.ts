@@ -120,13 +120,38 @@ export async function setSaturdayDigestWeekday(weekday: number): Promise<void> {
 // Guards against sending the same digest twice in one day — needed because
 // the configured time is checked repeatedly (every reminder-sweep tick, plus
 // the old fixed vercel.json cron as a fallback) rather than fired exactly once.
-export async function wasSentToday(kind: DigestKind, dateKey: string): Promise<boolean> {
-  const lastSent = await getValue(LAST_SENT_KEY[kind]);
-  return lastSent === dateKey;
+//
+// A claim, not a check-then-mark (0.4.65, v5 "Half-done and double-run
+// writes" item 11): one atomic upsert sets the last-sent date to today only
+// if it isn't today already, and says whether *this* caller did it. Two
+// runs at the same moment (the daily cron and a reminder-sweep tick both
+// call maybeSendDailyDigest) used to both read "not sent yet" and both
+// send. Returns the previous value too, so a send that fails before any
+// mail goes out can release the claim (releaseDigestSend) and be retried.
+export async function claimDigestSend(
+  kind: DigestKind,
+  dateKey: string
+): Promise<{ claimed: false } | { claimed: true; previous: string | null }> {
+  const previous = await getValue(LAST_SENT_KEY[kind]);
+  const res = await query(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+     WHERE app_settings.value IS DISTINCT FROM EXCLUDED.value`,
+    [LAST_SENT_KEY[kind], dateKey]
+  );
+  return (res.rowCount ?? 0) > 0 ? { claimed: true, previous } : { claimed: false };
 }
 
-export async function markSent(kind: DigestKind, dateKey: string): Promise<void> {
-  await setValue(LAST_SENT_KEY[kind], dateKey);
+export async function releaseDigestSend(kind: DigestKind, dateKey: string, previous: string | null): Promise<void> {
+  if (previous === null) {
+    await query(`DELETE FROM app_settings WHERE key = $1 AND value = $2`, [LAST_SENT_KEY[kind], dateKey]);
+  } else {
+    await query(`UPDATE app_settings SET value = $3, updated_at = now() WHERE key = $1 AND value = $2`, [
+      LAST_SENT_KEY[kind],
+      dateKey,
+      previous,
+    ]);
+  }
 }
 
 // v2 currency blending — see docs/erp-v2-roadmap.md's "Currency blending"

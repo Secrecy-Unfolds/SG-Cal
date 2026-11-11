@@ -4,6 +4,7 @@ import { canManageEmployeeKpis, getKpiById, getKpiPeriodById, scoreKpi } from "@
 import { getEmailsByIds } from "@/lib/users";
 import { sendMailInBackground } from "@/lib/mailer";
 import { kpiScoredEmail } from "@/lib/kpiEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getKpiById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("KPI") }, { status: 404 });
 
   if (!(await canManageEmployeeKpis(session, existing.employee_id))) {
     return NextResponse.json({ error: "You can only score goals for your own direct reports" }, { status: 403 });

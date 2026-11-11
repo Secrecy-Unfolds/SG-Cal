@@ -1,4 +1,5 @@
-import { query } from "@/lib/db";
+import type { PoolClient } from "pg";
+import { query, withTransaction } from "@/lib/db";
 import type { UserRole } from "@/lib/users";
 import type { TaskStatus } from "@/lib/eventDisplay";
 
@@ -191,26 +192,72 @@ export async function createEvent(input: {
   createdBy: number;
   assigneeId: number | null;
   status: TaskStatus;
-}): Promise<EventRow> {
-  const res = await query<{ id: number }>(
-    `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-    [
-      input.title,
-      input.description,
-      input.type,
-      input.isTentative,
-      input.startAt,
-      input.endAt,
-      input.createdBy,
-      input.assigneeId,
-      input.status,
-    ]
-  );
-  const created = await getEventById(res.rows[0].id);
-  if (!created) throw new Error("Failed to load created event");
-  return created;
+  // 0.4.70: a meeting's attendees, saved in the same transaction as the
+  // event (before, a separate setAttendees() call after it).
+  attendeeIds?: number[];
+  // 0.4.70: the new-event form's save key (see db/schema.sql). A save that
+  // arrives with a key already used by the same creator *updates that event*
+  // instead of inserting a second one — so a retry after a timeout, a
+  // dropped connection or a double click points at the same meeting.
+  clientKey?: string | null;
+}): Promise<CreateEventResult | null> {
+  const attendeeIds = input.type === "meeting" ? Array.from(new Set(input.attendeeIds ?? [])) : [];
+  const outcome = await withTransaction(async (client) => {
+    // ON CONFLICT … WHERE: only the event's own creator can land on it (a
+    // key is an unguessable random string, but don't rely on that alone).
+    // Changed times reset their reminder flags, as updateEvent() does.
+    // `xmax = 0` is true for a freshly inserted row, false for an updated one.
+    const res = await client.query<{ id: number; created: boolean }>(
+      `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status, client_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (client_key) WHERE client_key IS NOT NULL DO UPDATE SET
+         title = EXCLUDED.title, description = EXCLUDED.description, type = EXCLUDED.type,
+         is_tentative = EXCLUDED.is_tentative, start_at = EXCLUDED.start_at, end_at = EXCLUDED.end_at,
+         assignee_id = EXCLUDED.assignee_id, status = EXCLUDED.status,
+         start_reminder_sent_at = CASE WHEN events.start_at IS DISTINCT FROM EXCLUDED.start_at THEN NULL ELSE events.start_reminder_sent_at END,
+         end_reminder_sent_at = CASE WHEN events.end_at IS DISTINCT FROM EXCLUDED.end_at THEN NULL ELSE events.end_reminder_sent_at END
+       WHERE events.created_by = EXCLUDED.created_by
+       RETURNING id, (xmax = 0) AS created`,
+      [
+        input.title,
+        input.description,
+        input.type,
+        input.isTentative,
+        input.startAt,
+        input.endAt,
+        input.createdBy,
+        input.assigneeId,
+        input.status,
+        input.clientKey ?? null,
+      ]
+    );
+    const row = res.rows[0];
+    if (!row) return null; // the key belongs to someone else's event
+    let previousAttendeeIds: number[] | null = null;
+    if (!row.created) {
+      const prev = await client.query<{ user_id: number }>(`SELECT user_id FROM event_attendees WHERE event_id = $1`, [row.id]);
+      previousAttendeeIds = prev.rows.map((r) => r.user_id);
+    }
+    if (input.type === "meeting" || !row.created) {
+      await replaceAttendees(client, row.id, attendeeIds);
+    }
+    return { id: row.id, created: row.created, previousAttendeeIds };
+  });
+  if (!outcome) return null;
+  const event = await getEventById(outcome.id);
+  if (!event) throw new Error("Failed to load created event");
+  return { event, created: outcome.created, previousAttendeeIds: outcome.previousAttendeeIds };
 }
+
+// created: a new event was inserted. false: this save matched an event
+// already created with the same save key (a retry) and updated it —
+// previousAttendeeIds are its attendees from before this save, so the
+// caller can email only the people the retry added.
+export type CreateEventResult = {
+  event: EventRow;
+  created: boolean;
+  previousAttendeeIds: number[] | null;
+};
 
 export async function updateEvent(
   id: number,
@@ -288,12 +335,18 @@ export async function listTasksNeedingEndReminder(): Promise<EventRow[]> {
   return res.rows;
 }
 
-export async function markStartReminderSent(id: number): Promise<void> {
-  await query(`UPDATE events SET start_reminder_sent_at = now() WHERE id = $1`, [id]);
+// Claims (0.4.65, v5 "Half-done and double-run writes" item 11): mark the
+// reminder sent only if it isn't yet, and say whether this caller did — the
+// sweep sends only on a successful claim, so two overlapping sweeps can't
+// both email the same reminder.
+export async function markStartReminderSent(id: number): Promise<boolean> {
+  const res = await query(`UPDATE events SET start_reminder_sent_at = now() WHERE id = $1 AND start_reminder_sent_at IS NULL`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
-export async function markEndReminderSent(id: number): Promise<void> {
-  await query(`UPDATE events SET end_reminder_sent_at = now() WHERE id = $1`, [id]);
+export async function markEndReminderSent(id: number): Promise<boolean> {
+  const res = await query(`UPDATE events SET end_reminder_sent_at = now() WHERE id = $1 AND end_reminder_sent_at IS NULL`, [id]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 export async function getAttendeeIds(eventId: number): Promise<number[]> {
@@ -320,12 +373,21 @@ export async function setAttendees(
   const added = next.filter((id) => !beforeSet.has(id));
   const removed = before.filter((id) => !nextSet.has(id));
 
-  await query(`DELETE FROM event_attendees WHERE event_id = $1`, [eventId]);
-  if (next.length > 0) {
-    const values = next.map((_, i) => `($1, $${i + 2})`).join(", ");
-    await query(`INSERT INTO event_attendees (event_id, user_id) VALUES ${values}`, [eventId, ...next]);
-  }
+  // Delete + re-insert in one transaction (0.4.64, v5 "Half-done and
+  // double-run writes" item 10): a failing insert used to leave the meeting
+  // with no attendees at all.
+  await withTransaction((client) => replaceAttendees(client, eventId, next));
   return { added, removed };
+}
+
+// Delete + re-insert on a caller's transaction client — shared by
+// setAttendees() and createEvent().
+async function replaceAttendees(client: PoolClient, eventId: number, userIds: number[]): Promise<void> {
+  await client.query(`DELETE FROM event_attendees WHERE event_id = $1`, [eventId]);
+  if (userIds.length > 0) {
+    const values = userIds.map((_, i) => `($1, $${i + 2})`).join(", ");
+    await client.query(`INSERT INTO event_attendees (event_id, user_id) VALUES ${values}`, [eventId, ...userIds]);
+  }
 }
 
 // Same window as listEventsBetween, but scoped to one

@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getPlanById } from "@/lib/plans";
 import { createMilestone, listMilestonesForStrategy } from "@/lib/planMilestones";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!strategyPlanId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const plan = await getPlanById(strategyPlanId);
-  if (!plan) return NextResponse.json({ error: "Plan not found" }, { status: 404 });
+  if (!plan) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
   if (plan.plan_type !== "strategy") {
     return NextResponse.json({ error: "Milestones can only be added to a Strategy plan" }, { status: 400 });
   }

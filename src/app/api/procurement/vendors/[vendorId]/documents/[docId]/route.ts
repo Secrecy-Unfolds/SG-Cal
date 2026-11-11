@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteVendorDocument, getVendorDocument } from "@/lib/procurement";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { vendorId
   if (!vendorId || !docId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const doc = await getVendorDocument(docId);
-  if (!doc || doc.vendor_id !== vendorId) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!doc || doc.vendor_id !== vendorId) return NextResponse.json({ error: goneMessage("document") }, { status: 404 });
 
   await deleteVendorDocument(docId);
   return NextResponse.json({ ok: true });

@@ -2,6 +2,7 @@ import { del } from "@vercel/blob";
 import { query, withTransaction } from "@/lib/db";
 import { earliestStartUnderMilestone, getFloorForMilestone, getFloorForStage } from "@/lib/planStartRules";
 import { startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
+import { goneMessage } from "@/lib/notFound";
 
 export type MilestoneRow = {
   id: number;
@@ -107,7 +108,7 @@ export async function updateMilestone(
   input: { name: string; description: string; startDate: string | null; prerequisiteMilestoneId: number | null }
 ): Promise<{ ok: true; milestone: MilestoneRow } | { ok: false; error: string }> {
   const existing = await getMilestoneById(id);
-  if (!existing) return { ok: false, error: "Not found" };
+  if (!existing) return { ok: false, error: goneMessage("milestone") };
 
   const error = await validatePrerequisite(existing.strategy_plan_id, input.prerequisiteMilestoneId, id);
   if (error) return { ok: false, error };

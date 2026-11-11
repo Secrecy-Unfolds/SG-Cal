@@ -8,6 +8,7 @@ import { PO_STATUSES, PO_STATUS_BADGE_CLASS, PO_STATUS_LABELS, type POStatus } f
 import { computeCapitalNeeded, formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import DeliveryDetailsModal from "@/components/procurement/DeliveryDetailsModal";
+import ConfirmModal from "@/components/ConfirmModal";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
 import { AnimatePresence } from "motion/react";
@@ -49,7 +50,9 @@ export default function PurchaseOrdersListClient({
     error: fetchError,
   } = useServerPagination(initial, fetchPage);
 
-  async function changeStatus(id: number, status: POStatus) {
+  // Returns the error message (or null on success) so the Cancel confirm can
+  // show it inside itself; a plain dropdown change shows it on the page.
+  async function changeStatus(id: number, status: POStatus): Promise<string | null> {
     setUpdatingId(id);
     setError(null);
     try {
@@ -59,16 +62,35 @@ export default function PurchaseOrdersListClient({
         body: JSON.stringify({ status }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? "Failed to update status");
-        return;
-      }
+      if (!res.ok) return data.error ?? "Failed to update status";
       router.refresh(`Purchase order marked ${PO_STATUS_LABELS[status].toLowerCase()}`);
+      return null;
     } catch {
-      setError("Network error — check your connection and try again.");
+      return "Network error — check your connection and try again.";
     } finally {
       setUpdatingId(null);
     }
+  }
+
+  // "Cancelled" is final since 0.4.55 — picking it from the dropdown asks
+  // first instead of applying straight away.
+  const [cancelling, setCancelling] = useState<PurchaseOrderRow | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  async function onStatusPicked(po: PurchaseOrderRow, status: POStatus) {
+    if (status === "cancelled") {
+      setCancelError(null);
+      setCancelling(po);
+      return;
+    }
+    setError(await changeStatus(po.id, status));
+  }
+
+  async function confirmCancel() {
+    if (!cancelling) return;
+    const err = await changeStatus(cancelling.id, "cancelled");
+    if (err) setCancelError(err);
+    else setCancelling(null);
   }
 
   return (
@@ -163,22 +185,28 @@ export default function PurchaseOrdersListClient({
                 <span className="text-xs text-black/40 dark:text-white/40">Closed — no further edits</span>
               ) : isAdmin ? (
                 <>
-                  <select
-                    value={po.status}
-                    disabled={updatingId === po.id}
-                    onChange={(e) => changeStatus(po.id, e.target.value as POStatus)}
-                    className="rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-xs [color-scheme:light] dark:[color-scheme:dark]"
-                  >
-                    {PO_STATUSES.map((s) => (
-                      <option
-                        key={s}
-                        className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100"
-                        value={s}
-                      >
-                        {PO_STATUS_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
+                  {/* Cancelled is final for its status (0.4.55) — the
+                      route refuses moving it; GRN/invoices stay open. */}
+                  {po.status === "cancelled" ? (
+                    <span className="text-xs text-black/40 dark:text-white/40">Cancelled — status is final</span>
+                  ) : (
+                    <select
+                      value={po.status}
+                      disabled={updatingId === po.id}
+                      onChange={(e) => onStatusPicked(po, e.target.value as POStatus)}
+                      className="rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-xs [color-scheme:light] dark:[color-scheme:dark]"
+                    >
+                      {PO_STATUSES.map((s) => (
+                        <option
+                          key={s}
+                          className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100"
+                          value={s}
+                        >
+                          {PO_STATUS_LABELS[s]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
                     onClick={() => setEditingDelivery(po)}
@@ -199,6 +227,21 @@ export default function PurchaseOrdersListClient({
       </div>
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
+
+      <AnimatePresence>
+        {isAdmin && cancelling && (
+          <ConfirmModal
+            title="Cancel purchase order"
+            message={`Cancel PO #${cancelling.id} (${cancelling.product_name})? A cancelled purchase order's status can't be changed afterwards.`}
+            confirmLabel="Cancel order"
+            cancelLabel="Keep order"
+            loading={updatingId === cancelling.id}
+            error={cancelError}
+            onConfirm={confirmCancel}
+            onCancel={() => setCancelling(null)}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {isAdmin && editingDelivery && (

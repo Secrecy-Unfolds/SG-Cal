@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { deleteInventoryItem, getInventoryItemById, isAssetType, updateInventoryItem } from "@/lib/inventory";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { inventoryItemDeletedEmail, inventoryItemUpdatedEmail } from "@/lib/inventoryEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -54,7 +55,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     facilityId,
     notes,
   });
-  if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!item) return NextResponse.json({ error: goneMessage("inventory item") }, { status: 404 });
 
   const recipients = await getAdminLevelRecipientEmails("inventory");
   const { subject, html } = inventoryItemUpdatedEmail(item, session.username);
@@ -74,7 +75,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getInventoryItemById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("inventory item") }, { status: 404 });
 
   await deleteInventoryItem(id);
 

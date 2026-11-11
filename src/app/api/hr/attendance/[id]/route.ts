@@ -4,6 +4,7 @@ import { getEmailsByIds, isAdminLevel } from "@/lib/users";
 import { adminDeleteAttendance, adminUpdateAttendance, getAttendanceById } from "@/lib/hr";
 import { sendMailInBackground } from "@/lib/mailer";
 import { attendanceChangedEmail } from "@/lib/hrEmailTemplates";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -57,7 +58,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getAttendanceById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("attendance record") }, { status: 404 });
 
   await adminDeleteAttendance(id);
 

@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addEmployeeDocument, getEmployeeDetailsForViewer, listEmployeeDocuments } from "@/lib/hr";
 import { isEmployeeDocumentType } from "@/lib/hrDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -28,7 +29,7 @@ export async function GET(_req: NextRequest, { params }: { params: { userId: str
   const view = await getEmployeeDetailsForViewer(userId, session.uid, session.role);
   if (!view.ok) {
     return NextResponse.json(
-      { error: view.reason === "not_found" ? "Not found" : "Not allowed" },
+      { error: view.reason === "not_found" ? goneMessage("employee record") : "Not allowed" },
       { status: view.reason === "not_found" ? 404 : 403 }
     );
   }

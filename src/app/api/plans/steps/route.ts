@@ -5,6 +5,7 @@ import { getPlanById } from "@/lib/plans";
 import { createStep, listStepsForPlan } from "@/lib/planSteps";
 import { isEventType } from "@/lib/events";
 import { isDeliverableKind, type DeliverableKind } from "@/lib/planDeliverables";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
   }
 
   const plan = await getPlanById(planId);
-  if (!plan) return NextResponse.json({ error: "Plan not found" }, { status: 404 });
+  if (!plan) return NextResponse.json({ error: goneMessage("plan") }, { status: 404 });
 
   const startAt = new Date(startAtStr);
   const endAt = endAtStr ? new Date(endAtStr) : null;

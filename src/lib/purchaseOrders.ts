@@ -3,6 +3,7 @@ import { getProductById, listVendorsForProduct } from "@/lib/procurement";
 import type { POStatus } from "@/lib/purchaseOrdersDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { resolveDepartmentId, scopeWhereClause, type RecordScope } from "@/lib/orgScope";
+import { goneMessage } from "@/lib/notFound";
 
 export type { POStatus } from "@/lib/purchaseOrdersDisplay";
 export { PO_STATUSES, PO_STATUS_LABELS, isPOStatus } from "@/lib/purchaseOrdersDisplay";
@@ -125,7 +126,7 @@ export async function createPurchaseOrderFromProduct(
   departmentId?: number | null
 ): Promise<CreatePurchaseOrderResult> {
   const product = await getProductById(productId);
-  if (!product) return { ok: false, error: "Product not found" };
+  if (!product) return { ok: false, error: goneMessage("product") };
   if (!product.preferred_vendor_id) {
     return { ok: false, error: "Set a preferred vendor on this product before sending it to Procurement" };
   }
@@ -180,19 +181,29 @@ export async function createPurchaseOrderFromProduct(
 // actually creates the Inventory item ("verified into stock"), and a
 // Vendor Invoice (lib/vendorInvoices.ts) is what posts the expense. This
 // function only ever touches status/received_at now.
-export async function updatePurchaseOrderStatus(id: number, status: POStatus): Promise<PurchaseOrderRow | null> {
-  const existing = await getPurchaseOrderById(id);
-  if (!existing) return null;
+//
+// 0.4.55 (the user's call, v5 "Half-done and double-run writes" item 9):
+// "closed" and "cancelled" are final — the UPDATE itself refuses to move a
+// PO out of either, so a stale page can't set a closed PO (reconciled, or
+// force-closed with a reason) back to "received", or a cancelled one to
+// "received". Moves between the other statuses stay free, as before.
+export type POStatusChange =
+  | { ok: true; order: PurchaseOrderRow }
+  | { ok: false; reason: "NOT_FOUND" }
+  | { ok: false; reason: "FINAL"; status: POStatus };
 
-  await query(
+export async function updatePurchaseOrderStatus(id: number, status: POStatus): Promise<POStatusChange> {
+  const res = await query(
     `UPDATE purchase_orders
      SET status = $1, updated_at = now(),
          received_at = CASE WHEN $1 = 'received' AND received_at IS NULL THEN now() ELSE received_at END
-     WHERE id = $2`,
+     WHERE id = $2 AND status NOT IN ('closed', 'cancelled')`,
     [status, id]
   );
-
-  return getPurchaseOrderById(id);
+  const order = await getPurchaseOrderById(id);
+  if (!order) return { ok: false, reason: "NOT_FOUND" };
+  if (res.rowCount === 0) return { ok: false, reason: "FINAL", status: order.status };
+  return { ok: true, order };
 }
 
 // v2 Procurement workflow Phase 2 — Closure. Normally reachable once a GRN
@@ -218,20 +229,29 @@ export async function checkCloseEligibility(id: number): Promise<CloseEligibilit
   return { eligible: true };
 }
 
+// Both close paths only close a PO that isn't closed yet (0.4.55): before, a
+// second close from a stale page re-closed it — a normal close wiped an
+// earlier force-close's reason, a force-close overwrote it. null: already
+// closed (or gone) — the route tells which.
 export async function closePurchaseOrder(id: number): Promise<PurchaseOrderRow | null> {
   const eligibility = await checkCloseEligibility(id);
   if (!eligibility.eligible) throw new Error(eligibility.reason);
-  await query(`UPDATE purchase_orders SET status = 'closed', close_reason = NULL, updated_at = now() WHERE id = $1`, [id]);
+  const res = await query(
+    `UPDATE purchase_orders SET status = 'closed', close_reason = NULL, updated_at = now() WHERE id = $1 AND status <> 'closed'`,
+    [id]
+  );
+  if (res.rowCount === 0) return null;
   return getPurchaseOrderById(id);
 }
 
 // The explicit override — always allowed regardless of eligibility, but
 // always requires a reason (surfaced in the UI, kept for audit).
 export async function forceClosePurchaseOrder(id: number, reason: string): Promise<PurchaseOrderRow | null> {
-  await query(`UPDATE purchase_orders SET status = 'closed', close_reason = $1, updated_at = now() WHERE id = $2`, [
-    reason,
-    id,
-  ]);
+  const res = await query(
+    `UPDATE purchase_orders SET status = 'closed', close_reason = $1, updated_at = now() WHERE id = $2 AND status <> 'closed'`,
+    [reason, id]
+  );
+  if (res.rowCount === 0) return null;
   return getPurchaseOrderById(id);
 }
 

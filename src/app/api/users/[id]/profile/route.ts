@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canEditUserDetails, getUserById, isAdminLevel, updateProfile, usernameExists } from "@/lib/users";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 
   const target = await getUserById(id);
-  if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: goneMessage("user account") }, { status: 404 });
 
   if (!canEditUserDetails(session.role, target.role)) {
     return NextResponse.json(

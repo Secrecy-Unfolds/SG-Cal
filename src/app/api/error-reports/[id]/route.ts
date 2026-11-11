@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isErrorReportStatus, updateErrorReportStatus } from "@/lib/errorReports";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const report = await updateErrorReportStatus(id, status, session.uid, session.username);
-  if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!report) return NextResponse.json({ error: goneMessage("issue report") }, { status: 404 });
 
   return NextResponse.json({ ok: true });
 }

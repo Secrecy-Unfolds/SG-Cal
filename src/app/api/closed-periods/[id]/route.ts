@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getClosedPeriodById, reopenPeriod } from "@/lib/periodClosing";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ export async function PATCH(_req: NextRequest, { params }: { params: { id: strin
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getClosedPeriodById(id);
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("closed period") }, { status: 404 });
   if (existing.reopened_at) return NextResponse.json({ error: "Already reopened" }, { status: 409 });
 
   const period = await reopenPeriod(id, session.uid);

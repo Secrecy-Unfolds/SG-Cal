@@ -1,4 +1,5 @@
-import { query } from "@/lib/db";
+import type { PoolClient } from "pg";
+import { query, withTransaction } from "@/lib/db";
 import { del } from "@vercel/blob";
 import type {
   ProcurementStatus,
@@ -317,7 +318,22 @@ export type ProductInput = {
 export async function createProduct(
   input: ProductInput & { createdBy: number }
 ): Promise<ProductRow> {
-  const res = await query<{ id: number }>(
+  const id = await withTransaction((client) => insertProduct(client, input));
+  const created = await getProductById(id);
+  if (!created) throw new Error("Failed to load created product");
+  return created;
+}
+
+// The INSERT alone, on a caller's transaction client — shared by
+// createProduct() and decideRequisition() (lib/purchaseRequisitions.ts),
+// which must create the product in the same transaction that claims the
+// requisition. Returns the new id only: a read through the pooled query()
+// wouldn't see the row until the caller's transaction commits.
+export async function insertProduct(
+  client: PoolClient,
+  input: ProductInput & { createdBy: number }
+): Promise<number> {
+  const res = await client.query<{ id: number }>(
     `INSERT INTO procurement_products
        (name, picture_url, description, required_for, project_id, required_by, quantity_needed, quantity_unit,
         customs_notes, unit_price, shipping_cost, customs_cost, currency, purchase_date_expected,
@@ -346,9 +362,7 @@ export async function createProduct(
       input.createdBy,
     ]
   );
-  const created = await getProductById(res.rows[0].id);
-  if (!created) throw new Error("Failed to load created product");
-  return created;
+  return res.rows[0].id;
 }
 
 export async function updateProduct(

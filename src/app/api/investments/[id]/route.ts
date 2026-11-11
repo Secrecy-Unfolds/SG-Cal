@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteInvestment, getInvestmentById, updateInvestmentStatus } from "@/lib/investors";
 import { isValidStatusForType } from "@/lib/investorsDisplay";
+import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const existing = await getInvestmentById(id);
-  if (!existing) return NextResponse.json({ error: "Investment not found" }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: goneMessage("investment") }, { status: 404 });
 
   const body = await req.json().catch(() => null);
   if (!isValidStatusForType(existing.investment_type, body?.status)) {
