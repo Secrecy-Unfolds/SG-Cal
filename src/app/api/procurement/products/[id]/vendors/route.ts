@@ -11,6 +11,7 @@ import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer
 import { vendorAddedEmail } from "@/lib/procurementEmailTemplates";
 import { normalizeWebsite } from "@/lib/procurementDisplay";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -49,7 +50,9 @@ function parseOfferingBody(body: any) {
   };
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("product-vendor", async (req: NextRequest, { params }: { params: { id: string } }) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -101,4 +104,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   return NextResponse.json({ vendor: productVendor }, { status: 201 });
-}
+});

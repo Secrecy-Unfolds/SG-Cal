@@ -12,7 +12,9 @@ import {
   type EventWorkView,
 } from "@/lib/eventDisplay";
 import {
+  canEditMinutesInStatus,
   canFillWork,
+  doneStatusFor,
   isFinishedStatus,
   ITEM_STATUS_LABELS,
   statusChoicesFor,
@@ -90,7 +92,11 @@ export default function EventViewModal({
     : workBlocksDone
     ? doneBlockedMessage("deliverable_incomplete", event.type)
     : null;
-  const shownChoices = doneBlockedReason ? choices.filter((s) => s !== "done") : choices;
+  // A task's Done / a meeting's Attended.
+  const doneStatus = doneStatusFor(event.type);
+  const shownChoices = doneBlockedReason ? choices.filter((s) => s !== doneStatus) : choices;
+  // Minutes only while the meeting is happening or after (0.5.0).
+  const minutesOpen = canEditMinutesInStatus(status);
 
   async function pickStatus(next: ItemStatus) {
     if (next === status) return;
@@ -171,12 +177,13 @@ export default function EventViewModal({
 
       <div className="space-y-1.5">
         <StatusButtons
+          type={event.type}
           value={status}
           choices={shownChoices}
           busy={savingStatus}
           onPick={pickStatus}
           deniedTitle={(s) =>
-            s === "done" && doneBlockedReason && choices.includes("done") ? doneBlockedReason : statusDeniedMessage(item, s)
+            s === doneStatus && doneBlockedReason && choices.includes(doneStatus) ? doneBlockedReason : statusDeniedMessage(item, s)
           }
           readOnlyNote={
             event.type === "task"
@@ -184,11 +191,14 @@ export default function EventViewModal({
               : "Only the organizer, attendees or an Admin can change this."
           }
         />
-        {doneBlockedReason && choices.includes("done") && (
+        {doneBlockedReason && choices.includes(doneStatus) && (
           <p className="text-xs text-black/40 dark:text-white/40">
+            {ITEM_STATUS_LABELS[doneStatus]} unlocks once{" "}
             {prerequisiteBlocksDone
-              ? "Done unlocks once every step this waits on is Done, Skipped or N/A."
-              : `Done unlocks once ${event.type === "meeting" ? "the Minutes of Meeting are" : "every deliverable is"} filled in.`}
+              ? "every step this waits on is finished."
+              : event.type === "meeting"
+              ? "the Minutes of Meeting are filled in (set it to Attending Now to write them)."
+              : "every deliverable is filled in."}
           </p>
         )}
         <FormError message={statusError} />
@@ -218,7 +228,7 @@ export default function EventViewModal({
             </span>
           )}
           {event.type === "meeting" &&
-            (canFill ? (
+            (canFill && minutesOpen ? (
               <MinutesOfMeetingForm key={mom?.updated_at ? String(mom.updated_at) : "new"} eventId={event.id} mom={mom} onSaved={loadWork} />
             ) : isMinutesOfMeetingFilled(mom) ? (
               <div className="text-xs space-y-1">
@@ -228,7 +238,9 @@ export default function EventViewModal({
                 {mom!.action_items.trim() && <p className="text-black/50 dark:text-white/50">Action items: {mom!.action_items}</p>}
               </div>
             ) : (
-              <p className="text-xs text-black/40 dark:text-white/40">No minutes yet.</p>
+              <p className="text-xs text-black/40 dark:text-white/40">
+                No minutes yet.{canFill && !minutesOpen ? " They can be written once the meeting is Attending Now or Attended." : ""}
+              </p>
             ))}
           {defs.map((def) =>
             canFill ? (

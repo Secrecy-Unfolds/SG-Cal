@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, hashPassword } from "@/lib/auth";
 import { canAssignRole, createUser, isAdminLevel, isUserRole, listUsers, listUsersPage, usernameExists } from "@/lib/users";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ users: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("user", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -57,4 +60,4 @@ export async function POST(req: NextRequest) {
   const user = await createUser({ username, passwordHash, email, role }, { id: session.uid, username: session.username });
 
   return NextResponse.json({ user }, { status: 201 });
-}
+});

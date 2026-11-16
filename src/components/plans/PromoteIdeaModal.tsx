@@ -6,6 +6,7 @@ import type { StepRow } from "@/lib/planSteps";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -30,6 +31,7 @@ export default function PromoteIdeaModal({
   onClose: () => void;
   onPromoted: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [targetType, setTargetType] = useState<"process" | "strategy">("process");
   const [milestones, setMilestones] = useState<MilestoneDraft[]>([
     { name: "", description: "", stages: [{ name: "", description: "" }] },
@@ -121,11 +123,7 @@ export default function PromoteIdeaModal({
               })),
               stepAssignments,
             };
-      const res = await fetch(`/api/plans/${plan.id}/promote`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const res = await saveKey.post(`/api/plans/${plan.id}/promote`, body);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to promote");

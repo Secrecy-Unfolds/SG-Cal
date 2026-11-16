@@ -8,6 +8,7 @@ import { FINANCIAL_ACCOUNT_TYPES, FINANCIAL_ACCOUNT_TYPE_LABELS } from "@/lib/ac
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -21,6 +22,7 @@ export default function FinancialAccountFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [name, setName] = useState(account?.name ?? "");
   const [accountType, setAccountType] = useState<FinancialAccountType>(account?.account_type ?? "bank");
   const [currency, setCurrency] = useState(account?.currency ?? "OMR");
@@ -36,11 +38,7 @@ export default function FinancialAccountFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(account ? `/api/financial-accounts/${account.id}` : "/api/financial-accounts", {
-        method: account ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), accountType, currency }),
-      });
+      const res = await saveKey.send(account ? `/api/financial-accounts/${account.id}` : "/api/financial-accounts", account ? "PATCH" : "POST", { name: name.trim(), accountType, currency });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save account");

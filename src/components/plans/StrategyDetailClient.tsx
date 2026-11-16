@@ -27,6 +27,7 @@ import { formatDateOnly } from "@/lib/procurementDisplay";
 import { AnimatePresence } from "motion/react";
 import TabFade from "@/components/hud/TabFade";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 export default function StrategyDetailClient({
   plan,
@@ -48,6 +49,7 @@ export default function StrategyDetailClient({
   milestoneStartFloor: StartFloor;
   isAdmin: boolean;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [view, setView] = useState<"list" | "graph">("list");
   const [depth, setDepth] = useState<StrategyGraphDepth>("stages");
@@ -82,7 +84,7 @@ export default function StrategyDetailClient({
     setDuplicating(true);
     setDuplicateError(null);
     try {
-      const res = await fetch(`/api/plans/${plan.id}/duplicate`, { method: "POST" });
+      const res = await saveKey.post(`/api/plans/${plan.id}/duplicate`, {});
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setDuplicateError(data.error ?? "Failed to duplicate");

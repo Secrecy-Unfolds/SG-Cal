@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { closePeriod, listClosedPeriods } from "@/lib/periodClosing";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,9 @@ export async function GET(req: NextRequest) {
 // Super-Admin-only — mirrors the Settings page's existing Super-Admin-only
 // gate. Closing is more consequential than the rest of Admin-level's usual
 // reach (it locks other Admins out of editing/deleting past transactions).
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("closed-period", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (session.role !== "super_admin") {
@@ -45,4 +48,4 @@ export async function POST(req: NextRequest) {
 
   const period = await closePeriod({ periodStart, periodEnd, label, closedBy: session.uid });
   return NextResponse.json({ period }, { status: 201 });
-}
+});

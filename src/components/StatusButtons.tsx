@@ -1,13 +1,15 @@
 "use client";
 
-import { ITEM_STATUSES, ITEM_STATUS_BADGE_CLASS, ITEM_STATUS_LABELS, type ItemStatus } from "@/lib/itemStatus";
+import { ITEM_STATUS_BADGE_CLASS, ITEM_STATUS_LABELS, statusesFor, type ItemStatus } from "@/lib/itemStatus";
 
-// The one status list (lib/itemStatus.ts) as a row of buttons — the
-// calendar's edit form and item view. Every status shows; the ones this
+// An item's status list (lib/itemStatus.ts — a task's or a meeting's) as a
+// row of buttons — the shared form and the calendar's item view. Every
+// status of that list shows; the ones this
 // person can't pick are disabled with the reason on hover (`deniedTitle`,
 // e.g. an assignee can't finish their own task). `choices` empty = they
 // can't change it at all: just the current status and `readOnlyNote`.
 export default function StatusButtons({
+  type,
   value,
   choices,
   onPick,
@@ -15,6 +17,7 @@ export default function StatusButtons({
   readOnlyNote,
   busy = false,
 }: {
+  type: "meeting" | "task";
   value: ItemStatus;
   choices: readonly ItemStatus[];
   onPick: (status: ItemStatus) => void;
@@ -37,7 +40,7 @@ export default function StatusButtons({
 
   return (
     <div className="flex flex-wrap gap-1.5" role="group" aria-label="Status">
-      {ITEM_STATUSES.map((s) => {
+      {statusesFor(type).map((s) => {
         const allowed = choices.includes(s);
         return (
           <span key={s} className="btn-glow inline-block">

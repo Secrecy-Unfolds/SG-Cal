@@ -8,6 +8,7 @@ import KpiScoreForm, { type KpiScoreFormValues } from "@/components/kpi/KpiScore
 import ConfirmModal from "@/components/ConfirmModal";
 import { AnimatePresence } from "motion/react";
 import { HudLoader } from "@/components/hud/Spinner";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const selectClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -33,6 +34,7 @@ export default function KpiGoalsPanel({
   onPeriodIdChange: (id: number) => void;
   onEmployeeIdChange: (id: number) => void;
 }) {
+  const saveKey = useSaveKey();
   const [kpis, setKpis] = useState<KpiRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -75,18 +77,14 @@ export default function KpiGoalsPanel({
   async function submitNew(values: KpiGoalFormValues): Promise<string | null> {
     let res: Response;
     try {
-      res = await fetch("/api/kpis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      res = await saveKey.post("/api/kpis", {
           periodId,
           employeeId,
           title: values.title,
           description: values.description,
           target: values.target,
           weight: values.weight === "" ? null : Number(values.weight),
-        }),
-      });
+        });
     } catch {
       return "Network error — check your connection and try again.";
     }

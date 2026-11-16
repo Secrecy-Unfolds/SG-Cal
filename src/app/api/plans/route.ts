@@ -5,6 +5,7 @@ import { createPlan, listPlans, listPlansPage } from "@/lib/plans";
 import { isPlanType } from "@/lib/planDisplay";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { planCreatedEmail } from "@/lib/planEmailTemplates";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ plans: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("plan", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -57,4 +60,4 @@ export async function POST(req: NextRequest) {
   sendMailInBackground({ to: recipients, subject, html });
 
   return NextResponse.json({ plan }, { status: 201 });
-}
+});

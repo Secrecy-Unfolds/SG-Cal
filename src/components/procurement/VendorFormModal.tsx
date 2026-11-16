@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 // One vendor's offering on one product (procurement_product_vendors joined
 // with its vendor's identity) — vendors are global and can be linked to
@@ -76,6 +77,7 @@ export default function VendorFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!vendorLink;
 
   // Add flow: "search" (pick or create a vendor) -> "offering" (per-product details).
@@ -180,11 +182,7 @@ export default function VendorFormModal({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(offering),
           })
-        : await fetch(`/api/procurement/products/${productId}/vendors`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(
-              selectedVendor
+        : await saveKey.post(`/api/procurement/products/${productId}/vendors`, selectedVendor
                 ? { vendorId: selectedVendor.id, ...offering }
                 : {
                     name: newName.trim(),
@@ -195,9 +193,7 @@ export default function VendorFormModal({
                     alternateEmail: newAlternateEmail,
                     website: newWebsite,
                     ...offering,
-                  }
-            ),
-          });
+                  });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save vendor");

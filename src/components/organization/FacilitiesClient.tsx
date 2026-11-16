@@ -8,6 +8,7 @@ import { FACILITY_TYPES, FACILITY_TYPE_LABELS, type FacilityRow, type FacilityTy
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -21,6 +22,7 @@ function FacilityFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!facility;
   const [name, setName] = useState(facility?.name ?? "");
   const [address, setAddress] = useState(facility?.address ?? "");
@@ -37,11 +39,7 @@ function FacilityFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/org/facilities/${facility!.id}` : "/api/org/facilities", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), address: address.trim(), facilityType }),
-      });
+      const res = await saveKey.send(isEdit ? `/api/org/facilities/${facility!.id}` : "/api/org/facilities", isEdit ? "PUT" : "POST", { name: name.trim(), address: address.trim(), facilityType });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save");

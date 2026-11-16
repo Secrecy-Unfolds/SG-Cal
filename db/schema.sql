@@ -1900,7 +1900,9 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- 0.4.71: save keys for "create" forms (lib/saveKey.ts, lib/saveKeyServer.ts).
+-- 0.4.79: save keys for "create" forms (lib/saveKey.ts, lib/saveKeyServer.ts)
+-- — shipped in the "Big Push: 0.4.70+8" commit, recorded as 0.4.79. `scope`
+-- is the form type plus the URL it posted to (0.4.81).
 -- Each opened form sends one random key with every save attempt; the first
 -- request claims it here and its reply is stored, so a retry after a lost
 -- reply gets that reply back instead of creating the record a second time.
@@ -1957,8 +1959,34 @@ DO $$ BEGIN
 END $$;
 
 ALTER TABLE events DROP CONSTRAINT IF EXISTS events_status_check;
-ALTER TABLE events ADD CONSTRAINT events_status_check
-  CHECK (status IN ('backlog', 'pending', 'in_progress', 'review_needed', 'blocked', 'done', 'skipped', 'na'));
+
+-- 0.5.0: a meeting has its own statuses — Pending, Attending Now, Attended,
+-- Cancelled (the user: "it should only have pending, attending now,
+-- attended, cancelled"); a task keeps the list above. Attended is a
+-- meeting's Done, Cancelled its Skipped (lib/itemStatus.ts). Existing
+-- meetings move across here — after the old CHECK is dropped, before the
+-- per-type one is added: In Progress → Attending Now, Done → Attended,
+-- Skipped/N/A → Cancelled, anything else → Pending. Only an Attended
+-- meeting keeps a completed_at.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'meeting_statuses') THEN
+    UPDATE events SET status = CASE status
+        WHEN 'in_progress' THEN 'attending'
+        WHEN 'done' THEN 'attended'
+        WHEN 'skipped' THEN 'cancelled'
+        WHEN 'na' THEN 'cancelled'
+        ELSE 'pending' END
+      WHERE type = 'meeting' AND status NOT IN ('pending', 'attending', 'attended', 'cancelled');
+    UPDATE events SET completed_at = NULL, completed_by = NULL
+      WHERE type = 'meeting' AND status <> 'attended' AND completed_at IS NOT NULL;
+    INSERT INTO one_time_migrations (key) VALUES ('meeting_statuses');
+  END IF;
+END $$;
+
+ALTER TABLE events ADD CONSTRAINT events_status_check CHECK (
+  (type = 'task' AND status IN ('backlog', 'pending', 'in_progress', 'review_needed', 'blocked', 'done', 'skipped', 'na'))
+  OR (type = 'meeting' AND status IN ('pending', 'attending', 'attended', 'cancelled'))
+);
 
 -- 0.4.74 (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy", phase 3): Minutes
 -- of Meeting and required deliverables belong to the event, so a plain

@@ -5,6 +5,7 @@ import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/li
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -28,6 +29,7 @@ export default function StageFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [startDate, setStartDate] = useState(defaultStartDate(startFloor));
@@ -48,11 +50,7 @@ export default function StageFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/plans/milestones/${milestoneId}/stages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), description, startDate: startDate || null, prerequisiteStageId }),
-      });
+      const res = await saveKey.post(`/api/plans/milestones/${milestoneId}/stages`, { name: name.trim(), description, startDate: startDate || null, prerequisiteStageId });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save stage");

@@ -5,6 +5,7 @@ import { useAppRouter } from "@/components/useAppRouter";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 type UserRole = "user" | "admin";
 
@@ -15,6 +16,7 @@ export default function AddUserForm({
   actorRole: "admin" | "super_admin";
   onClose: () => void;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const canPickRole = actorRole === "super_admin";
 
@@ -30,16 +32,12 @@ export default function AddUserForm({
     setError(null);
     setSaving(true);
     try {
-      const res = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await saveKey.post("/api/users", {
           username: username.trim(),
           email: email.trim(),
           password,
           role: canPickRole ? role : "user",
-        }),
-      });
+        });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to add user");

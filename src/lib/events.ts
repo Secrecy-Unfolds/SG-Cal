@@ -157,8 +157,9 @@ export async function resolveTaskAssignment(input: {
 // In an UPDATE, `status`/`completed_*` on the right are the row's old
 // values. $S is the new status, $A the actor.
 function completedColumns(s: string, a: string): string {
-  return `completed_at = CASE WHEN ${s} = 'done' THEN (CASE WHEN status = 'done' THEN completed_at ELSE now() END) ELSE NULL END,
-          completed_by = CASE WHEN ${s} = 'done' THEN (CASE WHEN status = 'done' THEN completed_by ELSE ${a}::integer END) ELSE NULL END`;
+  // Completed = a task's Done or a meeting's Attended (0.5.0).
+  return `completed_at = CASE WHEN ${s} IN ('done', 'attended') THEN (CASE WHEN status IN ('done', 'attended') THEN completed_at ELSE now() END) ELSE NULL END,
+          completed_by = CASE WHEN ${s} IN ('done', 'attended') THEN (CASE WHEN status IN ('done', 'attended') THEN completed_by ELSE ${a}::integer END) ELSE NULL END`;
 }
 
 // When the assignee handed it in (0.4.77): set on entering Review Needed,
@@ -241,14 +242,15 @@ export async function createEvent(input: {
       `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status, client_key,
                            completed_at, completed_by, requires_deliverable, review_requested_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text, $10,
-               CASE WHEN $9::text = 'done' THEN now() END, CASE WHEN $9::text = 'done' THEN $7::integer END, $11,
+               CASE WHEN $9::text IN ('done', 'attended') THEN now() END,
+               CASE WHEN $9::text IN ('done', 'attended') THEN $7::integer END, $11,
                CASE WHEN $9::text = 'review_needed' THEN now() END)
        ON CONFLICT (client_key) WHERE client_key IS NOT NULL DO UPDATE SET
          title = EXCLUDED.title, description = EXCLUDED.description, type = EXCLUDED.type,
          is_tentative = EXCLUDED.is_tentative, start_at = EXCLUDED.start_at, end_at = EXCLUDED.end_at,
          assignee_id = EXCLUDED.assignee_id, status = EXCLUDED.status, requires_deliverable = EXCLUDED.requires_deliverable,
-         completed_at = CASE WHEN EXCLUDED.status = 'done' THEN COALESCE(events.completed_at, now()) ELSE NULL END,
-         completed_by = CASE WHEN EXCLUDED.status = 'done' THEN COALESCE(events.completed_by, EXCLUDED.created_by) ELSE NULL END,
+         completed_at = CASE WHEN EXCLUDED.status IN ('done', 'attended') THEN COALESCE(events.completed_at, now()) ELSE NULL END,
+         completed_by = CASE WHEN EXCLUDED.status IN ('done', 'attended') THEN COALESCE(events.completed_by, EXCLUDED.created_by) ELSE NULL END,
          review_requested_at = CASE
            WHEN EXCLUDED.status = 'review_needed' THEN COALESCE(events.review_requested_at, now())
            WHEN EXCLUDED.status IN ('done', 'skipped', 'na') THEN events.review_requested_at

@@ -3,7 +3,7 @@ import type { UserRole } from "@/lib/users";
 import type { DeliverableDefRow } from "@/lib/planDeliverablesDisplay";
 import type { MinutesOfMeetingRow } from "@/lib/planMinutesOfMeetingDisplay";
 import {
-  ITEM_STATUSES,
+  TASK_STATUS_LIST,
   ITEM_STATUS_LABELS,
   ITEM_STATUS_BADGE_CLASS,
   ITEM_STATUS_GLOW_CLASS,
@@ -15,7 +15,7 @@ import {
 // item and Strategy step shares (lib/itemStatus.ts); these names stay so
 // existing imports keep working.
 export type TaskStatus = ItemStatus;
-export const TASK_STATUSES = ITEM_STATUSES;
+export const TASK_STATUSES = TASK_STATUS_LIST;
 export const TASK_STATUS_LABELS = ITEM_STATUS_LABELS;
 export const isTaskStatus = isItemStatus;
 export const TASK_STATUS_BADGE_CLASS = ITEM_STATUS_BADGE_CLASS;
@@ -32,6 +32,7 @@ export type DisplayEvent = {
 
 export function eventTypeLabel(ev: DisplayEvent): string {
   if (ev.type === "task") return "Task";
+  if (ev.status === "cancelled") return "Cancelled meeting";
   return ev.is_tentative ? "Tentative meeting" : "Meeting";
 }
 
@@ -39,7 +40,7 @@ export function eventTypeLabel(ev: DisplayEvent): string {
 // "it's a task" amber — reuses the same
 // TASK_STATUS_BADGE_CLASS palette shown on the status badge in EventViewModal.
 export function eventBadgeClass(ev: DisplayEvent): string {
-  if (ev.type === "task") return TASK_STATUS_BADGE_CLASS[ev.status];
+  if (ev.type === "task" || ev.status === "cancelled") return TASK_STATUS_BADGE_CLASS[ev.status];
   if (ev.is_tentative) return "bg-violet-500/10 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300";
   return "bg-accent/10 dark:bg-accent/20 text-accent dark:text-blue-300";
 }
@@ -49,7 +50,7 @@ export function eventBadgeClass(ev: DisplayEvent): string {
 // violet (matching its badge), a confirmed meeting glows the default accent
 // green (plain .card-glow), and a task glows its own status color.
 export function eventGlowClass(ev: DisplayEvent): string {
-  if (ev.type === "task") return TASK_STATUS_GLOW_CLASS[ev.status];
+  if (ev.type === "task" || ev.status === "cancelled") return TASK_STATUS_GLOW_CLASS[ev.status];
   if (ev.is_tentative) return "card-glow-violet";
   return "card-glow";
 }

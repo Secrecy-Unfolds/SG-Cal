@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isStepStatus } from "@/lib/planDisplay";
-import { checkStatusChange } from "@/lib/itemStatusServer";
+import { checkStatusChange, notifyIfMeetingCancelled } from "@/lib/itemStatusServer";
 import { getSession } from "@/lib/auth";
 import { findMissingUserIds, isAdminLevel, MISSING_USER_ERROR } from "@/lib/users";
 import { checkStepPrerequisites, deleteStep, getStepById, setStepPrerequisites, updateStep } from "@/lib/planSteps";
@@ -111,6 +111,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (!prereqResult.ok) return NextResponse.json({ error: prereqResult.error }, { status: 400 });
   }
 
+  await notifyIfMeetingCancelled({ type: existing.step_type, status: existing.status }, existing.event_id, session.username);
   const step = await getStepById(id);
   return NextResponse.json({ step });
 }

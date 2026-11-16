@@ -15,6 +15,7 @@ import {
 import type { DepartmentRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { AnimatePresence } from "motion/react";
+import { useSaveKey } from "@/components/useSaveKey";
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -39,6 +40,7 @@ export default function ProjectDetailClient({
   // edit/delete/team or member management.
   isAdmin: boolean;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -67,11 +69,7 @@ export default function ProjectDetailClient({
   async function addDirectMember(userId: number): Promise<string | null> {
     let res: Response;
     try {
-      res = await fetch(`/api/projects/${project.id}/members`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId }),
-      });
+      res = await saveKey.post(`/api/projects/${project.id}/members`, { userId });
     } catch {
       return "Network error — check your connection and try again.";
     }

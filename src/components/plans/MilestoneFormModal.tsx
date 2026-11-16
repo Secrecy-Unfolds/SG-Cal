@@ -8,6 +8,7 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -31,6 +32,7 @@ export default function MilestoneFormModal({
   onSaved: () => void;
   onDeleted?: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!milestone;
   const selectableMilestones = otherMilestones.filter((m) => m.id !== milestone?.id);
 
@@ -56,16 +58,12 @@ export default function MilestoneFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/plans/milestones/${milestone!.id}` : `/api/plans/${strategyPlanId}/milestones`, {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await saveKey.send(isEdit ? `/api/plans/milestones/${milestone!.id}` : `/api/plans/${strategyPlanId}/milestones`, isEdit ? "PUT" : "POST", {
           name: name.trim(),
           description,
           startDate: startDate || null,
           prerequisiteMilestoneId: prerequisiteId,
-        }),
-      });
+        });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save milestone");

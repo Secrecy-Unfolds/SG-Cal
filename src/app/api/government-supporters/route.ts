@@ -5,6 +5,7 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createGovernmentSupporter, listGovernmentSupporters } from "@/lib/governmentSupport";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { isSupporterType } from "@/lib/governmentSupportDisplay";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ supporters: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("government-supporter", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -38,4 +41,4 @@ export async function POST(req: NextRequest) {
 
   const supporter = await createGovernmentSupporter({ name, supporterType, contact });
   return NextResponse.json({ supporter }, { status: 201 });
-}
+});

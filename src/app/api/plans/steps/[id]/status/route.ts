@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { getStepById } from "@/lib/planSteps";
 import { isStepStatus } from "@/lib/planDisplay";
 import { setEventStatus } from "@/lib/events";
-import { checkStatusChange } from "@/lib/itemStatusServer";
+import { checkStatusChange, notifyIfMeetingCancelled } from "@/lib/itemStatusServer";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -44,6 +44,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!(await setEventStatus(step.event_id, body.status, session.uid))) {
     return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
   }
+  await notifyIfMeetingCancelled({ type: step.step_type, status: step.status }, step.event_id, session.username);
   const updated = await getStepById(id);
   if (!updated) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
   return NextResponse.json({ step: updated });

@@ -9,6 +9,7 @@ import TeamProjectPicker, { type TeamProjectValue } from "@/components/organizat
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -24,6 +25,7 @@ export default function ExpenseBudgetFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [category, setCategory] = useState(budget?.category ?? "");
   const [periodStart, setPeriodStart] = useState(budget?.period_start ?? toMuscatDateInput(new Date()));
   const [periodEnd, setPeriodEnd] = useState(budget?.period_end ?? toMuscatDateInput(new Date()));
@@ -51,18 +53,14 @@ export default function ExpenseBudgetFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(budget ? `/api/expense-budgets/${budget.id}` : "/api/expense-budgets", {
-        method: budget ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await saveKey.send(budget ? `/api/expense-budgets/${budget.id}` : "/api/expense-budgets", budget ? "PATCH" : "POST", {
           category: category.trim(),
           periodStart,
           periodEnd,
           amount: amountNum,
           currency,
           ...(budget ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
-        }),
-      });
+        });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save budget");

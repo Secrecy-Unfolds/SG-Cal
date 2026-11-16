@@ -5,6 +5,7 @@ import type { InvestorRow } from "@/lib/investors";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -18,6 +19,7 @@ export default function InvestorFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [name, setName] = useState(investor?.name ?? "");
   const [entityType, setEntityType] = useState(investor?.entity_type ?? "");
   const [contact, setContact] = useState(investor?.contact ?? "");
@@ -33,11 +35,7 @@ export default function InvestorFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(investor ? `/api/investors/${investor.id}` : "/api/investors", {
-        method: investor ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), entityType: entityType.trim(), contact: contact.trim() }),
-      });
+      const res = await saveKey.send(investor ? `/api/investors/${investor.id}` : "/api/investors", investor ? "PATCH" : "POST", { name: name.trim(), entityType: entityType.trim(), contact: contact.trim() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save investor");

@@ -6,6 +6,7 @@ import { createKpi, getDirectReportIds, getKpiPeriodById, isDirectReportOf, list
 import { sendMailInBackground } from "@/lib/mailer";
 import { kpiGoalSetEmail } from "@/lib/kpiEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -40,7 +41,9 @@ export async function GET(req: NextRequest) {
 
 // Setting a goal: Admin-level for anyone, or a manager for their own direct
 // report only, and only while the period is still open.
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("kpi", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -78,4 +81,4 @@ export async function POST(req: NextRequest) {
   sendMailInBackground({ to: recipients, subject, html });
 
   return NextResponse.json({ kpi }, { status: 201 });
-}
+});

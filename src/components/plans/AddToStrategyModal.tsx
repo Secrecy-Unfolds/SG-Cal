@@ -9,6 +9,7 @@ import { toMuscatDateInput } from "@/lib/time";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent [color-scheme:light] dark:[color-scheme:dark]";
@@ -31,6 +32,7 @@ export default function AddToStrategyModal({
   onClose: () => void;
   onDone: (newPlanId: number) => void;
 }) {
+  const saveKey = useSaveKey();
   const [strategies, setStrategies] = useState<StrategyTarget[] | null>(null);
   const [strategyId, setStrategyId] = useState<number | null>(null);
   const [milestoneId, setMilestoneId] = useState<number | null>(null);
@@ -91,11 +93,7 @@ export default function AddToStrategyModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/plans/${plan.id}/add-to-strategy`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ milestoneId, mode, startDate: mode === "duplicate" ? effectiveStart : null }),
-      });
+      const res = await saveKey.post(`/api/plans/${plan.id}/add-to-strategy`, { milestoneId, mode, startDate: mode === "duplicate" ? effectiveStart : null });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to add to strategy");

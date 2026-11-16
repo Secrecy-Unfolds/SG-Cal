@@ -6,6 +6,7 @@ import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisp
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -23,6 +24,7 @@ export default function DepartmentFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!department;
   const [name, setName] = useState(department?.name ?? "");
   const [description, setDescription] = useState(department?.description ?? "");
@@ -45,11 +47,7 @@ export default function DepartmentFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/org/departments/${department!.id}` : "/api/org/departments", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), description, managerId, directorId, moduleKeys }),
-      });
+      const res = await saveKey.send(isEdit ? `/api/org/departments/${department!.id}` : "/api/org/departments", isEdit ? "PUT" : "POST", { name: name.trim(), description, managerId, directorId, moduleKeys });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save");

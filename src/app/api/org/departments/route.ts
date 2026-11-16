@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { createDepartment, listDepartments, listDepartmentsPage } from "@/lib/org";
 import { isModuleKey, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -40,7 +41,9 @@ function parseDepartmentBody(body: any) {
 }
 
 // Admin-level only (confirmed): Admins and Super Admins manage the structure.
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("department", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -53,4 +56,4 @@ export async function POST(req: NextRequest) {
   const result = await createDepartment(input);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ department: result.department }, { status: 201 });
-}
+});

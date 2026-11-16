@@ -12,6 +12,7 @@ import {
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 export type ProductData = {
   id: number;
@@ -45,6 +46,7 @@ export default function ProductFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!product;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const originalPictureUrl = product?.picture_url ?? null;
@@ -136,10 +138,7 @@ export default function ProductFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/procurement/products/${product!.id}` : "/api/procurement/products", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await saveKey.send(isEdit ? `/api/procurement/products/${product!.id}` : "/api/procurement/products", isEdit ? "PUT" : "POST", {
           name: name.trim(),
           pictureUrl,
           description,
@@ -158,8 +157,7 @@ export default function ProductFormModal({
           status,
           preferenceRemarks,
           notificationsMuted,
-        }),
-      });
+        });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save product");

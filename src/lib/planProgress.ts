@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { computeStepProgress, type StepStatus } from "@/lib/planDisplay";
+import { isDoneStatus } from "@/lib/itemStatus";
 
 // "Compute live, don't store derived state" — same precedent as
 // depreciation/capital-needed/invoice-balances elsewhere in this app (see
@@ -46,7 +47,7 @@ export async function getPlanProgressForPlans(planIds: number[]): Promise<Record
     const steps = grouped.get(id) ?? [];
     result[id] = {
       total: steps.length,
-      done: steps.filter((s) => s.status === "done").length,
+      done: steps.filter((s) => isDoneStatus(s.status)).length,
       progress: computeStepProgress(steps),
     };
   }

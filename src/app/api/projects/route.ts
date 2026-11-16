@@ -5,6 +5,7 @@ import { listDepartmentsForUser } from "@/lib/org";
 import { createProject, listProjects, listProjectsForDepartments, listProjectsPage } from "@/lib/projects";
 import { isProjectStatus } from "@/lib/projectDisplay";
 import { parseProjectBody } from "@/lib/projectInput";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -48,7 +49,9 @@ export async function GET(req: NextRequest) {
 // Admin-level only for now (confirmed): Admins and Super Admins manage the
 // org structure; Project Heads editing their own project comes with the
 // visibility phase.
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("project", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -61,4 +64,4 @@ export async function POST(req: NextRequest) {
   const result = await createProject(parsed.input, session.uid);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ project: result.project }, { status: 201 });
-}
+});

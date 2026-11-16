@@ -24,6 +24,7 @@ import { formatDateOnly } from "@/lib/procurementDisplay";
 import { AnimatePresence } from "motion/react";
 import TabFade from "@/components/hud/TabFade";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 export default function PlanDetailClient({
   plan,
@@ -58,6 +59,7 @@ export default function PlanDetailClient({
   viewerUid: number;
   viewerSubordinateIds: number[];
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [showEditPlan, setShowEditPlan] = useState(false);
   const [showCreateStep, setShowCreateStep] = useState(false);
@@ -107,7 +109,7 @@ export default function PlanDetailClient({
     setDuplicating(true);
     setDuplicateError(null);
     try {
-      const res = await fetch(`/api/plans/${plan.id}/duplicate`, { method: "POST" });
+      const res = await saveKey.post(`/api/plans/${plan.id}/duplicate`, {});
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setDuplicateError(data.error ?? "Failed to duplicate");

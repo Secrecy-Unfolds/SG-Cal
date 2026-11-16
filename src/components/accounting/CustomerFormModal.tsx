@@ -5,6 +5,7 @@ import type { CustomerRow } from "@/lib/customers";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -18,6 +19,7 @@ export default function CustomerFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [name, setName] = useState(customer?.name ?? "");
   const [contact, setContact] = useState(customer?.contact ?? "");
   const [email, setEmail] = useState(customer?.email ?? "");
@@ -34,11 +36,7 @@ export default function CustomerFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(customer ? `/api/customers/${customer.id}` : "/api/customers", {
-        method: customer ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), contact: contact.trim(), email: email.trim(), address: address.trim() }),
-      });
+      const res = await saveKey.send(customer ? `/api/customers/${customer.id}` : "/api/customers", customer ? "PATCH" : "POST", { name: name.trim(), contact: contact.trim(), email: email.trim(), address: address.trim() });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save customer");

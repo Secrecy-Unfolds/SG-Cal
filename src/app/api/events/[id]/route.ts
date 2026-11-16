@@ -14,7 +14,8 @@ import {
   updateEvent,
   validateEventTiming,
 } from "@/lib/events";
-import { checkStatusChange, subordinateIdsFor } from "@/lib/itemStatusServer";
+import { checkStatusChange, notifyIfMeetingCancelled, subordinateIdsFor } from "@/lib/itemStatusServer";
+import { initialItemStatus } from "@/lib/itemStatus";
 import { findMissingUserIds, getEmailsByIds, isAdminLevel, MISSING_USER_ERROR } from "@/lib/users";
 import { addDeliverableDefs, parseDeliverableDefs } from "@/lib/planDeliverables";
 import { sendMailInBackground, getAllRecipientEmails } from "@/lib/mailer";
@@ -118,12 +119,18 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   // Status: missing means unchanged — except a task in Backlog that just got
   // an assignee moves to Pending, as it always has. A real change goes
   // through the one status rule (and a step's Done gate).
-  const status =
-    requestedStatus ??
-    (existing.status === "backlog" && type === "task" && assignment.assigneeId !== null ? "pending" : existing.status);
-  const statusCheck = await checkStatusChange({ uid: session.uid, role: session.role }, id, existing, status);
-  if (!statusCheck.ok) {
-    return NextResponse.json({ error: statusCheck.error, reason: statusCheck.reason }, { status: statusCheck.httpStatus });
+  // Switching a plain item between meeting and task restarts it on the new
+  // type's first status (the two have different lists, 0.5.0).
+  const typeChanged = type !== existing.type;
+  const status = typeChanged
+    ? initialItemStatus(type, assignment.assigneeId)
+    : requestedStatus ??
+      (existing.status === "backlog" && type === "task" && assignment.assigneeId !== null ? "pending" : existing.status);
+  if (!typeChanged) {
+    const statusCheck = await checkStatusChange({ uid: session.uid, role: session.role }, id, existing, status);
+    if (!statusCheck.ok) {
+      return NextResponse.json({ error: statusCheck.error, reason: statusCheck.reason }, { status: statusCheck.httpStatus });
+    }
   }
 
   // Checked before the first write (0.4.64) — see POST /api/events.
@@ -165,6 +172,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     recipients = await getAllRecipientEmails("calendar");
   }
 
+  // Cancelled in this edit: attendees get the "cancelled" email instead of
+  // the "updated" one (0.4.82).
+  if (await notifyIfMeetingCancelled(existing, id, session.username)) return NextResponse.json({ event });
   const { subject, html } = eventUpdatedEmail(event, session.username);
   sendMailInBackground({ to: recipients, subject, html });
 

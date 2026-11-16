@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { KpiPeriodKind, KpiPeriodRow } from "@/lib/kpi";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 px-3 py-2 text-sm";
@@ -20,6 +21,7 @@ export default function KpiPeriodsPanel({
   // different `kind` — rather than a near-duplicate file.
   kind?: KpiPeriodKind;
 }) {
+  const saveKey = useSaveKey();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -45,11 +47,7 @@ export default function KpiPeriodsPanel({
     setError(null);
     let res: Response;
     try {
-      res = await fetch("/api/kpi-periods", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, startDate, endDate, kind }),
-      });
+      res = await saveKey.post("/api/kpi-periods", { name, startDate, endDate, kind });
     } catch {
       setError("Network error — check your connection and try again.");
       return;

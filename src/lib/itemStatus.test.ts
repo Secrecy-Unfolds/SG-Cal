@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { ITEM_STATUSES, canFillWork, isFinishedStatus, statusChoicesFor, type ItemStatus, type StatusItem } from "@/lib/itemStatus";
+import {
+  ITEM_STATUSES,
+  MEETING_STATUS_LIST,
+  TASK_STATUS_LIST,
+  canEditMinutesInStatus,
+  canFillWork,
+  doneStatusFor,
+  isDoneStatus,
+  isDroppedStatus,
+  isFinishedStatus,
+  isStatusForType,
+  statusChoicesFor,
+  type ItemStatus,
+  type StatusItem,
+} from "@/lib/itemStatus";
 
 const ADMIN = { uid: 1, isAdmin: true };
 const MANAGER = { uid: 2, isAdmin: false };
@@ -26,12 +40,12 @@ const UNFINISHED = ["backlog", "pending", "in_progress", "review_needed", "block
 
 describe("statusChoicesFor — tasks", () => {
   it("lets an Admin set any status", () => {
-    expect(statusChoicesFor(ADMIN, task("done"), none)).toEqual(ITEM_STATUSES);
+    expect(statusChoicesFor(ADMIN, task("done"), none)).toEqual(TASK_STATUS_LIST);
   });
 
   it("lets the assignee's manager set any status, including Done and reopening", () => {
-    expect(statusChoicesFor(MANAGER, task("review_needed"), managersTeam)).toEqual(ITEM_STATUSES);
-    expect(statusChoicesFor(MANAGER, task("done"), managersTeam)).toEqual(ITEM_STATUSES);
+    expect(statusChoicesFor(MANAGER, task("review_needed"), managersTeam)).toEqual(TASK_STATUS_LIST);
+    expect(statusChoicesFor(MANAGER, task("done"), managersTeam)).toEqual(TASK_STATUS_LIST);
   });
 
   it("lets the assignee work up to Review Needed / Blocked but not finish", () => {
@@ -57,9 +71,14 @@ describe("statusChoicesFor — tasks", () => {
 });
 
 describe("statusChoicesFor — meetings", () => {
-  it("lets the organizer and attendees set any status", () => {
-    expect(statusChoicesFor(MANAGER, meeting(), none)).toEqual(ITEM_STATUSES);
-    expect(statusChoicesFor(ASSIGNEE, meeting("done"), none)).toEqual(ITEM_STATUSES);
+  it("lets the organizer and attendees set any meeting status", () => {
+    expect(statusChoicesFor(MANAGER, meeting(), none)).toEqual(MEETING_STATUS_LIST);
+    expect(statusChoicesFor(ASSIGNEE, meeting("attended"), none)).toEqual(MEETING_STATUS_LIST);
+  });
+
+  it("only ever offers a meeting its own four statuses — Admins included", () => {
+    expect(MEETING_STATUS_LIST).toEqual(["pending", "attending", "attended", "cancelled"]);
+    expect(statusChoicesFor(ADMIN, meeting(), none)).toEqual(MEETING_STATUS_LIST);
   });
 
   it("gives someone not invited nothing", () => {
@@ -68,8 +87,30 @@ describe("statusChoicesFor — meetings", () => {
 });
 
 describe("isFinishedStatus", () => {
-  it("is Done, Skipped and N/A only", () => {
-    expect(ITEM_STATUSES.filter(isFinishedStatus)).toEqual(["done", "skipped", "na"]);
+  it("is Done/Skipped/N/A for a task and Attended/Cancelled for a meeting", () => {
+    expect(ITEM_STATUSES.filter(isFinishedStatus)).toEqual(["done", "skipped", "na", "attended", "cancelled"]);
+  });
+});
+
+describe("a meeting's statuses vs a task's", () => {
+  it("keeps the two lists apart", () => {
+    expect(isStatusForType("attending", "meeting")).toBe(true);
+    expect(isStatusForType("attending", "task")).toBe(false);
+    expect(isStatusForType("review_needed", "meeting")).toBe(false);
+    expect(isStatusForType("pending", "meeting")).toBe(true);
+    expect(isStatusForType("pending", "task")).toBe(true);
+  });
+
+  it("treats Attended as a meeting's Done and Cancelled as dropped", () => {
+    expect(doneStatusFor("meeting")).toBe("attended");
+    expect(doneStatusFor("task")).toBe("done");
+    expect(isDoneStatus("attended")).toBe(true);
+    expect(isDroppedStatus("cancelled")).toBe(true);
+    expect(isDoneStatus("cancelled")).toBe(false);
+  });
+
+  it("opens the minutes only while Attending Now or Attended", () => {
+    expect(MEETING_STATUS_LIST.filter(canEditMinutesInStatus)).toEqual(["attending", "attended"]);
   });
 });
 

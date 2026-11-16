@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getEventById, getEventWork } from "@/lib/events";
 import { upsertMinutesOfMeeting } from "@/lib/planMinutesOfMeeting";
-import { canFillWork, fillWorkDeniedMessage } from "@/lib/itemStatus";
+import { canEditMinutesInStatus, canFillWork, fillWorkDeniedMessage } from "@/lib/itemStatus";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -30,6 +30,13 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
   if (!canFillWork({ uid: session.uid, isAdmin: isAdminLevel(session.role) }, event)) {
     return NextResponse.json({ error: fillWorkDeniedMessage("meeting") }, { status: 403 });
+  }
+  // Only while it's happening or after (the user, 0.5.0).
+  if (!canEditMinutesInStatus(event.status)) {
+    return NextResponse.json(
+      { error: "Minutes of Meeting can only be filled while the meeting is Attending Now or Attended" },
+      { status: 400 }
+    );
   }
 
   const body = await req.json().catch(() => null);

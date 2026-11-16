@@ -9,6 +9,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 import type { PaginatedResult } from "@/lib/pagination";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent dark:[color-scheme:dark]";
@@ -26,6 +27,7 @@ export default function PublicHolidaysClient({
   initial: PaginatedResult<PublicHoliday>;
   readOnly?: boolean;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [name, setName] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -62,11 +64,7 @@ export default function PublicHolidaysClient({
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/hr/holidays", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), fromDate, toDate: toDate || null }),
-      });
+      const res = await saveKey.post("/api/hr/holidays", { name: name.trim(), fromDate, toDate: toDate || null });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to add holiday");

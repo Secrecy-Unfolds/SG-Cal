@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { createStage, getMilestoneById } from "@/lib/planMilestones";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,9 @@ function parseId(idParam: string): number | null {
 // a 4th plan type (see db/schema.sql's comment on `plans`). Created here
 // rather than through POST /api/plans since it needs its milestone
 // context, not a free-standing plan_type choice.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("stage", async (req: NextRequest, { params }: { params: { id: string } }) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -46,4 +49,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ id: result.id }, { status: 201 });
-}
+});

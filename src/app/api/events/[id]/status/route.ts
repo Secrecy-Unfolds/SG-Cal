@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getEventById, isTaskStatus, setEventStatus } from "@/lib/events";
-import { checkStatusChange } from "@/lib/itemStatusServer";
+import { checkStatusChange, notifyIfMeetingCancelled } from "@/lib/itemStatusServer";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -35,6 +35,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!(await setEventStatus(id, body.status, session.uid))) {
     return NextResponse.json({ error: goneMessage("event") }, { status: 404 });
   }
+  await notifyIfMeetingCancelled(existing, id, session.username);
   const event = await getEventById(id);
   if (!event) return NextResponse.json({ error: goneMessage("event") }, { status: 404 });
   return NextResponse.json({ event });

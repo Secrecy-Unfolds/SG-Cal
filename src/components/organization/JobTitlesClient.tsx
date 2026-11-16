@@ -8,6 +8,7 @@ import { isStructureControlled, type JobTitleRow } from "@/lib/orgDisplay";
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -21,6 +22,7 @@ function TitleFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!title;
   const [name, setName] = useState(title?.name ?? "");
   const [level, setLevel] = useState(String(title?.level ?? 8));
@@ -37,11 +39,7 @@ function TitleFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/org/job-titles/${title!.id}` : "/api/org/job-titles", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), level: Number(level), qualifiedByDepartment: qualified }),
-      });
+      const res = await saveKey.send(isEdit ? `/api/org/job-titles/${title!.id}` : "/api/org/job-titles", isEdit ? "PUT" : "POST", { name: name.trim(), level: Number(level), qualifiedByDepartment: qualified });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save");

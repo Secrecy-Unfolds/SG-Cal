@@ -5,6 +5,9 @@ import {
   ITEM_STATUS_LABELS,
   ITEM_STATUS_BADGE_CLASS,
   isItemStatus,
+  isDoneStatus,
+  isDroppedStatus,
+  isFinishedStatus,
   type ItemStatus,
 } from "@/lib/itemStatus";
 
@@ -70,7 +73,8 @@ export type StepStub = { status: StepStatus };
 export function prerequisitesSatisfied(
   prerequisiteSteps: StepStub[]
 ): boolean {
-  return prerequisiteSteps.every((s) => s.status === "done" || s.status === "skipped" || s.status === "na");
+  // Done/Skipped/N/A for a task, Attended/Cancelled for a meeting (0.5.0).
+  return prerequisiteSteps.every((s) => isFinishedStatus(s.status));
 }
 
 // Live progress over one plan's/stage's own steps (or, pooled, over every
@@ -82,11 +86,12 @@ export function prerequisitesSatisfied(
 // work product is worth more than a plain checkbox.
 export function computeStepProgress(steps: { status: StepStatus; requires_deliverable: boolean }[]): number {
   const weight = (s: { requires_deliverable: boolean }) => (s.requires_deliverable ? 2 : 1);
-  const counted = steps.filter((s) => s.status !== "skipped" && s.status !== "na");
+  // Dropped (Skipped/N/A/Cancelled) is left out; done = Done or Attended (0.5.0).
+  const counted = steps.filter((s) => !isDroppedStatus(s.status));
   // No steps at all, or every step ended up skipped/na (nothing left that
   // could count as "done") — 0%, not a misleading 100%.
   if (counted.length === 0) return 0;
   const totalWeight = counted.reduce((sum, s) => sum + weight(s), 0);
-  const doneWeight = counted.filter((s) => s.status === "done").reduce((sum, s) => sum + weight(s), 0);
+  const doneWeight = counted.filter((s) => isDoneStatus(s.status)).reduce((sum, s) => sum + weight(s), 0);
   return Math.round((doneWeight / totalWeight) * 100);
 }

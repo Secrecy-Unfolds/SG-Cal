@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const OTHER = "__other__";
 
@@ -21,6 +22,7 @@ export default function CurrencySelect({
   className?: string;
   disabled?: boolean;
 }) {
+  const saveKey = useSaveKey();
   const [currencies, setCurrencies] = useState<string[]>([]);
   const [addingOther, setAddingOther] = useState(false);
   const [otherValue, setOtherValue] = useState("");
@@ -53,11 +55,7 @@ export default function CurrencySelect({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch("/api/currencies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
-      });
+      const res = await saveKey.post("/api/currencies", { code });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to add currency");

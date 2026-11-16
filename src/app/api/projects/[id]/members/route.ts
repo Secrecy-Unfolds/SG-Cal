@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addProjectMember } from "@/lib/projects";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
 // Adds someone directly to the Project (no Team).
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("project-member", async (req: NextRequest, { params }: { params: { id: string } }) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -23,4 +26,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const result = await addProjectMember(projectId, userId);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ ok: true }, { status: 201 });
-}
+});

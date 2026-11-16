@@ -8,6 +8,7 @@ import type { TeamRow } from "@/lib/projectDisplay";
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -31,6 +32,7 @@ function TeamFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const saveKey = useSaveKey();
   const isEdit = !!team;
   const [projectId, setProjectId] = useState<number | null>(team?.project_id ?? fixedProjectId ?? null);
   const [name, setName] = useState(team?.name ?? "");
@@ -55,11 +57,7 @@ function TeamFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(isEdit ? `/api/teams/${team!.id}` : "/api/teams", {
-        method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isEdit ? { name: name.trim(), teamLeadId } : { projectId, name: name.trim(), teamLeadId }),
-      });
+      const res = await saveKey.send(isEdit ? `/api/teams/${team!.id}` : "/api/teams", isEdit ? "PUT" : "POST", isEdit ? { name: name.trim(), teamLeadId } : { projectId, name: name.trim(), teamLeadId });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save");
@@ -235,6 +233,7 @@ export default function TeamsManager({
   // edit/delete team, no add/remove member.
   isAdmin: boolean;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<TeamRow | null>(null);
@@ -251,11 +250,7 @@ export default function TeamsManager({
   async function addMember(teamId: number, userId: number): Promise<string | null> {
     let res: Response;
     try {
-      res = await fetch(`/api/teams/${teamId}/members`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId }),
-      });
+      res = await saveKey.post(`/api/teams/${teamId}/members`, { userId });
     } catch {
       return "Network error — check your connection and try again.";
     }

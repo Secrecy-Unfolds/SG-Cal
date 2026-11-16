@@ -252,6 +252,8 @@ export default function CalendarView({
                         )} ${
                           ev.type === "task"
                             ? `${TASK_STATUS_BADGE_CLASS[ev.status]} hover:opacity-80`
+                            : ev.status === "cancelled"
+                            ? `${TASK_STATUS_BADGE_CLASS.cancelled} line-through hover:opacity-80`
                             : ev.is_tentative
                             ? "border border-dashed border-violet-500/50 text-violet-700 dark:text-violet-300 hover:bg-violet-500/10"
                             : "bg-accent/10 dark:bg-accent/20 text-accent dark:text-blue-300 hover:bg-accent/20 dark:hover:bg-accent/30"

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addCurrency, listCurrencies } from "@/lib/currencies";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,9 @@ export async function GET() {
 // Adds a new currency code to the shared list — reachable from any
 // currency dropdown's "Other" option app-wide. Gated the same as the
 // Admin-level pages those dropdowns live on, not tied to any one module.
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("currency", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -32,4 +35,4 @@ export async function POST(req: NextRequest) {
 
   const currencies = await addCurrency(code);
   return NextResponse.json({ currencies }, { status: 201 });
-}
+});

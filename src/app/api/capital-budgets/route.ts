@@ -6,6 +6,7 @@ import { createCapitalBudget, listCapitalBudgetsPage } from "@/lib/capitalBudget
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ budgets: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("capital-budget", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -66,4 +69,4 @@ export async function POST(req: NextRequest) {
     teamId,
   });
   return NextResponse.json({ budget }, { status: 201 });
-}
+});

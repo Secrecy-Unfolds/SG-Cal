@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import { muscatInputToUTC, toMuscatDateInput, toMuscatTimeInput } from "@/lib/time";
 import type { TaskStatus, EventWorkView } from "@/lib/eventDisplay";
-import { initialItemStatus, statusChoicesFor, statusDeniedMessage, type StatusItem } from "@/lib/itemStatus";
+import { ITEM_STATUS_LABELS, initialItemStatus, statusChoicesFor, statusDeniedMessage, type StatusItem } from "@/lib/itemStatus";
 import type { DeliverableDefRow } from "@/lib/planDeliverablesDisplay";
 import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
 import type { StepRow } from "@/lib/planSteps";
@@ -14,7 +14,7 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
-import { newSaveKey } from "@/lib/saveKey";
+import { SAVE_KEY_HEADER, newSaveKey } from "@/lib/saveKey";
 
 export type EventType = "meeting" | "task";
 
@@ -130,7 +130,10 @@ export default function ItemFormModal({
     : null;
   // A Strategy step, whether opened from its plan or from the calendar.
   const isStepItem = inPlan || !!work?.step;
-  const [saveKey] = useState(newSaveKey);
+  // One key per opened form: a new calendar item sends it as `clientKey`
+  // (0.4.70); a new plan step as the save-key header (0.4.83, withSaveKey on
+  // POST /api/plans/steps). Replaced after a "may already have been saved".
+  const [saveKey, setSaveKey] = useState(newSaveKey);
 
   const initialStart = existing ? new Date(existing.start_at) : defaultDate ?? new Date();
   const initialEnd = existing?.end_at ? new Date(existing.end_at) : null;
@@ -191,7 +194,10 @@ export default function ItemFormModal({
     created_by: viewer.uid,
     attendees,
   };
-  const statusChoices = statusChoicesFor(viewer, statusItem, subordinateIds);
+  // Switching an existing plain item to the other type restarts its status
+  // on that type's list (the server does this) — nothing to pick meanwhile.
+  const typeSwitched = !!existing && existing.type !== type;
+  const statusChoices = typeSwitched ? [] : statusChoicesFor(viewer, statusItem, subordinateIds);
 
   useEffect(() => {
     fetch("/api/users/basic")
@@ -218,10 +224,13 @@ export default function ItemFormModal({
     setAttendees((prev) => prev.filter((a) => a.id !== userId));
   }
 
+  // A meeting and a task have different status lists (0.5.0), so switching
+  // type restarts the status — the server does the same on edit.
   function selectType(next: EventType) {
+    if (next === type) return;
     setType(next);
     if (next === "task") setIsTentative(false);
-    if (!isEdit) setStatus(initialItemStatus(next, next === "task" ? assigneeId : null));
+    setStatus(initialItemStatus(next, next === "task" ? assigneeId : null));
   }
 
   function toggleTentative(checked: boolean) {
@@ -286,7 +295,7 @@ export default function ItemFormModal({
       const res = inPlan
         ? await fetchWithTimeout(step ? `/api/plans/steps/${step.id}` : "/api/plans/steps", {
             method: step ? "PUT" : "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...(step ? {} : { [SAVE_KEY_HEADER]: saveKey }) },
             body: JSON.stringify({
               planId: plan!.planId,
               stepType: type,
@@ -318,6 +327,7 @@ export default function ItemFormModal({
           });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (data.saveUncertain) setSaveKey(newSaveKey());
         setError(data.error ?? "Failed to save");
         return;
       }
@@ -462,7 +472,7 @@ export default function ItemFormModal({
             ? "This shows on every day in the range on the calendar, and in each of those days’ digest emails. No fixed time means no reminder emails for this one."
             : isTask
             ? "A reminder email goes out 3 hours before the due time, and once if it's still not done after it."
-            : "A reminder email goes out 1 hour before it starts, and once if it hasn't been marked Done after it ends."}
+            : "A reminder email goes out 1 hour before it starts, and once if it hasn't been marked Attended or Cancelled after it ends."}
         </p>
 
         {!isTask && (
@@ -615,11 +625,16 @@ export default function ItemFormModal({
           <div className="space-y-1">
             <label className="text-sm font-medium">Status</label>
             <StatusButtons
+              type={type}
               value={status}
               choices={statusChoices}
               onPick={setStatus}
               deniedTitle={(s) => statusDeniedMessage(statusItem, s)}
-              readOnlyNote="You can't change this status."
+              readOnlyNote={
+                typeSwitched
+                  ? `Changing it to a ${type} restarts it at ${ITEM_STATUS_LABELS[status]}.`
+                  : "You can't change this status."
+              }
             />
           </div>
         )}

@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { queryEvents, type EventRow } from "@/lib/events";
 import type { StepReminder } from "@/lib/planSteps";
+import { FINISHED_STATUS_SQL } from "@/lib/itemStatus";
 
 // One reminder sweep for every meeting and task — plain Calendar items and
 // Strategy steps alike (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy",
@@ -16,7 +17,8 @@ import type { StepReminder } from "@/lib/planSteps";
 //   has ended (or started, if it has no end time) with attendees — while
 //   still unfinished. Plain items already past due when this shipped were
 //   marked reminded by the migration: only items due after it get one.
-// Finished items (Done/Skipped/N/A) get neither; Blocked still does.
+// Finished items (Done/Skipped/N/A; a meeting's Attended/Cancelled) get
+// neither; Blocked still does.
 // Tentative meetings have no fixed time, so they never qualify.
 
 export type ItemReminder = {
@@ -25,7 +27,7 @@ export type ItemReminder = {
   step: { plan_name: string } | null;
 };
 
-const UNFINISHED = `e.status NOT IN ('done', 'skipped', 'na')`;
+const UNFINISHED = `e.status NOT IN ${FINISHED_STATUS_SQL}`;
 const HAS_ATTENDEES = `EXISTS (SELECT 1 FROM event_attendees ea WHERE ea.event_id = e.id)`;
 
 export async function listItemsNeedingUpcomingReminder(): Promise<ItemReminder[]> {

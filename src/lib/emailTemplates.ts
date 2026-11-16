@@ -11,11 +11,13 @@ const TENTATIVE_BG = "#ede9fe";
 
 function typeLabel(e: EventRow): string {
   if (e.type === "task") return "Task";
+  if (e.status === "cancelled") return "Cancelled meeting";
   return e.is_tentative ? "Tentative meeting" : "Meeting";
 }
 
 function cardAccentColor(e: EventRow): string {
   if (e.type === "task") return TASK_COLOR;
+  if (e.status === "cancelled") return "#9ca3af";
   return e.is_tentative ? TENTATIVE_COLOR : MEETING_COLOR;
 }
 
@@ -119,6 +121,22 @@ export function eventCanceledEmail(e: EventRow, who: string): { subject: string;
   };
 }
 
+// A meeting set to Cancelled (0.4.82) — unlike eventCanceledEmail (the
+// meeting was deleted), it stays on the calendar, marked Cancelled.
+export function meetingCancelledEmail(e: EventRow, who: string): { subject: string; html: string } {
+  const whoSafe = escapeHtml(who);
+  return {
+    subject: `Cancelled: ${e.title}`,
+    html: wrap(
+      `${whoSafe} cancelled "${e.title}"`,
+      "Meeting cancelled",
+      introText(
+        `${whoSafe} cancelled this meeting — it won't take place. It stays on the calendar, marked Cancelled. It was scheduled for:`
+      ) + eventCard(e)
+    ),
+  };
+}
+
 export function saturdayDigestEmail(
   events: EventRow[],
   windowDays: number
@@ -171,11 +189,11 @@ export function itemOverdueEmail(e: EventRow): { subject: string; html: string }
     subject: `Overdue: ${e.title}`,
     html: wrap(
       `"${e.title}" is overdue`,
-      isTask ? "Task overdue" : "Meeting not marked done",
+      isTask ? "Task overdue" : "Meeting not marked attended",
       introText(
         isTask
           ? "This task is past its due time and still isn't done:"
-          : "This meeting is over but hasn't been marked Done yet — fill in its minutes if it needs them, then mark it Done:"
+          : "This meeting is over but hasn't been marked Attended or Cancelled yet — fill in its minutes if it needs them, then mark it Attended:"
       ) + eventCard(e)
     ),
   };

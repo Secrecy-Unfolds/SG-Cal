@@ -11,6 +11,8 @@ import { SAVE_KEY_HEADER, SAVE_UNCERTAIN_ERROR, parseSaveKey } from "@/lib/saveK
 //     key — atomic), the route runs, and its 2xx reply is stored;
 //   - the same key again, reply on record: that stored reply is sent back
 //     (status 200) — nothing is created, no emails go out a second time;
+//   - the same key again for another form type, another URL (a different
+//     parent record) or another user: 409 with SAVE_UNCERTAIN_ERROR;
 //   - the same key again but with different form contents (the user changed
 //     something after the first attempt failed to answer): 409 with
 //     SAVE_UNCERTAIN_ERROR — replaying the first reply would report the old
@@ -91,6 +93,9 @@ export function withSaveKey<C = unknown>(
     const bodyHash = createHash("sha256")
       .update(await req.clone().text())
       .digest("hex");
-    return runOnce(key, session.uid, scope, bodyHash, () => handler(req, ctx));
+    // The URL is part of the scope (0.4.81): a nested create (a goods
+    // receipt under purchase order 12, a payout under investment 3) only
+    // replays for the same parent record, never another one's reply.
+    return runOnce(key, session.uid, `${scope} ${req.nextUrl.pathname}`, bodyHash, () => handler(req, ctx));
   };
 }

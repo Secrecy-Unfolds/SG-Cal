@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import type { StepRow } from "@/lib/planSteps";
 import {
-  STEP_STATUSES,
   STEP_STATUS_LABELS,
   STEP_STATUS_BADGE_CLASS,
   prerequisitesSatisfied,
@@ -13,7 +12,7 @@ import {
 } from "@/lib/planDisplay";
 import { isDeliverableGateSatisfied } from "@/lib/planDeliverablesDisplay";
 import { formatMuscatDateTime } from "@/lib/time";
-import { statusDeniedMessage } from "@/lib/itemStatus";
+import { canEditMinutesInStatus, doneStatusFor, isDoneStatus, statusDeniedMessage, statusesFor } from "@/lib/itemStatus";
 import DeliverableUploadWidget from "@/components/plans/DeliverableUploadWidget";
 import MinutesOfMeetingForm from "@/components/plans/MinutesOfMeetingForm";
 
@@ -54,7 +53,7 @@ export default function StepCard({
   // — only used to disable/explain Done up front; the server decides.
   const deliverableIncomplete = !isDeliverableGateSatisfied({ ...step, type: step.step_type });
   const doneDisabledReason =
-    step.status === "done"
+    isDoneStatus(step.status)
       ? null
       : prerequisiteUnmet
       ? "Waiting on a prerequisite step"
@@ -63,7 +62,11 @@ export default function StepCard({
       : null;
 
   const hasDeliverableSection = step.requires_deliverable && step.deliverable_defs.length > 0;
-  const hasMomSection = step.step_type === "meeting";
+  // A meeting's minutes open only while it's Attending Now or Attended (0.5.0).
+  const isMeeting = step.step_type === "meeting";
+  const minutesOpen = isMeeting && canEditMinutesInStatus(step.status);
+  const hasMomSection = minutesOpen;
+  const doneStatus = doneStatusFor(step.step_type);
 
   async function handleStatusClick(status: StepStatus) {
     if (status === step.status) return;
@@ -126,9 +129,9 @@ export default function StepCard({
 
       {(statusChoices.length > 0 || canFill) && (
         <div className="flex flex-wrap items-center gap-1.5 mt-2">
-          {statusChoices.length > 0 && STEP_STATUSES.map((s) => {
+          {statusChoices.length > 0 && statusesFor(step.step_type).map((s) => {
             const notAllowed = !statusChoices.includes(s);
-            const gated = s === "done" && doneDisabledReason !== null;
+            const gated = s === doneStatus && doneDisabledReason !== null;
             const disabled = notAllowed || gated;
             const reason = notAllowed
               ? statusDeniedMessage(
@@ -168,6 +171,11 @@ export default function StepCard({
         </div>
       )}
       {statusError && <p className="text-xs text-red-600 dark:text-red-400 mt-1.5">{statusError}</p>}
+      {canFill && isMeeting && !minutesOpen && (
+        <p className="text-xs text-black/40 dark:text-white/40 mt-1.5">
+          Minutes of Meeting can be written once it&rsquo;s Attending Now or Attended.
+        </p>
+      )}
 
       {canFill && expanded && (
         <div className="mt-3 space-y-2 border-t border-black/5 dark:border-white/10 pt-3">

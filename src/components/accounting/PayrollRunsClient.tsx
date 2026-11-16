@@ -9,6 +9,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 import BusyLabel from "@/components/hud/BusyLabel";
 import ConfirmModal from "@/components/ConfirmModal";
 import { AnimatePresence } from "motion/react";
+import { useSaveKey } from "@/components/useSaveKey";
 
 function currentMonthInput(): string {
   const now = new Date();
@@ -27,6 +28,7 @@ export default function PayrollRunsClient({
   initial: PaginatedResult<PayrollRunRow>;
   isAdmin: boolean;
 }) {
+  const saveKey = useSaveKey();
   const router = useAppRouter();
   const [month, setMonth] = useState(currentMonthInput());
   const [running, setRunning] = useState(false);
@@ -60,11 +62,7 @@ export default function PayrollRunsClient({
     setSuccessMessage(null);
     try {
       const runMonth = `${month}-01`;
-      const res = await fetch("/api/accounting/payroll-runs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ runMonth }),
-      });
+      const res = await saveKey.post("/api/accounting/payroll-runs", { runMonth });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to run payroll");

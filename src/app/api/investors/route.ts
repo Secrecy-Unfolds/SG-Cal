@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createInvestor, listInvestors } from "@/lib/investors";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ investors: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey (0.4.83): a retry from the same form after a lost reply gets the
+// first reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("investor", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -37,4 +40,4 @@ export async function POST(req: NextRequest) {
 
   const investor = await createInvestor({ name, contact, entityType });
   return NextResponse.json({ investor }, { status: 201 });
-}
+});

@@ -89,3 +89,20 @@ describe("prerequisitesSatisfied", () => {
     expect(prerequisitesSatisfied([{ status: "blocked" }])).toBe(false);
   });
 });
+
+describe("meeting steps (0.5.0)", () => {
+  it("count Attended as done and leave Cancelled out", () => {
+    expect(
+      computeStepProgress([
+        { status: "attended", requires_deliverable: false },
+        { status: "pending", requires_deliverable: false },
+        { status: "cancelled", requires_deliverable: false },
+      ])
+    ).toBe(50);
+  });
+
+  it("satisfy a prerequisite once Attended or Cancelled, not while Attending Now", () => {
+    expect(prerequisitesSatisfied([{ status: "attended" }, { status: "cancelled" }])).toBe(true);
+    expect(prerequisitesSatisfied([{ status: "attending" }])).toBe(false);
+  });
+});

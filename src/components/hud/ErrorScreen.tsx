@@ -6,6 +6,7 @@ import { useAppRouter } from "@/components/useAppRouter";
 import { TriangleAlert } from "lucide-react";
 import RadarBackground from "@/components/hud/RadarBackground";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 type ReportState = "idle" | "open" | "sending" | "sent" | "failed";
 
@@ -18,23 +19,20 @@ export default function ErrorScreen({
   error: { message: string; digest?: string };
   reset: () => void;
 }) {
+  const saveKey = useSaveKey();
   const [reportState, setReportState] = useState<ReportState>("idle");
   const [userMessage, setUserMessage] = useState("");
 
   async function sendReport() {
     setReportState("sending");
     try {
-      const res = await fetch("/api/error-reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await saveKey.post("/api/error-reports", {
           errorMessage: error.message,
           errorDigest: error.digest ?? null,
           path: window.location.pathname,
           userAgent: navigator.userAgent,
           userMessage: userMessage.trim() || null,
-        }),
-      });
+        });
       setReportState(res.ok ? "sent" : "failed");
     } catch {
       setReportState("failed");
