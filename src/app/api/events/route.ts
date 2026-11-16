@@ -14,6 +14,9 @@ import {
 import { findMissingUserIds, getEmailsByIds, MISSING_USER_ERROR } from "@/lib/users";
 import { sendMailInBackground, getAllRecipientEmails } from "@/lib/mailer";
 import { eventCreatedEmail } from "@/lib/emailTemplates";
+import { initialItemStatus } from "@/lib/itemStatus";
+import { checkStatusChange } from "@/lib/itemStatusServer";
+import { parseDeliverableDefs } from "@/lib/planDeliverables";
 
 export const runtime = "nodejs";
 
@@ -64,6 +67,9 @@ export async function POST(req: NextRequest) {
   const requestedAttendeeIds: number[] = Array.isArray(body?.attendeeIds)
     ? body.attendeeIds.filter((id: unknown): id is number => typeof id === "number")
     : [];
+  // What Done waits for (0.4.74): a task's deliverables, a meeting's minutes.
+  const requiresDeliverable = body?.requiresDeliverable === true;
+  const deliverableDefs = parseDeliverableDefs(body?.deliverableDefs);
 
   if (!title || !startAtStr) {
     return NextResponse.json({ error: "title and startAt are required" }, { status: 400 });
@@ -84,10 +90,30 @@ export async function POST(req: NextRequest) {
     actorUid: session.uid,
     actorRole: session.role,
     requestedAssigneeId,
-    requestedStatus,
   });
   if (!assignment.ok) {
     return NextResponse.json({ error: assignment.error }, { status: assignment.httpStatus });
+  }
+
+  // A new item starts in Backlog/Pending (lib/itemStatus.ts); starting it on
+  // anything else is checked like any status change — e.g. a plain user
+  // can't create their own task already Done.
+  const initialStatus = initialItemStatus(type, assignment.assigneeId);
+  const status = requestedStatus ?? initialStatus;
+  const statusCheck = await checkStatusChange(
+    { uid: session.uid, role: session.role },
+    null,
+    {
+      type,
+      status: initialStatus,
+      assignee_id: assignment.assigneeId,
+      created_by: session.uid,
+      attendees: requestedAttendeeIds.map((id) => ({ id })),
+    },
+    status
+  );
+  if (!statusCheck.ok) {
+    return NextResponse.json({ error: statusCheck.error }, { status: statusCheck.httpStatus });
   }
 
   // Checked before the first write (0.4.64) — a stale picker's deleted user
@@ -114,9 +140,11 @@ export async function POST(req: NextRequest) {
     endAt,
     createdBy: session.uid,
     assigneeId: assignment.assigneeId,
-    status: assignment.status,
+    status,
     attendeeIds: requestedAttendeeIds,
     clientKey,
+    requiresDeliverable,
+    deliverableDefs,
   });
   if (!result) {
     return NextResponse.json({ error: "This save key belongs to another event — reload the page and try again" }, { status: 409 });

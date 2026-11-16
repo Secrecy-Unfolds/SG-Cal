@@ -1,6 +1,6 @@
 "use client";
 
-import { EventItem, EventType } from "@/components/EventModal";
+import type { EventItem, EventType } from "@/components/ItemFormModal";
 import { eventBadgeClass, eventGlowClass, eventTypeLabel, formatEventWhen } from "@/lib/eventDisplay";
 import { formatMuscat } from "@/lib/time";
 import ModalShell from "@/components/ModalShell";

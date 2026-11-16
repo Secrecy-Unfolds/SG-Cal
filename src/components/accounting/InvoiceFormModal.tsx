@@ -11,6 +11,7 @@ import TeamProjectPicker, { type TeamProjectValue } from "@/components/organizat
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -42,6 +43,7 @@ export default function InvoiceFormModal({
   const [date, setDate] = useState(invoice?.date ?? toMuscatDateInput(new Date()));
   const [dueDate, setDueDate] = useState(invoice?.due_date ?? "");
   const [lines, setLines] = useState<DraftLine[]>(toDraftLines(lineItems));
+  const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
@@ -82,18 +84,20 @@ export default function InvoiceFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(invoice ? `/api/invoices/${invoice.id}` : "/api/invoices", {
-        method: invoice ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerId: Number(customerId),
-          currency,
-          date,
-          dueDate: dueDate || null,
-          lineItems: parsedLines,
-          ...(invoice ? {} : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
-        }),
-      });
+      const fields = { customerId: Number(customerId), currency, date, dueDate: dueDate || null, lineItems: parsedLines };
+      // A new invoice goes out with this form's save key, so a retry after a
+      // lost reply doesn't create it twice; an edit is safe to repeat as is.
+      const res = invoice
+        ? await fetch(`/api/invoices/${invoice.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(fields),
+          })
+        : await saveKey.post("/api/invoices", {
+            ...fields,
+            projectId: teamProject.projectId,
+            teamId: teamProject.teamId,
+          });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save invoice");

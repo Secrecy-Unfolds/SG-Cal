@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
-import EventModal, { EventItem, EventType } from "@/components/EventModal";
+import { useSearchParams } from "next/navigation";
+import ItemFormModal, { type EventItem, type EventType } from "@/components/ItemFormModal";
+import CalendarPeopleFilter from "@/components/CalendarPeopleFilter";
+import { matchesPeopleFilter, parsePeopleParam, type FilterPerson } from "@/lib/calendarFilter";
 import EventViewModal from "@/components/EventViewModal";
 import DayEventsModal from "@/components/DayEventsModal";
 import { eachMuscatDateKeyInRange, toMuscatDateInput } from "@/lib/time";
@@ -12,6 +15,7 @@ import {
   eventTypeLabel,
   TASK_STATUS_BADGE_CLASS,
   type CurrentUser,
+  type EventWorkView,
 } from "@/lib/eventDisplay";
 import PageHeader from "@/components/hud/PageHeader";
 import SectionLabel from "@/components/hud/SectionLabel";
@@ -44,15 +48,43 @@ type ModalState =
   | { mode: "day"; date: Date }
   | { mode: "view"; event: EventItem }
   | { mode: "create"; date: Date; type?: EventType }
-  | { mode: "edit"; event: EventItem };
+  | { mode: "edit"; event: EventItem; work: EventWorkView | null };
 
 export default function CalendarView({
   currentUser,
+  filterPeople,
 }: {
   currentUser: (CurrentUser & { username: string }) | null;
+  // null: this viewer only sees their own items, so there's nothing to filter.
+  filterPeople: FilterPerson[] | null;
 }) {
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const [events, setEvents] = useState<EventItem[]>([]);
+
+  // The people filter is the URL's `?people=` (ids), so a refresh or a
+  // shared link keeps it. A filter is a view of this page, not a navigation:
+  // replaceState (kept in step with useSearchParams since Next 14.1), no
+  // server round trip — same as PlansListClient's tabs.
+  const peopleParam = useSearchParams().get("people");
+  const picked = useMemo(() => parsePeopleParam(peopleParam, filterPeople ?? []), [peopleParam, filterPeople]);
+  function setPicked(ids: number[]) {
+    const params = new URLSearchParams(window.location.search);
+    if (ids.length > 0) params.set("people", ids.join(","));
+    else params.delete("people");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+  }
+  // Everyone below the viewer (the filter's people minus themselves) — whose
+  // tasks they may finish (lib/itemStatus.ts). Admin-level may set any
+  // status anyway.
+  const subordinateIds = useMemo(
+    () => new Set((filterPeople ?? []).map((p) => p.id).filter((id) => id !== currentUser?.uid)),
+    [filterPeople, currentUser?.uid]
+  );
+  const shownEvents = useMemo(() => {
+    const pickedSet = new Set(picked);
+    return events.filter((ev) => matchesPeopleFilter(ev, pickedSet));
+  }, [events, picked]);
   const [loading, setLoading] = useState(true);
   // A failed load would otherwise look like an empty month.
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -93,7 +125,7 @@ export default function CalendarView({
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, EventItem[]>();
-    for (const ev of events) {
+    for (const ev of shownEvents) {
       const keys =
         ev.is_tentative && ev.end_at
           ? eachMuscatDateKeyInRange(new Date(ev.start_at), new Date(ev.end_at))
@@ -104,17 +136,17 @@ export default function CalendarView({
       }
     }
     return map;
-  }, [events]);
+  }, [shownEvents]);
 
   const upcoming = useMemo(() => {
     const now = Date.now();
-    return events
+    return shownEvents
       .filter((e) =>
         e.is_tentative ? (e.end_at ? new Date(e.end_at).getTime() >= now : true) : new Date(e.start_at).getTime() >= now
       )
       .sort((a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime())
       .slice(0, 8);
-  }, [events]);
+  }, [shownEvents]);
 
   function closeModal() {
     setModalState({ mode: "closed" });
@@ -149,6 +181,10 @@ export default function CalendarView({
           </span>
         </div>
       </PageHeader>
+
+      {filterPeople && currentUser && (
+        <CalendarPeopleFilter people={filterPeople} selfId={currentUser.uid} picked={picked} onChange={setPicked} />
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-6">
         <section>
@@ -246,7 +282,7 @@ export default function CalendarView({
           <div className="space-y-2">
             {upcoming.length === 0 && (
               <p className="text-sm text-black/40 dark:text-white/40">
-                Nothing coming up this month.
+                {picked.length > 0 ? "Nothing coming up this month for the people picked." : "Nothing coming up this month."}
               </p>
             )}
             {upcoming.map((ev) => (
@@ -289,17 +325,20 @@ export default function CalendarView({
           <EventViewModal
             event={modalState.event}
             currentUser={currentUser}
+            subordinateIds={subordinateIds}
             onClose={closeModal}
-            onEdit={() => setModalState({ mode: "edit", event: modalState.event })}
+            onEdit={(work) => setModalState({ mode: "edit", event: modalState.event, work })}
+            onStatusChanged={loadEvents}
           />
         )}
       </AnimatePresence>
       <AnimatePresence>
         {modalState.mode === "create" && currentUser && (
-          <EventModal
+          <ItemFormModal
             defaultDate={modalState.date}
             defaultType={modalState.type}
-            currentUser={currentUser}
+            viewer={{ uid: currentUser.uid, isAdmin: currentUser.role !== "user" }}
+            subordinateIds={subordinateIds}
             onClose={closeModal}
             onSaved={afterChange}
             onDeleted={afterChange}
@@ -308,9 +347,11 @@ export default function CalendarView({
       </AnimatePresence>
       <AnimatePresence>
         {modalState.mode === "edit" && currentUser && (
-          <EventModal
+          <ItemFormModal
             event={modalState.event}
-            currentUser={currentUser}
+            work={modalState.work}
+            viewer={{ uid: currentUser.uid, isAdmin: currentUser.role !== "user" }}
+            subordinateIds={subordinateIds}
             onClose={closeModal}
             onSaved={afterChange}
             onDeleted={afterChange}

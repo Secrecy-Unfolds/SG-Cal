@@ -8,6 +8,7 @@ import { toMuscatDateInput } from "@/lib/time";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -23,6 +24,7 @@ export default function CapitalEntryFormModal({ onClose, onSaved }: { onClose: (
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("OMR");
+  const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,11 +38,7 @@ export default function CapitalEntryFormModal({ onClose, onSaved }: { onClose: (
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/capital", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source, date, description: description.trim(), amount: amountNum, currency }),
-      });
+      const res = await saveKey.post("/api/capital", { source, date, description: description.trim(), amount: amountNum, currency });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save capital entry");

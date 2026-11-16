@@ -8,27 +8,21 @@ import {
   STEP_STATUS_LABELS,
   STEP_STATUS_BADGE_CLASS,
   prerequisitesSatisfied,
+  doneBlockedMessage,
   type StepStatus,
 } from "@/lib/planDisplay";
-import { isDeliverableDefFilled } from "@/lib/planDeliverablesDisplay";
-import { isMinutesOfMeetingFilled } from "@/lib/planMinutesOfMeetingDisplay";
+import { isDeliverableGateSatisfied } from "@/lib/planDeliverablesDisplay";
 import { formatMuscatDateTime } from "@/lib/time";
+import { statusDeniedMessage } from "@/lib/itemStatus";
 import DeliverableUploadWidget from "@/components/plans/DeliverableUploadWidget";
 import MinutesOfMeetingForm from "@/components/plans/MinutesOfMeetingForm";
-
-// Mirrors the server-side gate in lib/planSteps.ts's isDeliverableGateSatisfied
-// — used only to disable/explain the Done button proactively; the PATCH
-// call remains the actual authority.
-function isDeliverableGateSatisfiedClientSide(step: StepRow): boolean {
-  if (step.step_type === "meeting") return isMinutesOfMeetingFilled(step.minutes_of_meeting);
-  if (step.deliverable_defs.length === 0) return true;
-  return step.deliverable_defs.every((def) => isDeliverableDefFilled(def));
-}
 
 export default function StepCard({
   step,
   allSteps,
   readOnly = false,
+  statusChoices,
+  canFill,
   onEdit,
   onStatusChange,
 }: {
@@ -39,6 +33,13 @@ export default function StepCard({
   // all of that stays Admin-level-only server-side too, this just avoids
   // showing controls that would 403 on click.
   readOnly?: boolean;
+  // The statuses this viewer may move the step to (lib/itemStatus.ts) — no
+  // longer Admin-only: the assignee, the people above them and a meeting's
+  // organizer/attendees too. Empty = no status buttons.
+  statusChoices: readonly StepStatus[];
+  // May this viewer fill in the minutes / deliverables (canFillWork,
+  // lib/itemStatus.ts) — no longer Admin-only since 0.4.74.
+  canFill: boolean;
   onEdit: () => void;
   onStatusChange: (status: StepStatus) => Promise<string | null>;
 }) {
@@ -49,14 +50,16 @@ export default function StepCard({
 
   const prerequisiteSteps = allSteps.filter((s) => step.prerequisite_step_ids.includes(s.id));
   const prerequisiteUnmet = !prerequisitesSatisfied(prerequisiteSteps);
-  const deliverableIncomplete = step.requires_deliverable && !isDeliverableGateSatisfiedClientSide(step);
+  // The same deliverable rule the server applies (lib/planDeliverablesDisplay.ts)
+  // — only used to disable/explain Done up front; the server decides.
+  const deliverableIncomplete = !isDeliverableGateSatisfied({ ...step, type: step.step_type });
   const doneDisabledReason =
     step.status === "done"
       ? null
       : prerequisiteUnmet
       ? "Waiting on a prerequisite step"
       : deliverableIncomplete
-      ? "Deliverable not filled in yet"
+      ? doneBlockedMessage("deliverable_incomplete", step.step_type)
       : null;
 
   const hasDeliverableSection = step.requires_deliverable && step.deliverable_defs.length > 0;
@@ -101,7 +104,9 @@ export default function StepCard({
               ? ` · Attendees: ${step.attendees.map((a) => a.username).join(", ")}`
               : " · No attendees"}
           </div>
-          {step.notes && <div className="text-xs text-black/50 dark:text-white/50 mt-1.5">{step.notes}</div>}
+          {step.description && (
+            <div className="text-xs text-black/50 dark:text-white/50 mt-1.5 whitespace-pre-wrap">{step.description}</div>
+          )}
           {prerequisiteSteps.length > 0 && (
             <div className="text-xs text-black/40 dark:text-white/40 mt-1.5">
               Waits on: {prerequisiteSteps.map((s) => s.title).join(", ")}
@@ -119,16 +124,26 @@ export default function StepCard({
         )}
       </div>
 
-      {!readOnly && (
+      {(statusChoices.length > 0 || canFill) && (
         <div className="flex flex-wrap items-center gap-1.5 mt-2">
-          {STEP_STATUSES.map((s) => {
-            const disabled = s === "done" && doneDisabledReason !== null;
+          {statusChoices.length > 0 && STEP_STATUSES.map((s) => {
+            const notAllowed = !statusChoices.includes(s);
+            const gated = s === "done" && doneDisabledReason !== null;
+            const disabled = notAllowed || gated;
+            const reason = notAllowed
+              ? statusDeniedMessage(
+                  { type: step.step_type, status: step.status, assignee_id: step.assignee_id, created_by: step.created_by, attendees: step.attendees },
+                  s
+                )
+              : gated
+              ? doneDisabledReason ?? undefined
+              : undefined;
             return (
               <button
                 key={s}
                 type="button"
                 disabled={disabled || pendingStatus !== null}
-                title={disabled ? doneDisabledReason ?? undefined : undefined}
+                title={reason}
                 onClick={() => handleStatusClick(s)}
                 className={`rounded-full text-xs font-medium px-2.5 py-1 border transition-colors disabled:opacity-40 ${
                   step.status === s
@@ -141,7 +156,7 @@ export default function StepCard({
             );
           })}
 
-          {(hasDeliverableSection || hasMomSection) && (
+          {canFill && (hasDeliverableSection || hasMomSection) && (
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
@@ -154,13 +169,13 @@ export default function StepCard({
       )}
       {statusError && <p className="text-xs text-red-600 dark:text-red-400 mt-1.5">{statusError}</p>}
 
-      {!readOnly && expanded && (
+      {canFill && expanded && (
         <div className="mt-3 space-y-2 border-t border-black/5 dark:border-white/10 pt-3">
           {hasMomSection && (
-            <MinutesOfMeetingForm stepId={step.id} mom={step.minutes_of_meeting} onSaved={() => router.refresh("Minutes saved")} />
+            <MinutesOfMeetingForm eventId={step.event_id} mom={step.minutes_of_meeting} onSaved={() => router.refresh("Minutes saved")} />
           )}
           {step.deliverable_defs.map((def) => (
-            <DeliverableUploadWidget key={def.id} stepId={step.id} def={def} onChanged={() => router.refresh("Deliverable saved")} />
+            <DeliverableUploadWidget key={def.id} eventId={step.event_id} def={def} onChanged={() => router.refresh("Deliverable saved")} />
           ))}
         </div>
       )}

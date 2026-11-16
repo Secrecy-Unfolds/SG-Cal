@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isStepStatus } from "@/lib/planDisplay";
+import { checkStatusChange } from "@/lib/itemStatusServer";
 import { getSession } from "@/lib/auth";
 import { findMissingUserIds, isAdminLevel, MISSING_USER_ERROR } from "@/lib/users";
 import { checkStepPrerequisites, deleteStep, getStepById, setStepPrerequisites, updateStep } from "@/lib/planSteps";
@@ -27,7 +29,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const body = await req.json().catch(() => null);
   const title = typeof body?.title === "string" ? body.title.trim() : "";
-  const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
+  // "Description / notes" — one field since 0.4.76 (was the step's own notes).
+  const description = typeof body?.description === "string" ? body.description.trim() : "";
   const startAtStr = typeof body?.startAt === "string" ? body.startAt : "";
   const endAtStr = typeof body?.endAt === "string" ? body.endAt : "";
   const assigneeId = typeof body?.assigneeId === "number" ? body.assigneeId : null;
@@ -70,16 +73,36 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (attendeeIds && (await findMissingUserIds(attendeeIds)).length > 0) {
     return NextResponse.json({ error: MISSING_USER_ERROR }, { status: 409 });
   }
+  // The shared form's status (0.4.76) — the one rule and the step's Done
+  // gate, same as PATCH .../status.
+  const status = isStepStatus(body?.status) ? body.status : undefined;
+  if (status !== undefined) {
+    const check = await checkStatusChange(
+      { uid: session.uid, role: session.role },
+      existing.event_id,
+      {
+        type: existing.step_type,
+        status: existing.status,
+        assignee_id: existing.assignee_id,
+        created_by: existing.created_by,
+        attendees: existing.attendees,
+      },
+      status
+    );
+    if (!check.ok) return NextResponse.json({ error: check.error, reason: check.reason }, { status: check.httpStatus });
+  }
 
   const result = await updateStep(id, {
     title,
-    notes,
+    description,
     startAt,
     endAt,
     assigneeId,
     attendeeIds,
     requiresDeliverable,
     newDeliverableDefs,
+    actorUid: session.uid,
+    status,
   });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
 

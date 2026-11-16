@@ -9,6 +9,7 @@ import type { DepartmentOption } from "@/components/organization/DepartmentPicke
 import type { SalesOrderRow, SalesOrderStatus } from "@/lib/sales";
 import { useUrlTab } from "@/components/useUrlTab";
 import { SALES_TABS } from "@/lib/moduleTabs";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const TAB_KEYS = SALES_TABS.map((t) => t.key);
 
@@ -59,16 +60,13 @@ export default function SalesClient({
   const tab = useUrlTab(TAB_KEYS, "orders");
   // The counts that used to sit on the in-page tab buttons, kept in the title.
   const title = tab === "orders" ? `Sales Orders (${total})` : `Customers (${customers.length})`;
+  const saveKey = useSaveKey();
   const [creating, setCreating] = useState(false);
 
   async function createOrder(values: OrderFormValues): Promise<string | null> {
     let res: Response;
     try {
-      res = await fetch("/api/sales/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toRequestBody(values)),
-      });
+      res = await saveKey.post("/api/sales/orders", toRequestBody(values));
     } catch {
       return "Network error — check your connection and try again.";
     }
@@ -92,7 +90,12 @@ export default function SalesClient({
         {isAdmin && tab === "orders" && !creating && (
           <button
             type="button"
-            onClick={() => setCreating(true)}
+            onClick={() => {
+              // A new form is a new order: don't carry over the key of one
+              // that was cancelled after an unclear save.
+              saveKey.reset();
+              setCreating(true);
+            }}
             className="px-4 py-2 text-sm rounded-lg bg-accent text-ink font-semibold shrink-0"
           >
             New sales order

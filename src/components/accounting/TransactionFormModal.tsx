@@ -12,6 +12,7 @@ import DepartmentPicker, { type DepartmentOption } from "@/components/organizati
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -48,6 +49,7 @@ export default function TransactionFormModal({
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
@@ -92,24 +94,20 @@ export default function TransactionFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/accounting/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          date,
-          description: description.trim(),
-          amount: amountNum,
-          currency,
-          type,
-          category: category.trim(),
-          financialAccountId: financialAccountId ? Number(financialAccountId) : null,
-          attachmentUrl,
-          taxable,
-          vatRate: vatRateNum,
-          projectId: teamProject.projectId,
-          teamId: teamProject.teamId,
-          departmentId: selectedProject ? selectedProject.department_id : departmentId,
-        }),
+      const res = await saveKey.post("/api/accounting/transactions", {
+        date,
+        description: description.trim(),
+        amount: amountNum,
+        currency,
+        type,
+        category: category.trim(),
+        financialAccountId: financialAccountId ? Number(financialAccountId) : null,
+        attachmentUrl,
+        taxable,
+        vatRate: vatRateNum,
+        projectId: teamProject.projectId,
+        teamId: teamProject.teamId,
+        departmentId: selectedProject ? selectedProject.department_id : departmentId,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

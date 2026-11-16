@@ -1,7 +1,15 @@
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import type { UserRole } from "@/lib/users";
-import type { TaskStatus } from "@/lib/eventDisplay";
+import type { EventWorkView, TaskStatus } from "@/lib/eventDisplay";
+import {
+  addDeliverableDefs,
+  deliverableBlobUrlsForEvents,
+  deliverableDefsJson,
+  type DeliverableKind,
+} from "@/lib/planDeliverables";
+import { minutesOfMeetingJson } from "@/lib/planMinutesOfMeeting";
+import { del } from "@vercel/blob";
 
 export type EventType = "meeting" | "task";
 
@@ -31,12 +39,15 @@ export type EventRow = {
   assignee_username: string | null;
   status: TaskStatus;
   attendees: EventAttendee[];
+  // Done waits for the deliverables (a task) or the minutes (a meeting) —
+  // 0.4.74, was a Strategy-step-only setting.
+  requires_deliverable: boolean;
 };
 
 const SELECT_BASE = `
   SELECT e.id, e.title, e.description, e.type, e.is_tentative, e.start_at, e.end_at, e.created_by,
          u.username AS created_by_username, e.created_at,
-         e.assignee_id, au.username AS assignee_username, e.status,
+         e.assignee_id, au.username AS assignee_username, e.status, e.requires_deliverable,
          COALESCE(
            (SELECT json_agg(json_build_object('id', ea.user_id, 'username', eu.username) ORDER BY eu.username)
             FROM event_attendees ea JOIN users eu ON eu.id = ea.user_id
@@ -105,29 +116,25 @@ export function validateEventTiming(input: {
 }
 
 export type TaskAssignmentResult =
-  | { ok: true; assigneeId: number | null; status: TaskStatus }
+  | { ok: true; assigneeId: number | null }
   | { ok: false; error: string; httpStatus: number };
 
-// Resolves + validates who a task is assigned to and what status it lands
-// on, given who's making the request:
-// - Non-tasks (meetings) never have an assignee/status — always backlog/null.
+// Resolves + validates who a task is assigned to, given who's asking:
+// - Meetings never have an assignee.
 // - A "user" can only assign to themselves (or leave unassigned).
 // - Admin-level (admin/super_admin) can assign to anyone that exists.
-// - Unassigned always means status "backlog"; assigning defaults to
-//   "pending" unless a different valid status was explicitly requested.
-// - Setting status to "closed" (from anything else, including on create)
-//   requires admin-level — this is the "Review Needed -> Closed" gate,
-//   generalized so a non-admin can't shortcut it via a different status.
+// Status is separate since 0.4.73 — who may set which status is
+// statusChoicesFor (lib/itemStatus.ts), checked by checkStatusChange
+// (lib/itemStatusServer.ts); Calendar's old "only Admin can close" became
+// "only someone above the assignee, or an Admin, can finish a task".
 export async function resolveTaskAssignment(input: {
   type: EventType;
   actorUid: number;
   actorRole: UserRole;
   requestedAssigneeId: number | null;
-  requestedStatus: TaskStatus | null;
-  previousStatus?: TaskStatus;
 }): Promise<TaskAssignmentResult> {
   if (input.type !== "task") {
-    return { ok: true, assigneeId: null, status: "backlog" };
+    return { ok: true, assigneeId: null };
   }
 
   const assigneeId = input.requestedAssigneeId;
@@ -142,18 +149,38 @@ export async function resolveTaskAssignment(input: {
     }
   }
 
-  const status: TaskStatus =
-    assigneeId === null
-      ? "backlog"
-      : input.requestedStatus && input.requestedStatus !== "backlog"
-      ? input.requestedStatus
-      : "pending";
+  return { ok: true, assigneeId };
+}
 
-  if (status === "closed" && status !== input.previousStatus && input.actorRole === "user") {
-    return { ok: false, error: "Only Admin level can close a task", httpStatus: 403 };
-  }
+// When an item became Done, and by whom (0.4.73 — was steps.completed_at/
+// completed_by). Kept while it stays Done, cleared when it leaves Done.
+// In an UPDATE, `status`/`completed_*` on the right are the row's old
+// values. $S is the new status, $A the actor.
+function completedColumns(s: string, a: string): string {
+  return `completed_at = CASE WHEN ${s} = 'done' THEN (CASE WHEN status = 'done' THEN completed_at ELSE now() END) ELSE NULL END,
+          completed_by = CASE WHEN ${s} = 'done' THEN (CASE WHEN status = 'done' THEN completed_by ELSE ${a}::integer END) ELSE NULL END`;
+}
 
-  return { ok: true, assigneeId, status };
+// When the assignee handed it in (0.4.77): set on entering Review Needed,
+// kept when it's then finished, cleared if it goes back to an earlier
+// status (sent back) — so a resubmission counts from the new hand-in. The
+// HR discipline KPI times on-time delivery by it (lib/disciplineKpi.ts).
+function reviewColumn(s: string): string {
+  return `review_requested_at = CASE
+            WHEN ${s} = 'review_needed' THEN (CASE WHEN status = 'review_needed' THEN review_requested_at ELSE now() END)
+            WHEN ${s} IN ('done', 'skipped', 'na') THEN review_requested_at
+            ELSE NULL END`;
+}
+
+// A status-only change (PATCH /api/events/[id]/status and the plan step
+// status route) — the caller has already run checkStatusChange.
+export async function setEventStatus(id: number, status: TaskStatus, actorUid: number): Promise<boolean> {
+  const res = await query(`UPDATE events SET status = $1::text, ${completedColumns("$1::text", "$2")}, ${reviewColumn("$1::text")} WHERE id = $3`, [
+    status,
+    actorUid,
+    id,
+  ]);
+  return (res.rowCount ?? 0) > 0;
 }
 
 // Meetings stay open to everyone to edit. A task can only be edited/deleted
@@ -200,6 +227,9 @@ export async function createEvent(input: {
   // instead of inserting a second one — so a retry after a timeout, a
   // dropped connection or a double click points at the same meeting.
   clientKey?: string | null;
+  // 0.4.74: Done waits for these (a task's deliverables / a meeting's minutes).
+  requiresDeliverable?: boolean;
+  deliverableDefs?: { kind: DeliverableKind; label: string }[];
 }): Promise<CreateEventResult | null> {
   const attendeeIds = input.type === "meeting" ? Array.from(new Set(input.attendeeIds ?? [])) : [];
   const outcome = await withTransaction(async (client) => {
@@ -208,14 +238,25 @@ export async function createEvent(input: {
     // Changed times reset their reminder flags, as updateEvent() does.
     // `xmax = 0` is true for a freshly inserted row, false for an updated one.
     const res = await client.query<{ id: number; created: boolean }>(
-      `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status, client_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status, client_key,
+                           completed_at, completed_by, requires_deliverable, review_requested_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text, $10,
+               CASE WHEN $9::text = 'done' THEN now() END, CASE WHEN $9::text = 'done' THEN $7::integer END, $11,
+               CASE WHEN $9::text = 'review_needed' THEN now() END)
        ON CONFLICT (client_key) WHERE client_key IS NOT NULL DO UPDATE SET
          title = EXCLUDED.title, description = EXCLUDED.description, type = EXCLUDED.type,
          is_tentative = EXCLUDED.is_tentative, start_at = EXCLUDED.start_at, end_at = EXCLUDED.end_at,
-         assignee_id = EXCLUDED.assignee_id, status = EXCLUDED.status,
+         assignee_id = EXCLUDED.assignee_id, status = EXCLUDED.status, requires_deliverable = EXCLUDED.requires_deliverable,
+         completed_at = CASE WHEN EXCLUDED.status = 'done' THEN COALESCE(events.completed_at, now()) ELSE NULL END,
+         completed_by = CASE WHEN EXCLUDED.status = 'done' THEN COALESCE(events.completed_by, EXCLUDED.created_by) ELSE NULL END,
+         review_requested_at = CASE
+           WHEN EXCLUDED.status = 'review_needed' THEN COALESCE(events.review_requested_at, now())
+           WHEN EXCLUDED.status IN ('done', 'skipped', 'na') THEN events.review_requested_at
+           ELSE NULL END,
          start_reminder_sent_at = CASE WHEN events.start_at IS DISTINCT FROM EXCLUDED.start_at THEN NULL ELSE events.start_reminder_sent_at END,
-         end_reminder_sent_at = CASE WHEN events.end_at IS DISTINCT FROM EXCLUDED.end_at THEN NULL ELSE events.end_reminder_sent_at END
+         end_reminder_sent_at = CASE WHEN events.end_at IS DISTINCT FROM EXCLUDED.end_at THEN NULL ELSE events.end_reminder_sent_at END,
+         overdue_reminder_sent_at = CASE WHEN events.start_at IS DISTINCT FROM EXCLUDED.start_at OR events.end_at IS DISTINCT FROM EXCLUDED.end_at
+                                         THEN NULL ELSE events.overdue_reminder_sent_at END
        WHERE events.created_by = EXCLUDED.created_by
        RETURNING id, (xmax = 0) AS created`,
       [
@@ -229,6 +270,7 @@ export async function createEvent(input: {
         input.assigneeId,
         input.status,
         input.clientKey ?? null,
+        input.requiresDeliverable ?? false,
       ]
     );
     const row = res.rows[0];
@@ -241,6 +283,8 @@ export async function createEvent(input: {
     if (input.type === "meeting" || !row.created) {
       await replaceAttendees(client, row.id, attendeeIds);
     }
+    // A retry already has the first attempt's placeholders.
+    if (row.created) await addDeliverableDefs(row.id, input.deliverableDefs ?? [], client);
     return { id: row.id, created: row.created, previousAttendeeIds };
   });
   if (!outcome) return null;
@@ -270,6 +314,10 @@ export async function updateEvent(
     endAt: Date | null;
     assigneeId: number | null;
     status: TaskStatus;
+    // Who's saving — recorded as completed_by when this save makes it Done.
+    actorUid: number;
+    // Left as it is when undefined (0.4.74).
+    requiresDeliverable?: boolean;
   }
 ): Promise<EventRow | null> {
   // Editing the time resets whichever reminders haven't fired yet, so they're
@@ -277,9 +325,12 @@ export async function updateEvent(
   await query(
     `UPDATE events
      SET title = $1, description = $2, type = $3, is_tentative = $4, start_at = $5, end_at = $6,
-         assignee_id = $7, status = $8,
+         assignee_id = $7, status = $8::text, ${completedColumns("$8::text", "$10")}, ${reviewColumn("$8::text")},
+         requires_deliverable = COALESCE($11::boolean, requires_deliverable),
          start_reminder_sent_at = CASE WHEN start_at IS DISTINCT FROM $5 THEN NULL ELSE start_reminder_sent_at END,
-         end_reminder_sent_at = CASE WHEN end_at IS DISTINCT FROM $6 THEN NULL ELSE end_reminder_sent_at END
+         end_reminder_sent_at = CASE WHEN end_at IS DISTINCT FROM $6 THEN NULL ELSE end_reminder_sent_at END,
+         overdue_reminder_sent_at = CASE WHEN start_at IS DISTINCT FROM $5 OR end_at IS DISTINCT FROM $6
+                                         THEN NULL ELSE overdue_reminder_sent_at END
      WHERE id = $9`,
     [
       input.title,
@@ -291,62 +342,50 @@ export async function updateEvent(
       input.assigneeId,
       input.status,
       id,
+      input.actorUid,
+      input.requiresDeliverable ?? null,
     ]
   );
   return getEventById(id);
 }
 
+// Uploaded deliverable files go too (best-effort, after the rows are gone —
+// same as deleting a step).
 export async function deleteEvent(id: number): Promise<void> {
+  const blobUrls = await deliverableBlobUrlsForEvents([id]);
   await query(`DELETE FROM events WHERE id = $1`, [id]);
+  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
 }
 
-// Meetings starting within the next hour that haven't had their "starting soon"
-// email sent yet. Tentative meetings have no fixed start, so they never qualify.
-// A Process/Strategy step's backing event is excluded from both this and the
-// task query below — steps get their own plan-aware reminders
-// (lib/planSteps.ts's listStepsNeedingUpcomingReminder), which also skip a
-// step that's already done/skipped/n-a (a Calendar event can't know that).
-export async function listMeetingsNeedingStartReminder(): Promise<EventRow[]> {
-  const res = await query<EventRow>(
-    `${SELECT_BASE}
-     WHERE e.type = 'meeting'
-       AND e.is_tentative = false
-       AND e.start_reminder_sent_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM steps st WHERE st.event_id = e.id)
-       AND e.start_at > now()
-       AND e.start_at <= now() + interval '1 hour'
-     ORDER BY e.start_at ASC`
+// An item's work — deliverables and minutes — plus, for a Strategy step,
+// which plan it's in. Loaded when the calendar's item view opens (the month
+// list doesn't carry it) and by the Done gate for a plain Calendar item.
+export type EventWork = EventWorkView;
+
+export async function getEventWork(id: number): Promise<EventWork | null> {
+  const res = await query<EventWork>(
+    `SELECT ${deliverableDefsJson("e.id")} AS deliverable_defs,
+            ${minutesOfMeetingJson("e.id")} AS minutes_of_meeting,
+            (SELECT json_build_object('id', s.id, 'plan_id', s.plan_id, 'plan_name', p.name,
+               'prerequisites', COALESCE(
+                 (SELECT json_agg(json_build_object('title', pe.title, 'status', pe.status) ORDER BY pe.start_at)
+                  FROM step_prerequisites sp
+                  JOIN steps ps ON ps.id = sp.prerequisite_step_id
+                  JOIN events pe ON pe.id = ps.event_id
+                  WHERE sp.step_id = s.id),
+                 '[]'))
+             FROM steps s JOIN plans p ON p.id = s.plan_id WHERE s.event_id = e.id) AS step
+     FROM events e WHERE e.id = $1`,
+    [id]
   );
+  return res.rows[0] ?? null;
+}
+
+// Events matching `where` (a WHERE … ORDER BY clause over alias `e`), as
+// full EventRows — used by the reminder sweep (lib/itemReminders.ts).
+export async function queryEvents(where: string, params: unknown[] = []): Promise<EventRow[]> {
+  const res = await query<EventRow>(`${SELECT_BASE} ${where}`, params);
   return res.rows;
-}
-
-// Tasks ending within the next 3 hours that haven't had their "due soon" email sent yet.
-export async function listTasksNeedingEndReminder(): Promise<EventRow[]> {
-  const res = await query<EventRow>(
-    `${SELECT_BASE}
-     WHERE e.type = 'task'
-       AND e.end_at IS NOT NULL
-       AND e.end_reminder_sent_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM steps st WHERE st.event_id = e.id)
-       AND e.end_at > now()
-       AND e.end_at <= now() + interval '3 hours'
-     ORDER BY e.end_at ASC`
-  );
-  return res.rows;
-}
-
-// Claims (0.4.65, v5 "Half-done and double-run writes" item 11): mark the
-// reminder sent only if it isn't yet, and say whether this caller did — the
-// sweep sends only on a successful claim, so two overlapping sweeps can't
-// both email the same reminder.
-export async function markStartReminderSent(id: number): Promise<boolean> {
-  const res = await query(`UPDATE events SET start_reminder_sent_at = now() WHERE id = $1 AND start_reminder_sent_at IS NULL`, [id]);
-  return (res.rowCount ?? 0) > 0;
-}
-
-export async function markEndReminderSent(id: number): Promise<boolean> {
-  const res = await query(`UPDATE events SET end_reminder_sent_at = now() WHERE id = $1 AND end_reminder_sent_at IS NULL`, [id]);
-  return (res.rowCount ?? 0) > 0;
 }
 
 export async function getAttendeeIds(eventId: number): Promise<number[]> {

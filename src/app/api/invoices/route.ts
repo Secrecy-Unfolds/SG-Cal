@@ -8,6 +8,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -46,7 +47,9 @@ function parseLineItems(value: unknown): LineItemInput[] | null {
 // Any Admin-level can create/send an invoice — confirmed 2026-09-16, no
 // extra approval gate on the revenue side (unlike the expense-approval
 // threshold, which is specifically about spend).
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("invoice", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -87,4 +90,4 @@ export async function POST(req: NextRequest) {
     }
     throw err;
   }
-}
+});

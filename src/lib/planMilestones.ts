@@ -3,6 +3,7 @@ import { query, withTransaction } from "@/lib/db";
 import { earliestStartUnderMilestone, getFloorForMilestone, getFloorForStage } from "@/lib/planStartRules";
 import { startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
 import { goneMessage } from "@/lib/notFound";
+import { deliverableBlobUrlsForEvents } from "@/lib/planDeliverables";
 
 export type MilestoneRow = {
   id: number;
@@ -142,22 +143,12 @@ export async function deleteMilestone(id: number): Promise<void> {
   await withTransaction(async (client) => {
     // Deliverable files cascade-delete with their steps below — collect
     // their Blob URLs first, since the rows disappear once the DELETEs run.
-    const files = await client.query<{ blob_url: string }>(
-      `SELECT sdf.blob_url
-       FROM step_deliverable_files sdf
-       JOIN step_deliverable_defs sdd ON sdd.id = sdf.deliverable_def_id
-       JOIN steps s ON s.id = sdd.step_id
-       JOIN plans p ON p.id = s.plan_id
-       WHERE p.parent_milestone_id = $1`,
-      [id]
-    );
-    blobUrls = files.rows.map((r) => r.blob_url);
-
     const stepEvents = await client.query<{ event_id: number }>(
       `SELECT s.event_id FROM steps s JOIN plans p ON p.id = s.plan_id WHERE p.parent_milestone_id = $1`,
       [id]
     );
     const eventIds = stepEvents.rows.map((r) => r.event_id);
+    blobUrls = await deliverableBlobUrlsForEvents(eventIds, client);
     if (eventIds.length > 0) {
       await client.query(`DELETE FROM events WHERE id = ANY($1::int[])`, [eventIds]);
     }

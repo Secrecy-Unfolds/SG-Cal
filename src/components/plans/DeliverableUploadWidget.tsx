@@ -8,12 +8,14 @@ import BusyLabel from "@/components/hud/BusyLabel";
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
+// Fills one deliverable of any calendar item, Strategy step or not (keyed
+// by the event since 0.4.74).
 export default function DeliverableUploadWidget({
-  stepId,
+  eventId,
   def,
   onChanged,
 }: {
-  stepId: number;
+  eventId: number;
   def: DeliverableDefRow;
   onChanged: () => void;
 }) {
@@ -27,7 +29,7 @@ export default function DeliverableUploadWidget({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/plans/steps/${stepId}/deliverables/${def.id}`, {
+      const res = await fetch(`/api/events/${eventId}/deliverables/${def.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ textValue }),
@@ -54,7 +56,7 @@ export default function DeliverableUploadWidget({
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch(`/api/plans/steps/${stepId}/deliverables/${def.id}/upload`, {
+      const res = await fetch(`/api/events/${eventId}/deliverables/${def.id}/upload`, {
         method: "POST",
         body: formData,
       });

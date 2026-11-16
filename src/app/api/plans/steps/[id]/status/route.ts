@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
-import { updateStepStatus } from "@/lib/planSteps";
-import { isStepStatus, STEP_DONE_BLOCK_REASON_LABELS } from "@/lib/planDisplay";
+import { getStepById } from "@/lib/planSteps";
+import { isStepStatus } from "@/lib/planDisplay";
+import { setEventStatus } from "@/lib/events";
+import { checkStatusChange } from "@/lib/itemStatusServer";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -12,18 +13,14 @@ function parseId(idParam: string): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-// Admin-level-only for now, same as every other plans/steps route — a
-// step's own assignee can still see/edit its backing Calendar entry via
-// the normal /api/events path even without plan access, but changing the
-// *workflow* status is gated the same way plan-sharing itself is gated in
-// this build (see docs/erp-v3-roadmap.md's sharing decision). Revisit once
-// Phase 4's plan_shares lands.
+// A step's status is its calendar event's (0.4.73), so this is the same
+// change as PATCH /api/events/[id]/status, reached from the plan page. Who
+// may set what is the one rule for every meeting/task (lib/itemStatus.ts):
+// the people involved and anyone above a task's assignee, plus Admins — it
+// was Admin-only before. Done still has to pass the step's gate.
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdminLevel(session.role)) {
-    return NextResponse.json({ error: "Only Admins and Super Admins can update a step's status" }, { status: 403 });
-  }
 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
@@ -33,16 +30,21 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
-  const result = await updateStepStatus(id, body.status, session.uid);
-  if (!result.ok) {
-    if (result.reason === "not_found") {
-      return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
-    }
-    return NextResponse.json(
-      { error: STEP_DONE_BLOCK_REASON_LABELS[result.reason], reason: result.reason },
-      { status: 400 }
-    );
-  }
+  const step = await getStepById(id);
+  if (!step) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
 
-  return NextResponse.json({ step: result.step });
+  const check = await checkStatusChange(
+    { uid: session.uid, role: session.role },
+    step.event_id,
+    { type: step.step_type, status: step.status, assignee_id: step.assignee_id, created_by: step.created_by, attendees: step.attendees },
+    body.status
+  );
+  if (!check.ok) return NextResponse.json({ error: check.error, reason: check.reason }, { status: check.httpStatus });
+
+  if (!(await setEventStatus(step.event_id, body.status, session.uid))) {
+    return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
+  }
+  const updated = await getStepById(id);
+  if (!updated) return NextResponse.json({ error: goneMessage("step") }, { status: 404 });
+  return NextResponse.json({ step: updated });
 }

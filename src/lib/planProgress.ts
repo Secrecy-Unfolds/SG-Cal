@@ -17,6 +17,9 @@ import { computeStepProgress, type StepStatus } from "@/lib/planDisplay";
 // renders `total`/`done` as literal "X/Y ... done" text.
 export type PlanProgress = { total: number; done: number; progress: number };
 
+// A step's status (0.4.73) and requires_deliverable (0.4.74) are its event's.
+const STEP_STATUS_SELECT = `SELECT s.plan_id, e.status, e.requires_deliverable FROM steps s JOIN events e ON e.id = s.event_id`;
+
 export async function getPlanProgress(planId: number): Promise<PlanProgress> {
   const map = await getPlanProgressForPlans([planId]);
   return map[planId] ?? { total: 0, done: 0, progress: 0 };
@@ -28,7 +31,7 @@ export async function getPlanProgressForPlans(planIds: number[]): Promise<Record
   if (planIds.length === 0) return result;
 
   const res = await query<{ plan_id: number; status: StepStatus; requires_deliverable: boolean }>(
-    `SELECT plan_id, status, requires_deliverable FROM steps WHERE plan_id = ANY($1::int[])`,
+    `${STEP_STATUS_SELECT} WHERE s.plan_id = ANY($1::int[])`,
     [planIds]
   );
 
@@ -76,7 +79,7 @@ export async function getMilestoneProgressForMilestones(
   const stageProgress = await getPlanProgressForPlans(stageIds);
   const stepsRes = stageIds.length
     ? await query<{ plan_id: number; status: StepStatus; requires_deliverable: boolean }>(
-        `SELECT plan_id, status, requires_deliverable FROM steps WHERE plan_id = ANY($1::int[])`,
+        `${STEP_STATUS_SELECT} WHERE s.plan_id = ANY($1::int[])`,
         [stageIds]
       )
     : { rows: [] };
@@ -138,7 +141,7 @@ export async function getStrategyProgressForPlans(strategyPlanIds: number[]): Pr
   const stageIds = stagesRes.rows.map((r) => r.id);
   const stepsRes = stageIds.length
     ? await query<{ plan_id: number; status: StepStatus; requires_deliverable: boolean }>(
-        `SELECT plan_id, status, requires_deliverable FROM steps WHERE plan_id = ANY($1::int[])`,
+        `${STEP_STATUS_SELECT} WHERE s.plan_id = ANY($1::int[])`,
         [stageIds]
       )
     : { rows: [] };

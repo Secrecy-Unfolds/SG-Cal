@@ -7,6 +7,8 @@ import { earliestStartUnderPlan, getFloorForPlanStart, getFloorForStage } from "
 import { daysBetweenDates, startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { goneMessage } from "@/lib/notFound";
+import { initialItemStatus } from "@/lib/itemStatus";
+import { deliverableBlobUrlsForEvents } from "@/lib/planDeliverables";
 
 export type PlanRow = {
   id: number;
@@ -193,21 +195,12 @@ export async function deletePlan(id: number): Promise<void> {
 
     // Deliverable files cascade-delete with their steps below — collect
     // their Blob URLs first, since the rows disappear once the DELETEs run.
-    const files = await client.query<{ blob_url: string }>(
-      `SELECT sdf.blob_url
-       FROM step_deliverable_files sdf
-       JOIN step_deliverable_defs sdd ON sdd.id = sdf.deliverable_def_id
-       JOIN steps s ON s.id = sdd.step_id
-       WHERE s.plan_id = ANY($1::int[])`,
-      [planIds]
-    );
-    blobUrls = files.rows.map((r) => r.blob_url);
-
     const stepEvents = await client.query<{ event_id: number }>(
       `SELECT event_id FROM steps WHERE plan_id = ANY($1::int[])`,
       [planIds]
     );
     const eventIds = stepEvents.rows.map((r) => r.event_id);
+    blobUrls = await deliverableBlobUrlsForEvents(eventIds, client);
     if (eventIds.length > 0) {
       await client.query(`DELETE FROM events WHERE id = ANY($1::int[])`, [eventIds]);
     }
@@ -236,7 +229,7 @@ async function cloneStepsForPlan(
     id: number;
     event_id: number;
     step_type: "task" | "meeting";
-    notes: string;
+    description: string;
     requires_deliverable: boolean;
     sort_order: number;
     title: string;
@@ -244,7 +237,7 @@ async function cloneStepsForPlan(
     end_at: Date | null;
     assignee_id: number | null;
   }>(
-    `SELECT s.id, s.event_id, s.step_type, s.notes, s.requires_deliverable, s.sort_order,
+    `SELECT s.id, s.event_id, s.step_type, e.description, e.requires_deliverable, s.sort_order,
             e.title, e.start_at, e.end_at, e.assignee_id
      FROM steps s JOIN events e ON e.id = s.event_id
      WHERE s.plan_id = $1 ORDER BY s.sort_order ASC, s.id ASC`,
@@ -252,20 +245,32 @@ async function cloneStepsForPlan(
   );
 
   const idMap = new Map<number, number>();
+  // old step event → its copy's event (deliverable defs belong to the event)
+  const eventIdMap = new Map<number, number>();
 
   for (const step of stepsRes.rows) {
     const newStart = new Date(step.start_at.getTime() + dayShiftMs);
     const newEnd = step.end_at ? new Date(step.end_at.getTime() + dayShiftMs) : null;
-    // Mirrors lib/planSteps.ts's createStep: TaskStatus is only meaningful
-    // for task-type steps, reset fresh (never carries over a 'closed'/
-    // 'review_needed' status from the original).
-    const eventStatus = step.step_type === "task" ? (step.assignee_id !== null ? "pending" : "backlog") : "backlog";
+    // Mirrors lib/planSteps.ts's createStep: a copy starts fresh, never
+    // carrying over the original's Done/Review Needed/etc.
+    const eventStatus = initialItemStatus(step.step_type, step.step_type === "meeting" ? null : step.assignee_id);
 
     const eventRes = await client.query<{ id: number }>(
-      `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status)
-       VALUES ($1, '', $2, false, $3, $4, $5, $6, $7) RETURNING id`,
-      [step.title, step.step_type, newStart, newEnd, createdBy, step.step_type === "meeting" ? null : step.assignee_id, eventStatus]
+      `INSERT INTO events (title, description, type, is_tentative, start_at, end_at, created_by, assignee_id, status, requires_deliverable)
+       VALUES ($1, $9, $2, false, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [
+        step.title,
+        step.step_type,
+        newStart,
+        newEnd,
+        createdBy,
+        step.step_type === "meeting" ? null : step.assignee_id,
+        eventStatus,
+        step.requires_deliverable,
+        step.description,
+      ]
     );
+    eventIdMap.set(step.event_id, eventRes.rows[0].id);
 
     // A meeting step's attendees carry over (they ARE the meeting's people,
     // not per-run state like deliverable answers).
@@ -278,9 +283,9 @@ async function cloneStepsForPlan(
     }
 
     const newStepRes = await client.query<{ id: number }>(
-      `INSERT INTO steps (plan_id, event_id, step_type, notes, requires_deliverable, sort_order, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [targetPlanId, eventRes.rows[0].id, step.step_type, step.notes, step.requires_deliverable, step.sort_order, createdBy]
+      `INSERT INTO steps (plan_id, event_id, step_type, sort_order, created_by)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [targetPlanId, eventRes.rows[0].id, step.step_type, step.sort_order, createdBy]
     );
     idMap.set(step.id, newStepRes.rows[0].id);
   }
@@ -303,15 +308,16 @@ async function cloneStepsForPlan(
     }
   }
 
-  const defsRes = await client.query<{ step_id: number; kind: string; label: string; sort_order: number }>(
-    `SELECT step_id, kind, label, sort_order FROM step_deliverable_defs WHERE step_id = ANY($1::int[])`,
-    [oldIds]
+  // The placeholders carry over, not their answers (a fresh run).
+  const defsRes = await client.query<{ event_id: number; kind: string; label: string; sort_order: number }>(
+    `SELECT event_id, kind, label, sort_order FROM step_deliverable_defs WHERE event_id = ANY($1::int[])`,
+    [Array.from(eventIdMap.keys())]
   );
   for (const def of defsRes.rows) {
-    const newStepId = idMap.get(def.step_id);
-    if (newStepId) {
-      await client.query(`INSERT INTO step_deliverable_defs (step_id, kind, label, sort_order) VALUES ($1, $2, $3, $4)`, [
-        newStepId,
+    const newEventId = eventIdMap.get(def.event_id);
+    if (newEventId) {
+      await client.query(`INSERT INTO step_deliverable_defs (event_id, kind, label, sort_order) VALUES ($1, $2, $3, $4)`, [
+        newEventId,
         def.kind,
         def.label,
         def.sort_order,

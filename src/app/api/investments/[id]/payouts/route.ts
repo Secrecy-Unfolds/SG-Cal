@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createPayout, getInvestmentById, listPayoutsForInvestment } from "@/lib/investors";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 // equity investment's distributions — they don't themselves post to
 // capital_entries (money leaving isn't "capital raised"), so this is a
 // simple record, not an auto-posting flow like createInvestment().
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("payout", async (req: NextRequest, { params }: { params: { id: string } }) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -54,4 +57,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const payout = await createPayout({ investmentId, amount, currency, date, createdBy: session.uid });
   return NextResponse.json({ payout }, { status: 201 });
-}
+});

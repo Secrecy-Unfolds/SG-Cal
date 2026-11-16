@@ -8,6 +8,7 @@ import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer
 import { purchaseOrderCreatedEmail } from "@/lib/purchaseOrderEmailTemplates";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -38,7 +39,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ orders: rows, total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("purchase-order", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -63,4 +66,4 @@ export async function POST(req: NextRequest) {
   sendMailInBackground({ to: recipients, subject, html });
 
   return NextResponse.json({ order: result.po }, { status: 201 });
-}
+});

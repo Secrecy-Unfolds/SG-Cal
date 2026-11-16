@@ -20,7 +20,8 @@ export async function POST(req: NextRequest) {
   const planId = typeof body?.planId === "number" ? body.planId : null;
   const stepType = isEventType(body?.stepType) ? body.stepType : null;
   const title = typeof body?.title === "string" ? body.title.trim() : "";
-  const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
+  // "Description / notes" — one field since 0.4.76 (was the step's own notes).
+  const description = typeof body?.description === "string" ? body.description.trim() : "";
   const startAtStr = typeof body?.startAt === "string" ? body.startAt : "";
   const endAtStr = typeof body?.endAt === "string" ? body.endAt : "";
   const assigneeId = typeof body?.assigneeId === "number" ? body.assigneeId : null;
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
     planId,
     stepType,
     title,
-    notes,
+    description,
     startAt,
     endAt,
     assigneeId,

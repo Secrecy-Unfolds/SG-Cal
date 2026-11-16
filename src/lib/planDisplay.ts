@@ -1,5 +1,12 @@
 // Client-safe Process/Strategy/Idea constants/types — no server-only
 // imports (mirrors eventDisplay.ts's split from events.ts).
+import {
+  ITEM_STATUSES,
+  ITEM_STATUS_LABELS,
+  ITEM_STATUS_BADGE_CLASS,
+  isItemStatus,
+  type ItemStatus,
+} from "@/lib/itemStatus";
 
 export type PlanType = "process" | "strategy" | "idea";
 
@@ -23,32 +30,15 @@ export function planTypeFromParam(value: string | null | undefined): PlanType {
   return isPlanType(value) ? value : "process";
 }
 
-// done/not-done plus Blocked/Skipped/N/A (confirmed 2026-09-18/19) —
-// Skipped/N/A satisfy downstream prerequisites but are excluded from the
-// progress percentage (see lib/planSteps.ts / lib/planProgress.ts).
-export type StepStatus = "pending" | "done" | "blocked" | "skipped" | "na";
-
-export const STEP_STATUSES: StepStatus[] = ["pending", "done", "blocked", "skipped", "na"];
-
-export const STEP_STATUS_LABELS: Record<StepStatus, string> = {
-  pending: "Pending",
-  done: "Done",
-  blocked: "Blocked",
-  skipped: "Skipped",
-  na: "N/A",
-};
-
-export function isStepStatus(value: unknown): value is StepStatus {
-  return STEP_STATUSES.includes(value as StepStatus);
-}
-
-export const STEP_STATUS_BADGE_CLASS: Record<StepStatus, string> = {
-  pending: "bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50",
-  done: "bg-green-500/10 dark:bg-green-500/20 text-green-700 dark:text-green-300",
-  blocked: "bg-red-500/10 dark:bg-red-500/20 text-red-700 dark:text-red-300",
-  skipped: "bg-black/5 dark:bg-white/10 text-black/40 dark:text-white/40",
-  na: "bg-black/5 dark:bg-white/10 text-black/40 dark:text-white/40",
-};
+// Since 0.4.73 a step's status is its event's, from the one list every
+// calendar item shares (lib/itemStatus.ts); these names stay so existing
+// imports keep working. Skipped/N/A satisfy downstream prerequisites but
+// are excluded from the progress percentage (see computeStepProgress).
+export type StepStatus = ItemStatus;
+export const STEP_STATUSES = ITEM_STATUSES;
+export const STEP_STATUS_LABELS = ITEM_STATUS_LABELS;
+export const isStepStatus = isItemStatus;
+export const STEP_STATUS_BADGE_CLASS = ITEM_STATUS_BADGE_CLASS;
 
 // Why a step's "mark done" is currently disabled, mirrored client-side
 // from the same gate lib/planSteps.ts's status-transition route enforces
@@ -61,6 +51,13 @@ export const STEP_DONE_BLOCK_REASON_LABELS: Record<StepDoneBlockReason, string> 
   deliverable_incomplete: "Deliverable not filled in yet",
   milestone_prerequisite_unmet: "This Stage's Milestone is waiting on a prerequisite Milestone",
 };
+
+// The same reason, worded for the kind of item: a meeting's "deliverable"
+// is its Minutes of Meeting.
+export function doneBlockedMessage(reason: StepDoneBlockReason, type: "meeting" | "task"): string {
+  if (reason === "deliverable_incomplete" && type === "meeting") return "Minutes of Meeting not filled in yet";
+  return STEP_DONE_BLOCK_REASON_LABELS[reason];
+}
 
 // Both helpers below only ever need a step's status — kept minimal so a
 // plain aggregate query (list pages) can build these without joining in

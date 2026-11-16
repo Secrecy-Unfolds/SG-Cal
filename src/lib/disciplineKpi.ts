@@ -160,9 +160,16 @@ export async function computeAutoDisciplineMetrics(
       [employeeId, periodStart, periodEnd]
     ),
     query<{ status: string; completed_at: Date | null; due_at: Date }>(
-      `SELECT s.status, s.completed_at, e.start_at AS due_at
+      // "completed_at" here is when the assignee handed it in (entered Review
+      // Needed, 0.4.77) — only the manager's Done finishes a task, but how
+      // long it took runs to the hand-in. Done without a review: the Done time.
+      // A task is due at its due time — its end_at (0.4.78; it used to be its
+      // start), and that's also what puts it in a period.
+      `SELECT e.status, COALESCE(e.review_requested_at, e.completed_at) AS completed_at,
+              COALESCE(e.end_at, e.start_at) AS due_at
        FROM steps s JOIN events e ON e.id = s.event_id
-       WHERE e.assignee_id = $1 AND s.step_type = 'task' AND e.start_at BETWEEN $2::date AND ($3::date + interval '1 day')`,
+       WHERE e.assignee_id = $1 AND s.step_type = 'task'
+         AND COALESCE(e.end_at, e.start_at) BETWEEN $2::date AND ($3::date + interval '1 day')`,
       [employeeId, periodStart, periodEnd]
     ),
     query<{ score: number | null }>(

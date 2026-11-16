@@ -6,6 +6,7 @@ import CurrencySelect from "@/components/CurrencySelect";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -24,6 +25,7 @@ export default function VendorInvoiceFormModal({
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(po.currency);
   const [dueDate, setDueDate] = useState("");
+  const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,16 +39,12 @@ export default function VendorInvoiceFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/purchase-orders/${po.id}/invoices`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          invoiceNumber,
-          invoiceDate,
-          amount: amountNum,
-          currency,
-          dueDate: dueDate || null,
-        }),
+      const res = await saveKey.post(`/api/purchase-orders/${po.id}/invoices`, {
+        invoiceNumber,
+        invoiceDate,
+        amount: amountNum,
+        currency,
+        dueDate: dueDate || null,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

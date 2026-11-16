@@ -1,23 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  listMeetingsNeedingStartReminder,
-  listTasksNeedingEndReminder,
-  markStartReminderSent,
-  markEndReminderSent,
-} from "@/lib/events";
+  claimOverdueReminder,
+  claimUpcomingReminder,
+  listItemsNeedingOverdueReminder,
+  listItemsNeedingUpcomingReminder,
+  reminderPeopleIds,
+  stepReminderFor,
+} from "@/lib/itemReminders";
 import { getEmailsByIds } from "@/lib/users";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
-import { meetingStartingSoonEmail, taskDueSoonEmail } from "@/lib/emailTemplates";
+import { itemOverdueEmail, meetingStartingSoonEmail, taskDueSoonEmail } from "@/lib/emailTemplates";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { maybeSendDailyDigest, maybeSendWeeklyDigest } from "@/lib/digests";
 import { processRecurringExpenses } from "@/lib/recurringExpenses";
 import { processRecurringIncome } from "@/lib/recurringIncome";
-import {
-  listStepsNeedingOverdueReminder,
-  listStepsNeedingUpcomingReminder,
-  markOverdueReminderSent,
-  markUpcomingReminderSent,
-} from "@/lib/planSteps";
 import { stepOverdueEmail, stepUpcomingEmail } from "@/lib/planEmailTemplates";
 import { listExpiringDocumentsNeedingReminder, markExpiryReminderSent } from "@/lib/hr";
 import { documentExpiringEmail } from "@/lib/hrEmailTemplates";
@@ -32,70 +28,43 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Meeting reminders go only to that meeting's attendees; task reminders go
-  // to the assignee plus admin-level users (who can already see/manage every
-  // task). Neither broadcasts to every user anymore.
-  const adminEmails = await getAdminLevelRecipientEmails("calendar");
-
-  // Claim each reminder first, then fire its email in the background (0.4.65,
-  // v5 "Half-done and double-run writes" item 11): the mark* calls only
-  // succeed for the first caller, so two overlapping sweeps (a scheduler
-  // retry, a manual hit) can't both email the same reminder — before, each
-  // sweep sent, then marked. A slow or failing send from the relay still
-  // doesn't block marking (or hold up the rest of this sweep's items).
-  const meetings = await listMeetingsNeedingStartReminder();
-  for (const meeting of meetings) {
-    if (!(await markStartReminderSent(meeting.id))) continue;
-    const recipients = await getEmailsByIds(meeting.attendees.map((a) => a.id));
-    const { subject, html } = meetingStartingSoonEmail(meeting);
-    sendMailInBackground({ to: recipients, subject, html });
-  }
-
-  const tasks = await listTasksNeedingEndReminder();
-  for (const task of tasks) {
-    if (!(await markEndReminderSent(task.id))) continue;
-    const assigneeEmails = task.assignee_id ? await getEmailsByIds([task.assignee_id]) : [];
-    const recipients = Array.from(new Set([...assigneeEmails, ...adminEmails]));
-    const { subject, html } = taskDueSoonEmail(task);
-    sendMailInBackground({ to: recipients, subject, html });
-  }
-
-  // Phase 5 of the Process/Strategy/Idea workflow builder — an overdue
-  // step's assignee (attendees, for a meeting) plus admin-level "Plans & Strategy" (still the
-  // "ideas" category internally, see lib/notificationPreferencesDisplay.ts)
-  // subscribers get notified, same shape as the task-due-soon reminder
-  // above. Recipients are resolved per step, not hoisted out of the loop,
-  // since each step can have a different assignee.
+  // Meetings and tasks — plain Calendar items and Strategy steps — in one
+  // sweep (lib/itemReminders.ts, 0.4.75). Recipients as before: a meeting's
+  // reminder goes to its attendees; a task's to its assignee plus Admin-level
+  // subscribers, of "calendar" for a plain item and "Plans & Strategy" (still
+  // "ideas" internally) for a step; an overdue reminder to its people plus
+  // those subscribers. Claim each first, then email in the background
+  // (0.4.65): two overlapping sweeps can't both send one, and a slow relay
+  // doesn't hold up the rest.
+  const calendarAdminEmails = await getAdminLevelRecipientEmails("calendar");
   const plansAdminEmails = await getAdminLevelRecipientEmails("ideas");
 
-  // Upcoming (0.2.10): a task due within 3 hours / a meeting starting within
-  // an hour. Mirrors Calendar's own recipients — a task's assignee plus
-  // admin-level "Plans & Strategy" subscribers, but a meeting only goes to
-  // its attendees (Calendar deliberately doesn't broadcast meeting reminders).
-  // Calendar's own sweeps skip step-backed events, so nobody is emailed twice.
-  const upcomingSteps = await listStepsNeedingUpcomingReminder();
-  for (const step of upcomingSteps) {
-    if (!(await markUpcomingReminderSent(step.id))) continue;
-    const recipients =
-      step.step_type === "task"
-        ? Array.from(
-            new Set([
-              ...(step.assignee_id !== null ? await getEmailsByIds([step.assignee_id]) : []),
-              ...plansAdminEmails,
-            ])
-          )
-        : await getEmailsByIds(step.attendee_ids);
-    const { subject, html } = stepUpcomingEmail(step);
+  let upcomingNotified = 0;
+  for (const item of await listItemsNeedingUpcomingReminder()) {
+    if (!(await claimUpcomingReminder(item.event))) continue;
+    upcomingNotified++;
+    const e = item.event;
+    const personEmails = await getEmailsByIds(reminderPeopleIds(e));
+    const adminEmails = item.step ? plansAdminEmails : calendarAdminEmails;
+    const recipients = e.type === "meeting" ? personEmails : Array.from(new Set([...personEmails, ...adminEmails]));
+    const stepReminder = stepReminderFor(item);
+    const { subject, html } = stepReminder
+      ? stepUpcomingEmail(stepReminder)
+      : e.type === "meeting"
+      ? meetingStartingSoonEmail(e)
+      : taskDueSoonEmail(e);
     sendMailInBackground({ to: recipients, subject, html });
   }
-  const overdueSteps = await listStepsNeedingOverdueReminder();
-  for (const step of overdueSteps) {
-    if (!(await markOverdueReminderSent(step.id))) continue;
-    // A task's reminder goes to its assignee, a meeting's to its attendees.
-    const personIds = step.step_type === "task" ? (step.assignee_id !== null ? [step.assignee_id] : []) : step.attendee_ids;
-    const personEmails = await getEmailsByIds(personIds);
-    const recipients = Array.from(new Set([...personEmails, ...plansAdminEmails]));
-    const { subject, html } = stepOverdueEmail(step);
+
+  let overdueNotified = 0;
+  for (const item of await listItemsNeedingOverdueReminder()) {
+    if (!(await claimOverdueReminder(item.event.id))) continue;
+    overdueNotified++;
+    const personEmails = await getEmailsByIds(reminderPeopleIds(item.event));
+    const adminEmails = item.step ? plansAdminEmails : calendarAdminEmails;
+    const recipients = Array.from(new Set([...personEmails, ...adminEmails]));
+    const stepReminder = stepReminderFor(item);
+    const { subject, html } = stepReminder ? stepOverdueEmail(stepReminder) : itemOverdueEmail(item.event);
     sendMailInBackground({ to: recipients, subject, html });
   }
 
@@ -126,10 +95,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
-    meetingsNotified: meetings.length,
-    tasksNotified: tasks.length,
-    upcomingStepsNotified: upcomingSteps.length,
-    overdueStepsNotified: overdueSteps.length,
+    upcomingNotified,
+    overdueNotified,
     expiringDocumentsNotified: expiringDocs.length,
     dailyDigest,
     weeklyDigest,

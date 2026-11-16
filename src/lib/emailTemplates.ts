@@ -163,6 +163,24 @@ export function meetingStartingSoonEmail(e: EventRow): { subject: string; html: 
   };
 }
 
+// A plain Calendar item past its due moment and still not finished (0.4.75
+// — before, only Strategy steps got overdue reminders; lib/itemReminders.ts).
+export function itemOverdueEmail(e: EventRow): { subject: string; html: string } {
+  const isTask = e.type === "task";
+  return {
+    subject: `Overdue: ${e.title}`,
+    html: wrap(
+      `"${e.title}" is overdue`,
+      isTask ? "Task overdue" : "Meeting not marked done",
+      introText(
+        isTask
+          ? "This task is past its due time and still isn't done:"
+          : "This meeting is over but hasn't been marked Done yet — fill in its minutes if it needs them, then mark it Done:"
+      ) + eventCard(e)
+    ),
+  };
+}
+
 export function taskDueSoonEmail(e: EventRow): { subject: string; html: string } {
   return {
     subject: `Due in 3 hours: ${e.title}`,

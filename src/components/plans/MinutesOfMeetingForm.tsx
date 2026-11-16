@@ -11,12 +11,14 @@ const inputClass =
 // not a rigid form. Only `discussion` is required for the completion gate
 // (confirmed 2026-09-19), so this form never blocks saving on the other
 // three being empty.
+// Any calendar meeting's minutes, Strategy step or not (keyed by the event
+// since 0.4.74).
 export default function MinutesOfMeetingForm({
-  stepId,
+  eventId,
   mom,
   onSaved,
 }: {
-  stepId: number;
+  eventId: number;
   mom: MinutesOfMeetingRow | null;
   onSaved: () => void;
 }) {
@@ -31,7 +33,7 @@ export default function MinutesOfMeetingForm({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/plans/steps/${stepId}/mom`, {
+      const res = await fetch(`/api/events/${eventId}/mom`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ attendees, discussion, decisions, actionItems }),

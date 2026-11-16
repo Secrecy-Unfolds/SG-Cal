@@ -27,7 +27,7 @@ export async function listGraphStepsForPlans(planIds: number[]): Promise<Map<num
   if (planIds.length === 0) return byPlan;
 
   const res = await query<GraphStepQueryRow>(
-    `SELECT s.id, s.plan_id, e.title, s.step_type, s.status, s.sort_order, e.start_at, e.end_at,
+    `SELECT s.id, s.plan_id, e.title, s.step_type, e.status, s.sort_order, e.start_at, e.end_at,
             au.username AS assignee_username,
             (SELECT COUNT(*)::int FROM event_attendees ea WHERE ea.event_id = e.id) AS attendee_count,
             COALESCE((SELECT json_agg(sp.prerequisite_step_id ORDER BY sp.prerequisite_step_id)

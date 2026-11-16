@@ -6,6 +6,7 @@ import TeamProjectPicker, { type TeamProjectValue } from "@/components/organizat
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -24,6 +25,7 @@ export default function RequisitionFormModal({
   const [quantityNeeded, setQuantityNeeded] = useState(1);
   const [quantityUnit, setQuantityUnit] = useState("pcs");
   const [justification, setJustification] = useState("");
+  const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
@@ -37,18 +39,14 @@ export default function RequisitionFormModal({
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/procurement/requisitions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productName: productName.trim(),
-          description,
-          quantityNeeded,
-          quantityUnit,
-          justification,
-          projectId: teamProject.projectId,
-          teamId: teamProject.teamId,
-        }),
+      const res = await saveKey.post("/api/procurement/requisitions", {
+        productName: productName.trim(),
+        description,
+        quantityNeeded,
+        quantityUnit,
+        justification,
+        projectId: teamProject.projectId,
+        teamId: teamProject.teamId,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

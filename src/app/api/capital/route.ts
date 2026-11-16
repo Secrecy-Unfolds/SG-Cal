@@ -5,6 +5,7 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createCapitalEntry, listCapitalEntriesPage } from "@/lib/capital";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { isCapitalSource } from "@/lib/capitalDisplay";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,9 @@ export async function GET(req: NextRequest) {
 // Manual entries only — owner contributions, loans, grants, "other".
 // Investor/government-support money is posted via /api/investments and
 // /api/government-support instead, which link back to their source record.
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("capital-entry", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -46,4 +49,4 @@ export async function POST(req: NextRequest) {
 
   const entry = await createCapitalEntry({ source, amount, currency, date, description, createdBy: session.uid });
   return NextResponse.json({ entry }, { status: 201 });
-}
+});

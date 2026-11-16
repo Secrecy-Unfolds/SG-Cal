@@ -9,7 +9,7 @@ import PlanProgressBar from "@/components/plans/PlanProgressBar";
 import PlanShareModal from "@/components/plans/PlanShareModal";
 import PromoteIdeaModal from "@/components/plans/PromoteIdeaModal";
 import AddToStrategyModal from "@/components/plans/AddToStrategyModal";
-import StepFormModal from "@/components/plans/StepFormModal";
+import ItemFormModal from "@/components/ItemFormModal";
 import StepCard from "@/components/plans/StepCard";
 import PlanHierarchyGraph from "@/components/plans/PlanHierarchyGraph";
 import SegmentedToggle from "@/components/plans/SegmentedToggle";
@@ -19,6 +19,7 @@ import type { PlanProgress } from "@/lib/planProgress";
 import type { StartFloor } from "@/lib/planTiming";
 import { graphStepFromRow, stepTreeNode, type GraphFrame, type TreeNode } from "@/lib/planGraph";
 import { PLAN_TYPE_LABELS, type StepStatus } from "@/lib/planDisplay";
+import { canFillWork, statusChoicesFor } from "@/lib/itemStatus";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import { AnimatePresence } from "motion/react";
 import TabFade from "@/components/hud/TabFade";
@@ -34,6 +35,8 @@ export default function PlanDetailClient({
   siblingStages,
   frames,
   isAdmin,
+  viewerUid,
+  viewerSubordinateIds,
 }: {
   plan: PlanRow;
   steps: StepRow[];
@@ -50,6 +53,10 @@ export default function PlanDetailClient({
   // (empty for a standalone Process/Idea).
   frames: GraphFrame[];
   isAdmin: boolean;
+  // Who's looking, and everyone below them: whose step statuses they may
+  // change (lib/itemStatus.ts — the same rule as the calendar).
+  viewerUid: number;
+  viewerSubordinateIds: number[];
 }) {
   const router = useAppRouter();
   const [showEditPlan, setShowEditPlan] = useState(false);
@@ -115,6 +122,7 @@ export default function PlanDetailClient({
   }
 
   const otherStepOptions = steps.map((s) => ({ id: s.id, title: s.title }));
+  const subordinateSet = useMemo(() => new Set(viewerSubordinateIds), [viewerSubordinateIds]);
 
   const treeNodes = useMemo(() => steps.map((s) => stepTreeNode(graphStepFromRow(s))), [steps]);
   const handleSelectNode = useCallback(
@@ -230,6 +238,21 @@ export default function PlanDetailClient({
                     step={step}
                     allSteps={steps}
                     readOnly={!isAdmin}
+                    statusChoices={statusChoicesFor(
+                      { uid: viewerUid, isAdmin },
+                      {
+                        type: step.step_type,
+                        status: step.status,
+                        assignee_id: step.assignee_id,
+                        created_by: step.created_by,
+                        attendees: step.attendees,
+                      },
+                      subordinateSet
+                    )}
+                    canFill={canFillWork(
+                      { uid: viewerUid, isAdmin },
+                      { type: step.step_type, assignee_id: step.assignee_id, created_by: step.created_by, attendees: step.attendees }
+                    )}
                     onEdit={() => setEditingStep(step)}
                     onStatusChange={(status) => handleStatusChange(step, status)}
                   />
@@ -256,10 +279,10 @@ export default function PlanDetailClient({
       </AnimatePresence>
       <AnimatePresence>
         {showCreateStep && (
-          <StepFormModal
-            planId={plan.id}
-            otherSteps={otherStepOptions}
-            startFloor={stepStartFloor}
+          <ItemFormModal
+            viewer={{ uid: viewerUid, isAdmin }}
+            subordinateIds={subordinateSet}
+            plan={{ planId: plan.id, otherSteps: otherStepOptions, startFloor: stepStartFloor }}
             onClose={() => setShowCreateStep(false)}
             onSaved={afterStepChange}
             onDeleted={afterStepChange}
@@ -268,11 +291,10 @@ export default function PlanDetailClient({
       </AnimatePresence>
       <AnimatePresence>
         {editingStep && (
-          <StepFormModal
-            planId={plan.id}
-            otherSteps={otherStepOptions}
-            startFloor={stepStartFloor}
-            step={editingStep}
+          <ItemFormModal
+            viewer={{ uid: viewerUid, isAdmin }}
+            subordinateIds={subordinateSet}
+            plan={{ planId: plan.id, otherSteps: otherStepOptions, startFloor: stepStartFloor, step: editingStep }}
             onClose={() => setEditingStep(null)}
             onSaved={afterStepChange}
             onDeleted={afterStepChange}

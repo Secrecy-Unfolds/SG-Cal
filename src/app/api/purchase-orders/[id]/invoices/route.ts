@@ -10,6 +10,7 @@ import { getEmailsByIds } from "@/lib/users";
 import { getDepartmentLeadershipEmails, resolvePurchaseDepartmentId } from "@/lib/orgNotify";
 import { transactionFromVendorInvoiceEmail } from "@/lib/accountingEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -32,7 +33,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ invoices });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("vendor-invoice", async (req: NextRequest, { params }: { params: { id: string } }) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -86,4 +89,4 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   sendMailInBackground({ to: recipients, subject, html });
 
   return NextResponse.json({ invoice }, { status: 201 });
-}
+});

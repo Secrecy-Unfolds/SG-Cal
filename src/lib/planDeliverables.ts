@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import type { PoolClient } from "pg";
 import { del } from "@vercel/blob";
 
 // Single source of truth for the client-safe pieces lives in
@@ -10,22 +11,44 @@ export type {
   DeliverableFileRow,
   DeliverableDefRow,
 } from "@/lib/planDeliverablesDisplay";
-export { isDeliverableKind, isDeliverableDefFilled } from "@/lib/planDeliverablesDisplay";
+export { isDeliverableKind, isDeliverableDefFilled, isDeliverableGateSatisfied } from "@/lib/planDeliverablesDisplay";
 
-import type { DeliverableKind } from "@/lib/planDeliverablesDisplay";
+import { isDeliverableKind, type DeliverableKind } from "@/lib/planDeliverablesDisplay";
 
-export async function addDeliverableDef(input: {
-  stepId: number;
-  kind: DeliverableKind;
-  label: string;
-  sortOrder: number;
-}): Promise<{ id: number }> {
-  const res = await query<{ id: number }>(
-    `INSERT INTO step_deliverable_defs (step_id, kind, label, sort_order)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [input.stepId, input.kind, input.label, input.sortOrder]
+// Since 0.4.74 a deliverable belongs to a calendar item (event) — a
+// Strategy step's or a plain Calendar task's alike. The table is still
+// called step_deliverable_defs; its step_id column is no longer used.
+
+type Db = Pick<PoolClient, "query">;
+
+// The new deliverable placeholders in a create/edit request body.
+export function parseDeliverableDefs(value: unknown): { kind: DeliverableKind; label: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((d) => isDeliverableKind(d?.kind) && typeof d?.label === "string" && d.label.trim())
+    .map((d) => ({ kind: d.kind as DeliverableKind, label: (d.label as string).trim() }));
+}
+
+// Appends placeholders after the event's existing ones. `db` lets a caller
+// add them inside its own transaction (creating a step or a calendar item).
+export async function addDeliverableDefs(
+  eventId: number,
+  defs: { kind: DeliverableKind; label: string }[],
+  db: Db = { query: query as Db["query"] }
+): Promise<void> {
+  if (defs.length === 0) return;
+  const start = await db.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM step_deliverable_defs WHERE event_id = $1`,
+    [eventId]
   );
-  return res.rows[0];
+  for (let i = 0; i < defs.length; i++) {
+    await db.query(`INSERT INTO step_deliverable_defs (event_id, kind, label, sort_order) VALUES ($1, $2, $3, $4)`, [
+      eventId,
+      defs[i].kind,
+      defs[i].label,
+      start.rows[0].n + i,
+    ]);
+  }
 }
 
 // Every deliverable upload attaches immediately on select (there's no
@@ -45,14 +68,26 @@ export async function deleteDeliverableDef(id: number): Promise<void> {
   await Promise.all(filesRes.rows.map((f) => del(f.blob_url).catch(() => {})));
 }
 
-export async function getDeliverableDefStepId(id: number): Promise<number | null> {
-  const res = await query<{ step_id: number }>(`SELECT step_id FROM step_deliverable_defs WHERE id = $1`, [id]);
-  return res.rows[0]?.step_id ?? null;
+// Which event a def belongs to and what kind it is (null: no such def).
+export async function getDeliverableDef(id: number): Promise<{ event_id: number; kind: DeliverableKind } | null> {
+  const res = await query<{ event_id: number; kind: DeliverableKind }>(
+    `SELECT event_id, kind FROM step_deliverable_defs WHERE id = $1`,
+    [id]
+  );
+  return res.rows[0] ?? null;
 }
 
-export async function getDeliverableDefKind(id: number): Promise<DeliverableKind | null> {
-  const res = await query<{ kind: DeliverableKind }>(`SELECT kind FROM step_deliverable_defs WHERE id = $1`, [id]);
-  return res.rows[0]?.kind ?? null;
+// Every uploaded file of these events' deliverables — collected before the
+// events are deleted (the rows cascade away), then removed from Blob.
+export async function deliverableBlobUrlsForEvents(eventIds: number[], db: Db = { query: query as Db["query"] }): Promise<string[]> {
+  if (eventIds.length === 0) return [];
+  const res = await db.query<{ blob_url: string }>(
+    `SELECT f.blob_url FROM step_deliverable_files f
+     JOIN step_deliverable_defs d ON d.id = f.deliverable_def_id
+     WHERE d.event_id = ANY($1::int[])`,
+    [eventIds]
+  );
+  return res.rows.map((r) => r.blob_url);
 }
 
 // Only meaningful for kind='text' — image/pdf defs are filled via
@@ -90,4 +125,32 @@ export async function addDeliverableFileVersion(input: {
     [input.uploadedBy, input.deliverableDefId]
   );
   return { id: res.rows[0].id, version_number: versionNumber };
+}
+
+// The JSON array of one event's deliverable defs (with their file versions,
+// newest first), for a SELECT — `eventIdSql` is the outer query's column
+// holding the event id (e.g. "s.event_id", "e.id").
+export function deliverableDefsJson(eventIdSql: string): string {
+  return `COALESCE(
+           (SELECT json_agg(json_build_object(
+               'id', d.id, 'event_id', d.event_id, 'kind', d.kind, 'label', d.label,
+               'sort_order', d.sort_order, 'text_value', d.text_value,
+               'filled_by', d.filled_by, 'filled_by_username', fu.username, 'filled_at', d.filled_at,
+               'created_at', d.created_at,
+               'files', COALESCE(
+                 (SELECT json_agg(json_build_object(
+                     'id', f.id, 'deliverable_def_id', f.deliverable_def_id, 'version_number', f.version_number,
+                     'blob_url', f.blob_url, 'file_name', f.file_name, 'mime_type', f.mime_type,
+                     'size_bytes', f.size_bytes, 'uploaded_by', f.uploaded_by,
+                     'uploaded_by_username', uu.username, 'uploaded_at', f.uploaded_at
+                   ) ORDER BY f.version_number DESC)
+                  FROM step_deliverable_files f LEFT JOIN users uu ON uu.id = f.uploaded_by
+                  WHERE f.deliverable_def_id = d.id),
+                 '[]'
+               )
+             ) ORDER BY d.sort_order ASC, d.id ASC)
+            FROM step_deliverable_defs d LEFT JOIN users fu ON fu.id = d.filled_by
+            WHERE d.event_id = ${eventIdSql}),
+           '[]'
+         )`;
 }

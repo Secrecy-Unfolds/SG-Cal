@@ -13,6 +13,7 @@ import { getAdminLevelRecipientEmails, getSuperAdminRecipientEmails, sendMailInB
 import { expenseApprovalNeededEmail, transactionCreatedEmail } from "@/lib/accountingEmailTemplates";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -34,7 +35,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ transactions: redactPayrollTransactionsForViewer(rows, isAdmin), total });
 }
 
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("transaction", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -101,4 +104,4 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ transaction }, { status: 201 });
-}
+});

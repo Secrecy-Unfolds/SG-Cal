@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { addDeliverableFileVersion, getDeliverableDefKind, getDeliverableDefStepId } from "@/lib/planDeliverables";
+import { getEventById } from "@/lib/events";
+import { addDeliverableFileVersion, getDeliverableDef } from "@/lib/planDeliverables";
+import { canFillWork, fillWorkDeniedMessage } from "@/lib/itemStatus";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -14,26 +16,26 @@ function parseId(idParam: string): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-// Reuses the same Vercel Blob upload pattern as procurement/accounting
-// uploads, but this is the first one with real version history —
-// re-uploading here inserts a new step_deliverable_files row rather than
-// overwriting (see db/schema.sql's comment on that table).
+// Uploads a new version of an image/PDF deliverable (0.4.74 — any calendar
+// item's; was under /api/plans/steps/[id]/deliverables, Admin-only).
+// Re-uploading adds a version rather than overwriting (see db/schema.sql's
+// comment on step_deliverable_files). Who: canFillWork.
 export async function POST(req: NextRequest, { params }: { params: { id: string; defId: string } }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdminLevel(session.role)) {
-    return NextResponse.json({ error: "Only Admins and Super Admins can upload a deliverable" }, { status: 403 });
-  }
 
-  const stepId = parseId(params.id);
+  const eventId = parseId(params.id);
   const defId = parseId(params.defId);
-  if (!stepId || !defId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  if (!eventId || !defId) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  const [defStepId, kind] = await Promise.all([getDeliverableDefStepId(defId), getDeliverableDefKind(defId)]);
-  if (defStepId === null || defStepId !== stepId) {
+  const [event, def] = await Promise.all([getEventById(eventId), getDeliverableDef(defId)]);
+  if (!event || !def || def.event_id !== eventId) {
     return NextResponse.json({ error: goneMessage("deliverable") }, { status: 404 });
   }
-  if (kind !== "image" && kind !== "pdf") {
+  if (!canFillWork({ uid: session.uid, isAdmin: isAdminLevel(session.role) }, event)) {
+    return NextResponse.json({ error: fillWorkDeniedMessage(event.type) }, { status: 403 });
+  }
+  if (def.kind !== "image" && def.kind !== "pdf") {
     return NextResponse.json({ error: "This deliverable doesn't accept a file upload" }, { status: 400 });
   }
 
@@ -51,10 +53,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   }
   const isImage = file.type.startsWith("image/");
   const isPdf = file.type === "application/pdf";
-  if (kind === "image" && !isImage) {
+  if (def.kind === "image" && !isImage) {
     return NextResponse.json({ error: "This deliverable only accepts image files" }, { status: 400 });
   }
-  if (kind === "pdf" && !isPdf) {
+  if (def.kind === "pdf" && !isPdf) {
     return NextResponse.json({ error: "This deliverable only accepts PDF files" }, { status: 400 });
   }
   if (file.size > MAX_SIZE_BYTES) {

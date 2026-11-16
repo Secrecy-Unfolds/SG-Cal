@@ -21,6 +21,7 @@ import {
 } from "@/lib/procurementDisplay";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { useSaveKey } from "@/components/useSaveKey";
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -73,6 +74,7 @@ export default function ProductDetailClient({
   const [showEvaluation, setShowEvaluation] = useState(false);
   const [confirmingDeleteProduct, setConfirmingDeleteProduct] = useState(false);
   const [confirmingRemoveVendor, setConfirmingRemoveVendor] = useState<ProductVendorData | null>(null);
+  const saveKey = useSaveKey();
   const [sendingToProcurement, setSendingToProcurement] = useState(false);
   const [poCreatedMessage, setPoCreatedMessage] = useState<string | null>(null);
   const [departmentId, setDepartmentId] = useState<number | null>(myDepartmentId);
@@ -201,16 +203,12 @@ export default function ProductDetailClient({
     setError(null);
     setPoCreatedMessage(null);
     try {
-      const res = await fetch("/api/purchase-orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productId: product.id,
-          // Only meaningful (and only shown as a picker) when the Product
-          // has no project_id — otherwise the server derives it from the
-          // Project instead, see createPurchaseOrderFromProduct.
-          ...(product.project_id ? {} : { departmentId }),
-        }),
+      const res = await saveKey.post("/api/purchase-orders", {
+        productId: product.id,
+        // Only meaningful (and only shown as a picker) when the Product
+        // has no project_id — otherwise the server derives it from the
+        // Project instead, see createPurchaseOrderFromProduct.
+        ...(product.project_id ? {} : { departmentId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

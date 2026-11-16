@@ -87,9 +87,9 @@ export function stepOverdueEmail(step: OverdueStepReminder): { subject: string; 
                 <strong>${stepDueLabel(step)}</strong>
               </div>
               ${
-                step.notes
+                step.description
                   ? `<div style="margin-top:8px; font-size:13px; line-height:1.5; color:#4b5563; white-space:pre-wrap;">${escapeHtml(
-                      step.notes
+                      step.description
                     )}</div>`
                   : ""
               }
@@ -125,9 +125,9 @@ export function stepUpcomingEmail(step: UpcomingStepReminder): { subject: string
                 <strong>${stepDueLabel(step)}</strong>
               </div>
               ${
-                step.notes
+                step.description
                   ? `<div style="margin-top:8px; font-size:13px; line-height:1.5; color:#4b5563; white-space:pre-wrap;">${escapeHtml(
-                      step.notes
+                      step.description
                     )}</div>`
                   : ""
               }

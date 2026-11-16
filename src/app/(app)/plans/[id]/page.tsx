@@ -10,6 +10,7 @@ import { getFloorForMilestone, getFloorForPlanStart, getFloorForSteps } from "@/
 import { buildStrategyGraph } from "@/lib/planGraphData";
 import type { GraphFrame } from "@/lib/planGraph";
 import PlanDetailClient from "@/components/plans/PlanDetailClient";
+import { subordinateIdsFor } from "@/lib/itemStatusServer";
 import StrategyDetailClient from "@/components/plans/StrategyDetailClient";
 
 export default async function PlanDetailPage({ params }: { params: { id: string } }) {
@@ -92,6 +93,8 @@ export default async function PlanDetailPage({ params }: { params: { id: string 
       siblingStages={siblingStages}
       frames={frames}
       isAdmin={isAdmin}
+      viewerUid={session.uid}
+      viewerSubordinateIds={Array.from(await subordinateIdsFor(session.uid, session.role))}
     />
   );
 }

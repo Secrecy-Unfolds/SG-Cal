@@ -5,6 +5,7 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createInvestment, listInvestments } from "@/lib/investors";
 import { isInvestmentType } from "@/lib/investorsDisplay";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,9 @@ export async function GET() {
 
 // Creating an investment auto-posts a matching capital_entries row — see
 // createInvestment() in lib/investors.ts.
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("investment", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -53,4 +56,4 @@ export async function POST(req: NextRequest) {
     }
     throw err;
   }
-}
+});

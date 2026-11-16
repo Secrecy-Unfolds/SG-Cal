@@ -4,6 +4,7 @@ import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
 import { createGovernmentSupport, listGovernmentSupport } from "@/lib/governmentSupport";
 import { goneMessage } from "@/lib/notFound";
+import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,9 @@ export async function GET() {
 // Creating a support record auto-posts a matching capital_entries row — see
 // createGovernmentSupport() in lib/governmentSupport.ts. `expectations` is
 // optional — omitted/empty means no expectation of return, per the v2 plan.
-export async function POST(req: NextRequest) {
+// withSaveKey: a retry from the same form after a lost reply gets the first
+// reply back instead of creating a second record (lib/saveKeyServer.ts).
+export const POST = withSaveKey("government-support", async (req: NextRequest) => {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isAdminLevel(session.role)) {
@@ -51,4 +54,4 @@ export async function POST(req: NextRequest) {
     }
     throw err;
   }
-}
+});

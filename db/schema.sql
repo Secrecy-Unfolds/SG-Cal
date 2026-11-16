@@ -1899,3 +1899,150 @@ DO $$ BEGIN
     INSERT INTO one_time_migrations (key) VALUES ('chief_officer_full_titles');
   END IF;
 END $$;
+
+-- 0.4.71: save keys for "create" forms (lib/saveKey.ts, lib/saveKeyServer.ts).
+-- Each opened form sends one random key with every save attempt; the first
+-- request claims it here and its reply is stored, so a retry after a lost
+-- reply gets that reply back instead of creating the record a second time.
+-- body_hash is a hash of what the form sent: a retry with different contents
+-- is not answered with the first reply. response stays NULL while the first
+-- request is running, or if it failed in a way that may have left the record
+-- behind (a retry is then told to check the list first). Rows older than a
+-- week are cleared by the helper.
+CREATE TABLE IF NOT EXISTS request_keys (
+  key TEXT PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  response JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 0.4.73 (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy", phase 2): one
+-- status list for every meeting and task, stored on the event. Before, a
+-- Calendar task had events.status (backlog/pending/in_progress/
+-- review_needed/closed) and a Strategy step had its own steps.status
+-- (pending/done/blocked/skipped/na), kept apart. Now events.status is the
+-- only one: backlog, pending, in_progress, review_needed, blocked, done,
+-- skipped, na (lib/itemStatus.ts). "closed" became "done". When it became
+-- Done, and by whom, moved to the event too (was steps.completed_at/by).
+-- steps.status / completed_at / completed_by are no longer read or written;
+-- left in place until production has run this, then they can be dropped.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS completed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'one_item_status') THEN
+    -- A step that's finished or blocked: the step's status wins (it's what
+    -- plan progress and prerequisites were counting), with its completion.
+    UPDATE events e SET status = s.status, completed_at = s.completed_at, completed_by = s.completed_by
+      FROM steps s
+      WHERE s.event_id = e.id AND s.status IN ('done', 'blocked', 'skipped', 'na');
+    -- A step still pending keeps its event's progress (backlog/pending/in
+    -- progress/review). A Calendar "closed" on it can't become Done — the
+    -- step's own Done gate never passed — so it waits for review instead.
+    -- A meeting's unused 'backlog' becomes 'pending'.
+    UPDATE events e SET status = CASE
+        WHEN e.status = 'closed' THEN 'review_needed'
+        WHEN e.type = 'meeting' AND e.status = 'backlog' THEN 'pending'
+        ELSE e.status END
+      FROM steps s
+      WHERE s.event_id = e.id AND s.status = 'pending';
+    -- Plain Calendar items. When a closed task was closed was never
+    -- recorded, so its completed_at stays empty.
+    UPDATE events SET status = 'done' WHERE status = 'closed';
+    UPDATE events SET status = 'pending' WHERE type = 'meeting' AND status = 'backlog';
+    INSERT INTO one_time_migrations (key) VALUES ('one_item_status');
+  END IF;
+END $$;
+
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_status_check;
+ALTER TABLE events ADD CONSTRAINT events_status_check
+  CHECK (status IN ('backlog', 'pending', 'in_progress', 'review_needed', 'blocked', 'done', 'skipped', 'na'));
+
+-- 0.4.74 (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy", phase 3): Minutes
+-- of Meeting and required deliverables belong to the event, so a plain
+-- Calendar meeting/task can have them too, not only a Strategy step. The
+-- tables keep their names; their key moves from step_id to event_id (a
+-- step's event is steps.event_id), and "requires a deliverable" moves to
+-- events.requires_deliverable (for a meeting: its minutes must be filled
+-- before Done). step_id / steps.requires_deliverable are no longer read or
+-- written; left in place until production has run this, then droppable.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS requires_deliverable BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE minutes_of_meeting ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES events(id) ON DELETE CASCADE;
+ALTER TABLE step_deliverable_defs ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES events(id) ON DELETE CASCADE;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'work_on_events') THEN
+    UPDATE events e SET requires_deliverable = s.requires_deliverable FROM steps s WHERE s.event_id = e.id;
+    UPDATE minutes_of_meeting m SET event_id = s.event_id FROM steps s WHERE s.id = m.step_id;
+    UPDATE step_deliverable_defs d SET event_id = s.event_id FROM steps s WHERE s.id = d.step_id;
+    ALTER TABLE minutes_of_meeting DROP CONSTRAINT IF EXISTS minutes_of_meeting_pkey;
+    ALTER TABLE minutes_of_meeting ALTER COLUMN step_id DROP NOT NULL;
+    ALTER TABLE minutes_of_meeting ALTER COLUMN event_id SET NOT NULL;
+    ALTER TABLE minutes_of_meeting ADD PRIMARY KEY (event_id);
+    ALTER TABLE step_deliverable_defs ALTER COLUMN step_id DROP NOT NULL;
+    ALTER TABLE step_deliverable_defs ALTER COLUMN event_id SET NOT NULL;
+    INSERT INTO one_time_migrations (key) VALUES ('work_on_events');
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS step_deliverable_defs_event_id_idx ON step_deliverable_defs (event_id);
+
+-- 0.4.75 (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy", phase 4): one
+-- reminder sweep over every meeting/task (lib/itemReminders.ts) instead of
+-- Calendar's and Strategy's separate ones. Reminder state lives on the
+-- event: start_reminder_sent_at (a meeting's "starting soon"),
+-- end_reminder_sent_at (a task's "due soon") and, new here,
+-- overdue_reminder_sent_at. steps.upcoming_reminder_sent_at /
+-- overdue_reminder_sent_at are no longer read or written.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS overdue_reminder_sent_at TIMESTAMPTZ;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'reminders_on_events') THEN
+    -- A Strategy step's reminders already sent stay sent.
+    UPDATE events e SET overdue_reminder_sent_at = s.overdue_reminder_sent_at
+      FROM steps s WHERE s.event_id = e.id AND s.overdue_reminder_sent_at IS NOT NULL;
+    UPDATE events e SET start_reminder_sent_at = COALESCE(e.start_reminder_sent_at, s.upcoming_reminder_sent_at)
+      FROM steps s WHERE s.event_id = e.id AND e.type = 'meeting' AND s.upcoming_reminder_sent_at IS NOT NULL;
+    UPDATE events e SET end_reminder_sent_at = COALESCE(e.end_reminder_sent_at, s.upcoming_reminder_sent_at)
+      FROM steps s WHERE s.event_id = e.id AND e.type = 'task' AND s.upcoming_reminder_sent_at IS NOT NULL;
+    -- Overdue reminders are new for plain Calendar items, and only items
+    -- due after this ships get one (the user's call, 2026-11-16): every
+    -- plain item already past its due moment counts as reminded. (Due: a
+    -- task's end time; a meeting's end, or its start if it has no end.)
+    UPDATE events e SET overdue_reminder_sent_at = now()
+      WHERE e.overdue_reminder_sent_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM steps s WHERE s.event_id = e.id)
+        AND COALESCE(e.end_at, e.start_at) < now();
+    INSERT INTO one_time_migrations (key) VALUES ('reminders_on_events');
+  END IF;
+END $$;
+
+-- 0.4.76 (docs/erp-v5-roadmap.md, "Calendar ↔ Strategy", phase 5): one
+-- description per meeting/task. A Strategy step had its own `notes` beside
+-- its event's description (which the plan page never showed); the user's
+-- call, 2026-11-16: merge them. Where both have text they're joined with a
+-- blank line, description first. steps.notes is no longer read or written;
+-- left in place until production has run this, then droppable.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'notes_into_description') THEN
+    UPDATE events e SET description = CASE
+        WHEN trim(e.description) = '' THEN s.notes
+        ELSE e.description || E'\n\n' || s.notes END
+      FROM steps s
+      WHERE s.event_id = e.id AND trim(s.notes) <> '';
+    INSERT INTO one_time_migrations (key) VALUES ('notes_into_description');
+  END IF;
+END $$;
+
+-- 0.4.77: when the assignee handed a task in — the moment it last entered
+-- Review Needed. Kept when it's then finished (Done/Skipped/N/A), cleared
+-- if it's sent back to an earlier status, so a resubmission counts from the
+-- new hand-in. The HR discipline KPI's on-time delivery counts a Done task
+-- as on time by this (falling back to completed_at when it was marked Done
+-- without going through review) — the user's call, 2026-11-16: only the
+-- manager's Done finishes it, but the time it took runs to the hand-in,
+-- not to when the manager got round to approving it. No backfill: there's
+-- no record of when existing items entered review.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS review_requested_at TIMESTAMPTZ;

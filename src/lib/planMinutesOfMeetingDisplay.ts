@@ -4,8 +4,9 @@
 // must import from THIS file, not planMinutesOfMeeting.ts, or they'll
 // pull `pg` into the browser bundle.
 
+// One per calendar meeting (keyed by event since 0.4.74), Strategy step or not.
 export type MinutesOfMeetingRow = {
-  step_id: number;
+  event_id: number;
   attendees: string;
   discussion: string;
   decisions: string;

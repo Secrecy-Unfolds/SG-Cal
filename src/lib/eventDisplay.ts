@@ -1,42 +1,26 @@
 import { formatMuscatDateOnly, formatMuscatDateTime } from "@/lib/time";
 import type { UserRole } from "@/lib/users";
+import type { DeliverableDefRow } from "@/lib/planDeliverablesDisplay";
+import type { MinutesOfMeetingRow } from "@/lib/planMinutesOfMeetingDisplay";
+import {
+  ITEM_STATUSES,
+  ITEM_STATUS_LABELS,
+  ITEM_STATUS_BADGE_CLASS,
+  ITEM_STATUS_GLOW_CLASS,
+  isItemStatus,
+  type ItemStatus,
+} from "@/lib/itemStatus";
 
-export type TaskStatus = "backlog" | "pending" | "in_progress" | "review_needed" | "closed";
-
-export const TASK_STATUSES: TaskStatus[] = ["backlog", "pending", "in_progress", "review_needed", "closed"];
-
-export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
-  backlog: "Backlog",
-  pending: "Pending",
-  in_progress: "In Progress",
-  review_needed: "Review Needed",
-  closed: "Closed",
-};
-
-export function isTaskStatus(value: unknown): value is TaskStatus {
-  return TASK_STATUSES.includes(value as TaskStatus);
-}
-
-export const TASK_STATUS_BADGE_CLASS: Record<TaskStatus, string> = {
-  backlog: "bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50",
-  pending: "bg-amber-500/10 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300",
-  in_progress: "bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300",
-  review_needed: "bg-violet-500/10 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300",
-  closed: "bg-green-500/10 dark:bg-green-500/20 text-green-700 dark:text-green-300",
-};
-
-// Same palette as TASK_STATUS_BADGE_CLASS, mapped to the matching
-// .card-glow-* utility class (globals.css) — so a clickable task chip glows
-// its own status color on hover instead of the flat accent-green default.
-// Uses the "card" (half-intensity) variant since every caller is a
-// card/chip, not a .btn-skew'd button.
-export const TASK_STATUS_GLOW_CLASS: Record<TaskStatus, string> = {
-  backlog: "card-glow-gray",
-  pending: "card-glow-amber",
-  in_progress: "card-glow-blue",
-  review_needed: "card-glow-violet",
-  closed: "card-glow-green",
-};
+// Since 0.4.73 a meeting's/task's status is the one list every calendar
+// item and Strategy step shares (lib/itemStatus.ts); these names stay so
+// existing imports keep working.
+export type TaskStatus = ItemStatus;
+export const TASK_STATUSES = ITEM_STATUSES;
+export const TASK_STATUS_LABELS = ITEM_STATUS_LABELS;
+export const isTaskStatus = isItemStatus;
+export const TASK_STATUS_BADGE_CLASS = ITEM_STATUS_BADGE_CLASS;
+// .card-glow-* per status, so a clickable chip glows its own status color.
+export const TASK_STATUS_GLOW_CLASS = ITEM_STATUS_GLOW_CLASS;
 
 export type DisplayEvent = {
   type: "meeting" | "task";
@@ -51,8 +35,8 @@ export function eventTypeLabel(ev: DisplayEvent): string {
   return ev.is_tentative ? "Tentative meeting" : "Meeting";
 }
 
-// A task's color reflects its status (backlog/pending/in_progress/
-// review_needed/closed), not a flat "it's a task" amber — reuses the same
+// A task's color reflects its status (lib/itemStatus.ts), not a flat
+// "it's a task" amber — reuses the same
 // TASK_STATUS_BADGE_CLASS palette shown on the status badge in EventViewModal.
 export function eventBadgeClass(ev: DisplayEvent): string {
   if (ev.type === "task") return TASK_STATUS_BADGE_CLASS[ev.status];
@@ -82,6 +66,21 @@ export function formatEventWhen(ev: DisplayEvent): string {
 }
 
 export type CurrentUser = { uid: number; role: UserRole };
+
+// An item's work, as GET /api/events/[id] returns it (0.4.74): its
+// deliverables, its minutes, and — for a Strategy step — which plan it's in.
+export type EventWorkView = {
+  deliverable_defs: DeliverableDefRow[];
+  minutes_of_meeting: MinutesOfMeetingRow | null;
+  // For a Strategy step: its plan, and the steps it waits on (0.4.76) — Done
+  // also waits for those to be finished.
+  step: {
+    id: number;
+    plan_id: number;
+    plan_name: string;
+    prerequisites: { title: string; status: ItemStatus }[];
+  } | null;
+};
 
 // Mirrors the server-side canEditTask in lib/events.ts, without needing a DB
 // round-trip — used to show/hide the Edit button before the user even tries.

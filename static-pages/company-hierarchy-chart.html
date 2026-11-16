@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Company Hierarchy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  :root {
+    --bg: #F6F5F1;
+    --surface: #FFFFFF;
+    --ink: #16232E;
+    --muted: #5A6B78;
+    --line: #DBE1E4;
+    --accent: #2E6F81;
+    --accent-soft: rgba(46,111,129,0.10);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10161C;
+      --surface: #171F27;
+      --ink: #E8ECEE;
+      --muted: #93A5AF;
+      --line: #29363F;
+      --accent: #6FBAC9;
+      --accent-soft: rgba(111,186,201,0.12);
+      color-scheme: dark;
+    }
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    padding: 40px 16px 56px;
+  }
+
+  .wrap {
+    max-width: 880px;
+    margin: 0 auto;
+  }
+
+  .block {
+    margin-top: 30px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .block:first-of-type {
+    border-top: none;
+    padding-top: 0;
+    margin-top: 0;
+  }
+
+  .block-title {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 21px;
+    letter-spacing: -0.005em;
+    margin: 0 0 4px;
+  }
+
+  .block-lead {
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 62ch;
+    margin: 0 0 14px;
+  }
+
+  .block-lead code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    background: var(--accent-soft);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .diagram-shell {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px;
+  }
+
+  .diagram-scroll {
+    overflow-x: auto;
+    border-radius: 8px;
+  }
+
+  .diagram-scroll .mermaid {
+    margin: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    align-items: baseline;
+    margin-top: 14px;
+    padding: 0 4px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .caption strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="block">
+    <h2 class="block-title">Top of the hierarchy</h2>
+    <p class="block-lead">The CEO and the four Chief Officers. Each one expands into its own block below.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart TD
+    CEO["CEO<br/>(Chief Executive Officer)"]
+    CEO --> COO["Chief Operating Officer<br/>(COO)"]
+    CEO --> CFO["Chief Financial Officer<br/>(CFO)"]
+    CEO --> CTO["Chief Technology Officer<br/>(CTO)"]
+    CEO --> CENGO["Head of Engineering"]
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Chief Operating Officer &middot; COO</h2>
+    <p class="block-lead">Operations, people, and commercial/customer-facing departments.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart TD
+    COO["Chief Operating Officer (COO)"]
+    COO --> D_OPS["Director of Operations"]
+    COO --> D_PEOPLE["Director of People"]
+    COO --> D_COMM["Director of Commercial &amp; Customer"]
+    D_OPS --> DEP_PROD[Production]
+    D_OPS --> DEP_MAINT[Maintenance]
+    D_OPS --> DEP_QA[Quality Assurance]
+    D_OPS --> DEP_LOG[Logistics]
+    D_OPS --> DEP_HSE[HSE]
+    D_PEOPLE --> DEP_HR[HR]
+    D_COMM --> DEP_MKT[Marketing]
+    D_COMM --> DEP_SALES[Sales]
+    D_COMM --> DEP_CS[Customer Service]
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Chief Financial Officer &middot; CFO</h2>
+    <p class="block-lead">Finance, supply chain, and corporate affairs / governance.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart TD
+    CFO["Chief Financial Officer (CFO)"]
+    CFO --> D_FIN["Director of Finance"]
+    CFO --> D_SUPPLY["Director of Supply Chain &amp; Value"]
+    CFO --> D_CORP["Director of Corporate Affairs &amp; Governance"]
+    D_FIN --> DEP_ACC[Accounting]
+    D_SUPPLY --> DEP_PROC[Procurement]
+    D_SUPPLY --> DEP_INV[Inventory Management]
+    D_CORP --> DEP_IGR["Investor &amp; Government Relations"]
+    D_CORP --> DEP_LEGAL[Legal]
+    D_CORP --> DEP_PR["Public Relations"]
+    D_CORP --> DEP_AUDIT["Internal Audit"]
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Chief Technology Officer &middot; CTO</h2>
+    <p class="block-lead">All software, product and enterprise alike &mdash; IT, AI/data, enterprise software, and software R&amp;D.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart TD
+    CTO["Chief Technology Officer (CTO)"]
+    CTO --> D_IT["Director of IT &amp; Infrastructure"]
+    CTO --> D_AI["Director of AI &amp; Data"]
+    CTO --> D_ENTSW["Director of Enterprise Software"]
+    CTO --> D_SWRND["Director of Software R&amp;D"]
+    D_IT --> DEP_IT[IT]
+    D_IT --> DEP_CYBER[Cybersecurity]
+    D_IT --> DEP_BI["Business Intelligence"]
+    D_AI --> DEP_AI[AI]
+    D_AI --> DEP_DATAENG["Data Engineering"]
+    D_AI --> DEP_SWARM["Swarm Intelligence"]
+    D_AI --> DEP_NAV["Autonomous Navigation"]
+    D_ENTSW --> DEP_SWOPS["Software for Operations"]
+    D_ENTSW --> DEP_DEVOPS["DevOps / Platform Engineering"]
+    D_ENTSW --> DEP_SWQA["Software QA &amp; Testing"]
+    D_SWRND --> DEP_SWRND2["Software R&amp;D"]
+    D_SWRND --> DEP_DOS["Digital Operating Systems<br/><small>(on-product)</small>"]
+    D_SWRND --> DEP_COMMS["Communication Systems<br/><small>(on-product)</small>"]
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Head of Engineering</h2>
+    <p class="block-lead">Hardware, physical engineering, manufacturing, and R&amp;D.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart TD
+    CENGO["Head of Engineering"]
+    CENGO --> D_ENGRD["Director, Engineering &amp; R&amp;D"]
+    CENGO --> D_MANUF["Director, Manufacturing &amp; Fabrication"]
+    CENGO --> D_INTTEST["Director, Integration, Test &amp; Validation"]
+
+    D_ENGRD --> DEP_RND["(Eng) Research &amp; Development"]
+    D_ENGRD --> DEP_SYSENG["(Eng) Systems Engineering"]
+    D_ENGRD --> DEP_MARINEMECH["(Eng) Marine &amp; Mechanical Engineering"]
+    D_ENGRD --> DEP_EMBEDSW["(Eng) EMSC"]
+
+    D_MANUF --> DEP_PRECISION["(Eng) Precision Manufacturing &amp; CNC"]
+    D_MANUF --> DEP_METAL["(Eng) Metal Fabrication &amp; Structural Manufacturing"]
+    D_MANUF --> DEP_COMPOSITE["(Eng) Composite Manufacturing"]
+    D_MANUF --> DEP_ELECHW["(Eng) Electronics &amp; Embedded Hardware"]
+    D_MANUF --> DEP_HARNESS["(Eng) Electrical, Power &amp; Harness Systems"]
+    D_MANUF --> DEP_BATTERY["(Eng) Battery Assembly, Integration &amp; Testing"]
+
+    D_INTTEST --> DEP_PAYLOAD["(Eng) Payload Integration"]
+    D_INTTEST --> DEP_SYSINT["(Eng) System Integration"]
+    D_INTTEST --> DEP_TESTVER["(Eng) Testing &amp; Verification"]
+    D_INTTEST --> DEP_MARINEVAL["(Eng) Marine Validation &amp; Field Testing"]
+</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: prefersDark ? 'dark' : 'default',
+    securityLevel: 'loose',
+    flowchart: { htmlLabels: true, curve: 'basis' }
+  });
+</script>
+</body>
+</html>
