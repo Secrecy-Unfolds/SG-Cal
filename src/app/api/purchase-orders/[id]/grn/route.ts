@@ -1,3 +1,4 @@
+import { todayMuscat } from "@/lib/time";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
@@ -11,6 +12,7 @@ import { getDepartmentLeadershipEmails, resolvePurchaseDepartmentId } from "@/li
 import { inventoryItemFromGrnEmail } from "@/lib/inventoryEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { canViewScopedRecord, outsideYourTeams } from "@/lib/recordAccess";
 
 export const runtime = "nodejs";
 
@@ -28,6 +30,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+
+  const po = await getPurchaseOrderById(id);
+  if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  if (!(await canViewScopedRecord(session, po))) return outsideYourTeams("purchase order");
 
   const receipts = await listGoodsReceiptsForPO(id);
   return NextResponse.json({ receipts });
@@ -50,7 +56,7 @@ export const POST = withSaveKey("goods-receipt", async (req: NextRequest, { para
   if (po.status === "closed") return NextResponse.json({ error: PO_CLOSED_ERROR }, { status: 409 });
 
   const body = await req.json().catch(() => null);
-  const dateReceived = typeof body?.dateReceived === "string" && body.dateReceived ? body.dateReceived : new Date().toISOString().slice(0, 10);
+  const dateReceived = typeof body?.dateReceived === "string" && body.dateReceived ? body.dateReceived : todayMuscat();
   const quantityReceived = Number.isFinite(body?.quantityReceived) ? body.quantityReceived : NaN;
   const conditionNotes = typeof body?.conditionNotes === "string" ? body.conditionNotes.trim() : "";
 

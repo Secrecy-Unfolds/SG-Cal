@@ -17,6 +17,10 @@ import { processRecurringIncome } from "@/lib/recurringIncome";
 import { stepOverdueEmail, stepUpcomingEmail } from "@/lib/planEmailTemplates";
 import { listExpiringDocumentsNeedingReminder, markExpiryReminderSent } from "@/lib/hr";
 import { documentExpiringEmail } from "@/lib/hrEmailTemplates";
+import { processGlOutbox } from "@/lib/gl/postings";
+import { checkJobsRunning, markRun, runStep } from "@/lib/jobSteps";
+import { sendFollowUpReminders } from "@/lib/relationInteractions";
+import { sendObligationReminders } from "@/lib/relationObligations";
 
 export const runtime = "nodejs";
 
@@ -27,6 +31,9 @@ export async function GET(req: NextRequest) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // 0.5.99: each step runs on its own (lib/jobSteps.ts): a failure is
+  // recorded and emailed to the Super Admin, and the next steps still run.
+  await markRun("sweep");
 
   // Meetings and tasks — plain Calendar items and Strategy steps — in one
   // sweep (lib/itemReminders.ts, 0.4.75). Recipients as before: a meeting's
@@ -36,6 +43,68 @@ export async function GET(req: NextRequest) {
   // those subscribers. Claim each first, then email in the background
   // (0.4.65): two overlapping sweeps can't both send one, and a slow relay
   // doesn't hold up the rest.
+  const { upcomingNotified, overdueNotified } = await runStep("sweep.reminders", sendItemReminders, { upcomingNotified: 0, overdueNotified: 0 });
+
+  // Organization structure Phase 5 (0.2.17): Civil ID / Passport / Visa /
+  // Contract expiry reminders — the employee themselves (personal, not
+  // preference-gated) plus Admin-level "hr" subscribers.
+  const expiringDocumentsNotified = await runStep("sweep.documents", sendDocumentReminders, 0);
+
+  // Investor & Government Relations (0.5.101): each follow-up due, to its
+  // relationship owner, once, from 7:00 on the day it's due; and (0.5.103)
+  // each obligation a week ahead and on the day.
+  const relationFollowUpsNotified = await runStep(
+    "sweep.relations",
+    async () => (await sendFollowUpReminders()) + (await sendObligationReminders()),
+    0
+  );
+
+  // The digests' actual configured send time (Super Admin Settings page) is
+  // checked here, on every frequent external ping, rather than relying on
+  // vercel.json's fixed once-a-day schedule — see src/lib/digests.ts.
+  const { dailyDigest, weeklyDigest } = await runStep(
+    "sweep.digests",
+    async () => ({ dailyDigest: await maybeSendDailyDigest(), weeklyDigest: await maybeSendWeeklyDigest() }),
+    {
+      dailyDigest: { attempted: true, sent: false, recipientsNotified: 0, reason: "failed" },
+      weeklyDigest: { attempted: true, sent: false, recipientsNotified: 0, reason: "failed" },
+    }
+  );
+
+  // Expense management's recurring expenses, and Deeper accounting
+  // structure's recurring income — see lib/recurringExpenses.ts /
+  // lib/recurringIncome.ts.
+  const recurringExpenses = await runStep("sweep.recurring_expenses", processRecurringExpenses, { posted: 0 });
+  const recurringIncome = await runStep("sweep.recurring_income", processRecurringIncome, { posted: 0 });
+
+  // The General Ledger's automatic postings (0.5.45): whatever is still
+  // queued or waiting (an exchange rate added since, a period reopened).
+  const glPostings = await runStep("sweep.gl", () => processGlOutbox({ limit: 200 }), { synced: 0, waiting: 0 });
+
+  // The Vercel jobs ran in the last 26 hours (0.5.99); the nightly job
+  // watches this sweep in turn.
+  const stopped = await checkJobsRunning([
+    { job: "nightly", neverCounts: false },
+    { job: "morning", neverCounts: false },
+    { job: "blobs", neverCounts: false },
+  ]);
+
+  return NextResponse.json({
+    ok: true,
+    upcomingNotified,
+    overdueNotified,
+    expiringDocumentsNotified,
+    relationFollowUpsNotified,
+    dailyDigest,
+    weeklyDigest,
+    recurringExpensesPosted: recurringExpenses.posted,
+    recurringIncomePosted: recurringIncome.posted,
+    glPostings,
+    stopped,
+  });
+}
+
+async function sendItemReminders(): Promise<{ upcomingNotified: number; overdueNotified: number }> {
   const calendarAdminEmails = await getAdminLevelRecipientEmails("calendar");
   const plansAdminEmails = await getAdminLevelRecipientEmails("ideas");
 
@@ -67,10 +136,10 @@ export async function GET(req: NextRequest) {
     const { subject, html } = stepReminder ? stepOverdueEmail(stepReminder) : itemOverdueEmail(item.event);
     sendMailInBackground({ to: recipients, subject, html });
   }
+  return { upcomingNotified, overdueNotified };
+}
 
-  // Organization structure Phase 5 (0.2.17): Civil ID / Passport / Visa /
-  // Contract expiry reminders — the employee themselves (personal, not
-  // preference-gated) plus Admin-level "hr" subscribers.
+async function sendDocumentReminders(): Promise<number> {
   const hrAdminEmails = await getAdminLevelRecipientEmails("hr");
   const expiringDocs = await listExpiringDocumentsNeedingReminder();
   for (const doc of expiringDocs) {
@@ -80,27 +149,5 @@ export async function GET(req: NextRequest) {
     const { subject, html } = documentExpiringEmail(doc.username, doc.kind, doc.expiry_date);
     sendMailInBackground({ to: recipients, subject, html });
   }
-
-  // The digests' actual configured send time (Super Admin Settings page) is
-  // checked here, on every frequent external ping, rather than relying on
-  // vercel.json's fixed once-a-day schedule — see src/lib/digests.ts.
-  const dailyDigest = await maybeSendDailyDigest();
-  const weeklyDigest = await maybeSendWeeklyDigest();
-
-  // Expense management's recurring expenses, and Deeper accounting
-  // structure's recurring income — see lib/recurringExpenses.ts /
-  // lib/recurringIncome.ts.
-  const recurringExpenses = await processRecurringExpenses();
-  const recurringIncome = await processRecurringIncome();
-
-  return NextResponse.json({
-    ok: true,
-    upcomingNotified,
-    overdueNotified,
-    expiringDocumentsNotified: expiringDocs.length,
-    dailyDigest,
-    weeklyDigest,
-    recurringExpensesPosted: recurringExpenses.posted,
-    recurringIncomePosted: recurringIncome.posted,
-  });
+  return expiringDocs.length;
 }

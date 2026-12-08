@@ -46,8 +46,11 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       html,
       attachment: { filename: `PO-${po.id}.pdf`, mimeType: "application/pdf", base64: buffer.toString("base64") },
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Failed to send email" }, { status: 502 });
+  } catch (err) {
+    // 0.5.36: the mail relay's own error text (server names, ports, auth
+    // codes) goes to the server log only — the browser gets a plain message.
+    console.error("Purchase order email failed to send:", err);
+    return NextResponse.json({ error: "The email couldn't be sent. Try again, or check the mail settings." }, { status: 502 });
   }
 
   return NextResponse.json({ ok: true });

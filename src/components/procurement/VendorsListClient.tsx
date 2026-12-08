@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import EditVendorModal from "@/components/procurement/EditVendorModal";
+import ImportButton from "@/components/imports/ImportButton";
 import VendorDocumentsPanel from "@/components/procurement/VendorDocumentsPanel";
 import type { VendorWithProductsRow } from "@/lib/procurement";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -63,16 +64,27 @@ export default function VendorsListClient({
     }
   }
 
+  // Adding and editing vendors is Admin-level only, the same as the import.
+  const importBar = isAdmin ? (
+    <div className="flex justify-end mb-4">
+      <ImportButton type="vendors" />
+    </div>
+  ) : null;
+
   if (totalCount === 0) {
     return (
-      <p className="text-sm text-black/50 dark:text-white/50">
-        No vendors yet — add one from a product&rsquo;s page.
-      </p>
+      <div>
+        {importBar}
+        <p className="text-sm text-black/50 dark:text-white/50">
+          No vendors yet — add one from a product&rsquo;s page, or import a list.
+        </p>
+      </div>
     );
   }
 
   return (
     <div>
+      {importBar}
       {error && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{error}</p>}
       {fetchError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{fetchError}</p>}
       <div className="space-y-3">

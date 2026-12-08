@@ -12,16 +12,20 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import { AnimatePresence } from "motion/react";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 export default function RecurringIncomeClient({
   initial,
   projects,
+  bankAccounts,
   isAdmin,
 }: {
   initial: PaginatedResult<RecurringIncomeRow>;
   // v4 per-record narrowing — feeds the New Recurring Income modal's
   // Team/Project picker.
   projects: ProjectWithTeams[];
+  // 0.5.65: the bank and cash accounts its form offers.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
 }) {
   const router = useAppRouter();
@@ -132,6 +136,7 @@ export default function RecurringIncomeClient({
         {isAdmin && showCreate && (
           <RecurringIncomeFormModal
             projects={projects}
+            bankAccounts={bankAccounts}
             onClose={() => setShowCreate(false)}
             onSaved={() => {
               setShowCreate(false);
@@ -145,6 +150,7 @@ export default function RecurringIncomeClient({
           <RecurringIncomeFormModal
             recurring={editing}
             projects={projects}
+            bankAccounts={bankAccounts}
             onClose={() => setEditing(null)}
             onSaved={() => {
               setEditing(null);

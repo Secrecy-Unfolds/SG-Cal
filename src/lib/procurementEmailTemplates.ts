@@ -30,13 +30,12 @@ function requisitionCard(r: PurchaseRequisitionRow): string {
 // Sent to Admin-level when a requisition needs a decision — mirrors
 // expenseApprovalNeededEmail's shape (accountingEmailTemplates.ts).
 export function requisitionSubmittedEmail(r: PurchaseRequisitionRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Purchase requisition needs a decision: ${r.product_name}`,
     html: wrap(
-      `${whoSafe} submitted a purchase requisition for "${r.product_name}"`,
+      `${who} submitted a purchase requisition for "${r.product_name}"`,
       "Requisition needs a decision",
-      introText(`${whoSafe} submitted this requisition, which needs an Admin-level decision:`) + requisitionCard(r)
+      introText(`${who} submitted this requisition, which needs an Admin-level decision:`) + requisitionCard(r)
     ),
   };
 }
@@ -67,7 +66,7 @@ export function rfqEmail(
       `Request for a quotation on "${product.name}"`,
       "Request for Quotation",
       introText(
-        `${escapeHtml(fromWho)} is requesting a quotation from ${escapeHtml(vendor.name)} for the following:`
+        `${fromWho} is requesting a quotation from ${vendor.name} for the following:`
       ) +
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;">
           <tr>
@@ -85,15 +84,14 @@ export function rfqEmail(
 }
 
 export function requisitionDecidedEmail(r: PurchaseRequisitionRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const verb = r.status === "approved" ? "approved" : "rejected";
   return {
     subject: `Requisition ${verb}: ${r.product_name}`,
     html: wrap(
-      `${whoSafe} ${verb} your requisition for "${r.product_name}"`,
+      `${who} ${verb} your requisition for "${r.product_name}"`,
       `Requisition ${verb}`,
       introText(
-        `${whoSafe} ${verb} this requisition${
+        `${who} ${verb} this requisition${
           r.status === "approved" ? " — it's now a Planning product" : ""
         }:`
       ) + requisitionCard(r)
@@ -164,13 +162,12 @@ function vendorCard(vendor: ProductVendorRow): string {
 }
 
 export function productCreatedEmail(product: ProductRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `New procurement item: ${product.name}`,
     html: wrap(
-      `${whoSafe} added "${product.name}" to Procurement Planning`,
+      `${who} added "${product.name}" to Procurement Planning`,
       "Procurement item added",
-      introText(`${whoSafe} added a new product to Procurement Planning:`) + productCard(product)
+      introText(`${who} added a new product to Procurement Planning:`) + productCard(product)
     ),
   };
 }
@@ -184,46 +181,43 @@ export function preferredVendorChangedEmail(
   vendor: VendorRow | null,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
-  const vendorName = vendor ? escapeHtml(vendor.name) : null;
+  const vendorName = vendor ? vendor.name : null;
   return {
     subject: vendorName
       ? `Preferred vendor for ${product.name}: ${vendorName}`
       : `Preferred vendor cleared for ${product.name}`,
     html: wrap(
       vendorName
-        ? `${whoSafe} set "${vendorName}" as the preferred vendor for "${product.name}"`
-        : `${whoSafe} cleared the preferred vendor for "${product.name}"`,
+        ? `${who} set "${vendorName}" as the preferred vendor for "${product.name}"`
+        : `${who} cleared the preferred vendor for "${product.name}"`,
       "Preferred vendor changed",
       introText(
         vendorName
-          ? `${whoSafe} marked "${vendorName}" as the preferred vendor for this product:`
-          : `${whoSafe} cleared the preferred vendor for this product — it currently has none set:`
+          ? `${who} marked "${vendorName}" as the preferred vendor for this product:`
+          : `${who} cleared the preferred vendor for this product — it currently has none set:`
       ) + productCard(product)
     ),
   };
 }
 
 export function productUpdatedEmail(product: ProductRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Updated procurement item: ${product.name}`,
     html: wrap(
-      `${whoSafe} updated "${product.name}"`,
+      `${who} updated "${product.name}"`,
       "Procurement item updated",
-      introText(`${whoSafe} made changes to this product. Here are the current details:`) + productCard(product)
+      introText(`${who} made changes to this product. Here are the current details:`) + productCard(product)
     ),
   };
 }
 
 export function productDeletedEmail(product: ProductRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Removed procurement item: ${product.name}`,
     html: wrap(
-      `${whoSafe} removed "${product.name}" from Procurement Planning`,
+      `${who} removed "${product.name}" from Procurement Planning`,
       "Procurement item removed",
-      introText(`${whoSafe} removed this product from Procurement Planning. It was:`) + productCard(product)
+      introText(`${who} removed this product from Procurement Planning. It was:`) + productCard(product)
     ),
   };
 }
@@ -233,13 +227,12 @@ export function vendorAddedEmail(
   vendor: ProductVendorRow,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `New vendor for ${product.name}: ${vendor.name}`,
     html: wrap(
-      `${whoSafe} added vendor "${vendor.name}" for "${product.name}"`,
+      `${who} added vendor "${vendor.name}" for "${product.name}"`,
       "Vendor added",
-      introText(`${whoSafe} added a vendor option for "${product.name}":`) + vendorCard(vendor)
+      introText(`${who} added a vendor option for "${product.name}":`) + vendorCard(vendor)
     ),
   };
 }
@@ -249,13 +242,12 @@ export function vendorUpdatedEmail(
   vendor: ProductVendorRow,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Updated vendor for ${product.name}: ${vendor.name}`,
     html: wrap(
-      `${whoSafe} updated vendor "${vendor.name}" for "${product.name}"`,
+      `${who} updated vendor "${vendor.name}" for "${product.name}"`,
       "Vendor updated",
-      introText(`${whoSafe} updated a vendor option for "${product.name}":`) + vendorCard(vendor)
+      introText(`${who} updated a vendor option for "${product.name}":`) + vendorCard(vendor)
     ),
   };
 }
@@ -265,13 +257,12 @@ export function vendorDeletedEmail(
   vendor: ProductVendorRow,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Removed vendor for ${product.name}: ${vendor.name}`,
     html: wrap(
-      `${whoSafe} removed vendor "${vendor.name}" from "${product.name}"`,
+      `${who} removed vendor "${vendor.name}" from "${product.name}"`,
       "Vendor removed",
-      introText(`${whoSafe} removed a vendor option from "${product.name}":`) + vendorCard(vendor)
+      introText(`${who} removed a vendor option from "${product.name}":`) + vendorCard(vendor)
     ),
   };
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteFinancialAccount, updateFinancialAccount } from "@/lib/financialAccounts";
+import { isGlError } from "@/lib/gl/errors";
 import { isFinancialAccountType } from "@/lib/accountingDisplay";
 import { goneMessage } from "@/lib/notFound";
 
@@ -44,6 +45,12 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteFinancialAccount(id, { id: session.uid, username: session.username });
+  try {
+    await deleteFinancialAccount(id, { id: session.uid, username: session.username });
+  } catch (err) {
+    // Its ledger account has postings (0.5.45).
+    if (isGlError(err)) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }

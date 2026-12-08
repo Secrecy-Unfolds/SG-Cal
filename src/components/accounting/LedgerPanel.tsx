@@ -12,7 +12,7 @@ import type { PaginatedResult } from "@/lib/pagination";
 import type { ExpenseBudgetRow } from "@/lib/expenseBudgets";
 import type { RecurringExpenseRow } from "@/lib/recurringExpenses";
 import type { RecurringIncomeRow } from "@/lib/recurringIncome";
-import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { BankLedgerStatus, FinancialAccountRow } from "@/lib/financialAccounts";
 import type { ClosedPeriodRow } from "@/lib/periodClosing";
 import type { ProjectWithTeams } from "@/lib/projects";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
@@ -32,6 +32,7 @@ export default function LedgerPanel({
   recurringIncome,
   financialAccounts,
   financialAccountsPage,
+  bankStatus,
   closedPeriods,
   projects,
   departments,
@@ -40,6 +41,7 @@ export default function LedgerPanel({
   exchangeRateSnapshot,
   actorRole,
   isAdmin,
+  canClaim = false,
 }: {
   transactions: AccountingTransactionRow[];
   transactionsPage: PaginatedResult<AccountingTransactionRow>;
@@ -53,6 +55,7 @@ export default function LedgerPanel({
   // Transaction / ExpenseBudgetFormModal-style account dropdowns.
   financialAccounts: FinancialAccountRow[];
   financialAccountsPage: PaginatedResult<FinancialAccountRow>;
+  bankStatus: BankLedgerStatus;
   closedPeriods: PaginatedResult<ClosedPeriodRow>;
   // v4 per-record narrowing — feeds every sub-tab's optional Team/Project
   // picker.
@@ -65,6 +68,7 @@ export default function LedgerPanel({
   exchangeRateSnapshot: ExchangeRateSnapshot;
   actorRole: UserRole;
   isAdmin: boolean;
+  canClaim?: boolean;
 }) {
   const [subTab, setSubTab] = useState<SubTab>("transactions");
 
@@ -96,6 +100,7 @@ export default function LedgerPanel({
             exchangeRateSnapshot={exchangeRateSnapshot}
             actorRole={actorRole}
             isAdmin={isAdmin}
+            canClaim={canClaim}
           />
         )}
         {subTab === "budgets" && (
@@ -109,12 +114,12 @@ export default function LedgerPanel({
           />
         )}
         {subTab === "recurringExpenses" && (
-          <RecurringExpensesClient initial={recurringExpenses} projects={projects} isAdmin={isAdmin} />
+          <RecurringExpensesClient initial={recurringExpenses} projects={projects} bankAccounts={financialAccounts} isAdmin={isAdmin} />
         )}
         {subTab === "recurringIncome" && (
-          <RecurringIncomeClient initial={recurringIncome} projects={projects} isAdmin={isAdmin} />
+          <RecurringIncomeClient initial={recurringIncome} projects={projects} bankAccounts={financialAccounts} isAdmin={isAdmin} />
         )}
-        {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} isAdmin={isAdmin} />}
+        {subTab === "accounts" && <FinancialAccountsClient initial={financialAccountsPage} bankStatus={bankStatus} isAdmin={isAdmin} />}
         {subTab === "closedPeriods" && <ClosedPeriodsClient initial={closedPeriods} actorRole={actorRole} />}
       </TabFade>
     </div>

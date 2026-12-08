@@ -1,3 +1,5 @@
+import { currencyDecimals } from "@/lib/moneyPrecision";
+
 export type ProcurementStatus = "planning" | "ordered" | "in_transit" | "received" | "cancelled";
 
 export const PROCUREMENT_STATUSES: ProcurementStatus[] = [
@@ -72,7 +74,9 @@ export function formatMoney(amount: string | number | null, currency: string): s
   if (amount === null || amount === "") return "—";
   const n = typeof amount === "string" ? parseFloat(amount) : amount;
   if (!Number.isFinite(n)) return "—";
-  return `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  // 0.5.59: in the currency's own decimals (12.345 OMR, 12.35 USD).
+  const decimals = currencyDecimals(currency);
+  return `${n.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${currency}`;
 }
 
 // DATE columns have no time-of-day component — format using UTC so the

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Boxes, Package, ShoppingCart, UserCog, Users, Wallet } from "lucide-react";
+import { Boxes, Landmark, Package, ShoppingCart, UserCog, Users, Wallet } from "lucide-react";
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
 import type { DepartmentRow } from "@/lib/orgDisplay";
@@ -22,6 +22,7 @@ const MODULE_ICONS: Record<ModuleKey, typeof Package> = {
   accounting: Wallet,
   hr: UserCog,
   sales: ShoppingCart,
+  relations: Landmark,
 };
 
 const MODULE_HREF: Record<ModuleKey, string> = {
@@ -30,6 +31,7 @@ const MODULE_HREF: Record<ModuleKey, string> = {
   accounting: "/accounting",
   hr: "/hr",
   sales: "/sales",
+  relations: "/relations",
 };
 
 export default function DepartmentDashboardView({

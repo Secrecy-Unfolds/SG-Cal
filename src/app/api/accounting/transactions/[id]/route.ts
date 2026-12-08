@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getEmailsByIds, isAdminLevel } from "@/lib/users";
-import { decideTransaction, deleteTransaction, getTransactionById } from "@/lib/accounting";
+import { decideTransaction, deleteTransaction, getTransactionById, transactionForBrowser } from "@/lib/accounting";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { expenseDecidedEmail, transactionDeletedEmail } from "@/lib/accountingEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
@@ -64,7 +64,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     sendMailInBackground({ to: recipients, subject, html });
   }
 
-  return NextResponse.json({ transaction });
+  // Receipt as the checked link, never the storage address (0.5.37).
+  return NextResponse.json({ transaction: transactionForBrowser(transaction) });
 }
 
 // Admin-level can delete any transaction, including auto-posted ones from a

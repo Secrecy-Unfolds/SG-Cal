@@ -29,8 +29,20 @@ export const ACCOUNTING_TABS = [
   { key: "ledger", label: "Ledger" },
   { key: "payroll", label: "Payroll" },
   { key: "capital", label: "Capital" },
-  { key: "statements", label: "Statements" },
+  // From the General Ledger, which is Admin-level only (0.5.50: the old
+  // approximate statements are gone).
+  { key: "statements", label: "Statements", adminOnly: true },
   { key: "invoices", label: "Invoices" },
+  // What customers owe us and we owe vendors, by age (0.5.70, A4 part 2).
+  // Admin-level, like Statements.
+  { key: "owed", label: "Money owed", adminOnly: true },
+  // The quarterly VAT return (0.5.76, A6 part 5). Admin-level, like Statements.
+  { key: "vat", label: "VAT return", adminOnly: true },
+  // Bank statements and reconciliation (0.5.77, A5). Admin-level.
+  { key: "bank", label: "Bank", adminOnly: true },
+  // Payment runs (0.5.91, A3): Admin-level in the sidebar; the page also
+  // opens it for an accountant below Admin level (Approve on Accounting).
+  { key: "payment-runs", label: "Payment runs", adminOnly: true },
 ] as const satisfies readonly ModuleTab[];
 export type AccountingTab = (typeof ACCOUNTING_TABS)[number]["key"];
 
@@ -48,19 +60,39 @@ export const SALES_TABS = [
 ] as const satisfies readonly ModuleTab[];
 export type SalesTab = (typeof SALES_TABS)[number]["key"];
 
+// Investor & Government Relations (0.5.100). Each kind's detail page keeps
+// its tab highlighted.
+export const RELATIONS_TABS = [
+  { key: "investors", label: "Investors", activeOn: "/relations/investors/" },
+  // 0.5.102: funding rounds and each investor's way through one.
+  { key: "rounds", label: "Funding rounds", activeOn: "/relations/rounds/" },
+  { key: "government", label: "Government bodies", activeOn: "/relations/government/" },
+  // 0.5.103: requests to government bodies.
+  { key: "requests", label: "Government requests", activeOn: "/relations/requests/" },
+  // 0.5.101: every open follow-up, the owner's own first.
+  { key: "followups", label: "Follow-ups" },
+] as const satisfies readonly ModuleTab[];
+export type RelationsTab = (typeof RELATIONS_TABS)[number]["key"];
+
 export const MODULE_TABS: Record<ModuleKey, readonly ModuleTab[]> = {
   procurement: PROCUREMENT_TABS,
   inventory: [],
   accounting: ACCOUNTING_TABS,
   hr: HR_TABS,
   sales: SALES_TABS,
+  relations: RELATIONS_TABS,
 };
 
 // Module sections that are their own page rather than a tab, listed in the
 // sidebar ahead of the module's tabs. Named "Sales Dashboard", not just
 // "Dashboard", since the Department's own "Dashboard" entry sits above it.
-export const MODULE_EXTRA_PAGES: Partial<Record<ModuleKey, { key: string; label: string; href: string }[]>> = {
+// `adminOnly`: hidden from a Department's view-only members, like an
+// admin-only tab (the General Ledger, 0.5.43, is Admin-level until F1).
+export const MODULE_EXTRA_PAGES: Partial<Record<ModuleKey, { key: string; label: string; href: string; adminOnly?: boolean }[]>> = {
   sales: [{ key: "dashboard", label: "Sales Dashboard", href: "/sales/dashboard" }],
+  accounting: [{ key: "books", label: "General Ledger", href: "/accounting/books", adminOnly: true }],
+  // 0.5.104: Investor & Government Relations' overview.
+  relations: [{ key: "dashboard", label: "Relations Dashboard", href: "/relations/dashboard" }],
 };
 
 export function visibleModuleTabs<T extends ModuleTab>(tabs: readonly T[], isAdmin: boolean): T[] {

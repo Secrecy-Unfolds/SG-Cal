@@ -14,6 +14,9 @@ import {
   setSaturdayDigestWindowDays,
   setSaturdayDigestWeekday,
   setStandardShiftStartTime,
+  getCompanyVatin,
+  setCompanyVatin,
+  normalizeVatin,
 } from "@/lib/settings";
 
 export const runtime = "nodejs";
@@ -32,12 +35,13 @@ export async function GET() {
   const permissionError = requireSuperAdmin(session.role);
   if (permissionError) return NextResponse.json({ error: permissionError }, { status: 403 });
 
-  const [digest, baseCurrency, standardShiftStartTime] = await Promise.all([
+  const [digest, baseCurrency, standardShiftStartTime, companyVatin] = await Promise.all([
     getDigestSettings(),
     getBaseCurrency(),
     getStandardShiftStartTime(),
+    getCompanyVatin(),
   ]);
-  return NextResponse.json({ settings: { ...digest, baseCurrency, standardShiftStartTime } });
+  return NextResponse.json({ settings: { ...digest, baseCurrency, standardShiftStartTime, companyVatin } });
 }
 
 export async function PUT(req: NextRequest) {
@@ -54,6 +58,8 @@ export async function PUT(req: NextRequest) {
   const saturdayDigestWeekday = Number(body?.saturdayDigestWeekday);
   const baseCurrency = typeof body?.baseCurrency === "string" ? body.baseCurrency.trim() : "";
   const standardShiftStartTime = typeof body?.standardShiftStartTime === "string" ? body.standardShiftStartTime : "";
+  // 0.5.75: SeaGuard's VATIN, for tax invoices; left out = unchanged.
+  const companyVatin = body?.companyVatin === undefined ? undefined : normalizeVatin(body.companyVatin);
 
   if (!isValidTime(midnightDigestTime) || !isValidTime(saturdayDigestTime)) {
     return NextResponse.json({ error: "Times must be in HH:mm 24-hour format" }, { status: 400 });
@@ -73,6 +79,9 @@ export async function PUT(req: NextRequest) {
   if (!isValidTime(standardShiftStartTime)) {
     return NextResponse.json({ error: "Standard shift start must be in HH:mm 24-hour format" }, { status: 400 });
   }
+  if (companyVatin === null) {
+    return NextResponse.json({ error: "The VAT number can have letters, digits, spaces and hyphens, up to 30" }, { status: 400 });
+  }
 
   await setDigestTime("midnight", midnightDigestTime);
   await setDigestTime("saturday", saturdayDigestTime);
@@ -81,13 +90,15 @@ export async function PUT(req: NextRequest) {
   await setSaturdayDigestWeekday(saturdayDigestWeekday);
   await setBaseCurrency(baseCurrency);
   await setStandardShiftStartTime(standardShiftStartTime);
+  if (companyVatin !== undefined) await setCompanyVatin(companyVatin);
 
-  const [digest, savedBaseCurrency, savedShiftStart] = await Promise.all([
+  const [digest, savedBaseCurrency, savedShiftStart, savedVatin] = await Promise.all([
     getDigestSettings(),
     getBaseCurrency(),
     getStandardShiftStartTime(),
+    getCompanyVatin(),
   ]);
   return NextResponse.json({
-    settings: { ...digest, baseCurrency: savedBaseCurrency, standardShiftStartTime: savedShiftStart },
+    settings: { ...digest, baseCurrency: savedBaseCurrency, standardShiftStartTime: savedShiftStart, companyVatin: savedVatin },
   });
 }

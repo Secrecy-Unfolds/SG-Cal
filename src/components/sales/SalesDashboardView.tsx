@@ -3,6 +3,7 @@ import { CalendarClock, FileCheck2, ReceiptText, ShoppingCart } from "lucide-rea
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
 import type { SalesDashboardData, SalesOrderStatus } from "@/lib/sales";
+import { formatAmount } from "@/lib/moneyPrecision";
 
 const STATUS_LABEL: Record<SalesOrderStatus, string> = {
   draft: "Draft",
@@ -17,7 +18,7 @@ const STATUS_ORDER: SalesOrderStatus[] = ["draft", "confirmed", "invoiced", "can
 // never added together.
 function moneyLines(entries: { currency: string; total: number }[]): string {
   if (entries.length === 0) return "—";
-  return entries.map((e) => `${e.total.toFixed(2)} ${e.currency}`).join(" · ");
+  return entries.map((e) => `${formatAmount(e.total, e.currency)} ${e.currency}`).join(" · ");
 }
 
 export default function SalesDashboardView({ data }: { data: SalesDashboardData }) {
@@ -115,7 +116,7 @@ export default function SalesDashboardView({ data }: { data: SalesDashboardData 
                     <td className="px-4 py-3">{c.customer_name}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{c.orders}</td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {c.total.toFixed(2)} {c.currency}
+                      {formatAmount(c.total, c.currency)} {c.currency}
                     </td>
                   </tr>
                 ))}
@@ -157,7 +158,7 @@ export default function SalesDashboardView({ data }: { data: SalesDashboardData 
                   <td className="px-4 py-3">{o.order_date}</td>
                   <td className="px-4 py-3">{STATUS_LABEL[o.status]}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {o.total.toFixed(2)} {o.currency}
+                    {formatAmount(o.total, o.currency)} {o.currency}
                   </td>
                 </tr>
               ))}

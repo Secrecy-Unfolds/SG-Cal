@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { createDepartment, listDepartments, listDepartmentsPage } from "@/lib/org";
-import { isModuleKey, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { isModuleKey, parseModuleLevels, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { withSaveKey } from "@/lib/saveKeyServer";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ departments: rows, total });
 }
 
-function parseDepartmentBody(body: any) {
+function parseDepartmentBody(body: any, superAdmin: boolean) {
   const moduleKeys: ModuleKey[] = Array.isArray(body?.moduleKeys) ? body.moduleKeys.filter(isModuleKey) : [];
   return {
     name: typeof body?.name === "string" ? body.name.trim() : "",
@@ -37,6 +37,9 @@ function parseDepartmentBody(body: any) {
     managerId: typeof body?.managerId === "number" ? body.managerId : null,
     directorId: typeof body?.directorId === "number" ? body.directorId : null,
     moduleKeys,
+    // 0.5.87 (F1): only the Super Admin gives a Department more than view
+    // (the user: the Super Admin designates the accountant).
+    moduleLevels: superAdmin ? parseModuleLevels(body?.moduleLevels) : {},
   };
 }
 
@@ -50,7 +53,7 @@ export const POST = withSaveKey("department", async (req: NextRequest) => {
     return NextResponse.json({ error: "Only Admins and Super Admins can manage departments" }, { status: 403 });
   }
 
-  const input = parseDepartmentBody(await req.json().catch(() => null));
+  const input = parseDepartmentBody(await req.json().catch(() => null), session.role === "super_admin");
   if (!input.name) return NextResponse.json({ error: "A department name is required" }, { status: 400 });
 
   const result = await createDepartment(input);

@@ -12,12 +12,14 @@ import { sumBlendedByDate, type ExchangeRateSnapshot } from "@/lib/currencyDispl
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import { AnimatePresence } from "motion/react";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 export default function CapitalLedgerClient({
   entries,
   initialPage,
   baseCurrency,
   exchangeRateSnapshot,
+  bankAccounts,
   isAdmin,
 }: {
   // Full, unpaginated list — totalsByCurrency/blendedTotal below are
@@ -27,6 +29,8 @@ export default function CapitalLedgerClient({
   initialPage: PaginatedResult<CapitalEntryRow>;
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
+  // 0.5.64: the bank and cash accounts its forms offer.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
 }) {
   const router = useAppRouter();
@@ -142,7 +146,12 @@ export default function CapitalLedgerClient({
                   >
                     {CAPITAL_SOURCE_LABELS[e.source]}
                   </span>
-                  <span className="min-w-0 truncate text-sm font-medium">{e.description || "—"}</span>
+                  <span className="min-w-0 truncate text-sm font-medium">
+                    {e.description || "—"}
+                    {e.financial_account_name ? (
+                      <span className="font-normal text-black/50 dark:text-white/50"> · into {e.financial_account_name}</span>
+                    ) : null}
+                  </span>
                 </div>
                 <div className="text-xs text-black/50 dark:text-white/50 truncate">{e.date}</div>
               </div>
@@ -163,6 +172,7 @@ export default function CapitalLedgerClient({
       <AnimatePresence>
         {isAdmin && showCreate && (
           <CapitalEntryFormModal
+            bankAccounts={bankAccounts}
             onClose={() => setShowCreate(false)}
             onSaved={() => {
               setShowCreate(false);

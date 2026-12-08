@@ -1,5 +1,5 @@
 import type { AttendanceRecordRow, LeaveRequestRow } from "@/lib/hr";
-import { escapeHtml, introText, wrap } from "@/lib/emailShell";
+import { escapeHtml, introHtml, introText, wrap } from "@/lib/emailShell";
 import { LEAVE_STATUS_LABELS, formatDays } from "@/lib/hrDisplay";
 import { formatMuscatDateOnly, formatMuscatDateTime } from "@/lib/time";
 
@@ -45,27 +45,26 @@ export function leaveRequestSubmittedEmail(
             extra.remaining
           )} left).`
         : `They have ${formatDays(extra.remaining)} left before this request.`;
-    note = introText(`Working days requested: <strong>${formatDays(extra.days)}</strong> (Sun&ndash;Thu, excluding public holidays). ${balanceLine}`);
+    note = introHtml(`Working days requested: <strong>${formatDays(extra.days)}</strong> (Sun&ndash;Thu, excluding public holidays). ${balanceLine}`);
   }
   return {
     subject: `Leave request: ${r.username}`,
     html: wrap(
-      `${escapeHtml(r.username)} requested time off`,
+      `${r.username} requested time off`,
       "New leave request",
-      introText(`${escapeHtml(r.username)} submitted a new leave request:`) + leaveCard(r) + note
+      introText(`${r.username} submitted a new leave request:`) + leaveCard(r) + note
     ),
   };
 }
 
 export function leaveRequestDecidedEmail(r: LeaveRequestRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const verb = r.status === "approved" ? "approved" : "rejected";
   return {
     subject: `Leave request ${verb}`,
     html: wrap(
-      `${whoSafe} ${verb} your leave request`,
+      `${who} ${verb} your leave request`,
       `Leave request ${verb}`,
-      introText(`${whoSafe} ${verb} this leave request:`) + leaveCard(r)
+      introText(`${who} ${verb} this leave request:`) + leaveCard(r)
     ),
   };
 }
@@ -78,7 +77,6 @@ export function attendanceChangedEmail(
   r: Pick<AttendanceRecordRow, "username" | "work_date" | "check_in_at" | "check_out_at">,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const day = formatMuscatDateOnly(new Date(r.work_date));
   const verb = kind === "added" ? "added" : kind === "edited" ? "updated" : "removed";
   const detail =
@@ -90,9 +88,9 @@ export function attendanceChangedEmail(
   return {
     subject: `Attendance ${verb}: ${day}`,
     html: wrap(
-      `${whoSafe} ${verb} your attendance for ${day}`,
+      `${who} ${verb} your attendance for ${day}`,
       `Attendance ${verb}`,
-      introText(`${whoSafe} ${verb} your attendance record for <strong>${day}</strong>.`) +
+      introHtml(`${escapeHtml(who)} ${verb} your attendance record for <strong>${escapeHtml(day)}</strong>.`) +
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;">
           <tr>
             <td style="width:4px; background:${LEAVE_COLOR}; border-radius:4px; font-size:0;">&nbsp;</td>
@@ -123,10 +121,10 @@ export function documentExpiringEmail(
   return {
     subject: `${label} expiring soon — ${username}`,
     html: wrap(
-      `${escapeHtml(username)}'s ${label} expires on ${dateLabel}`,
+      `${username}'s ${label} expires on ${dateLabel}`,
       `${label} expiring soon`,
-      introText(
-        `${escapeHtml(username)}'s <strong>${label}</strong> expires on <strong>${dateLabel}</strong> — worth renewing ahead of time.`
+      introHtml(
+        `${escapeHtml(username)}'s <strong>${label}</strong> expires on <strong>${escapeHtml(dateLabel)}</strong> — worth renewing ahead of time.`
       )
     ),
   };

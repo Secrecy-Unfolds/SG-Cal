@@ -2,9 +2,13 @@ import { randomBytes } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { getCustomerById } from "@/lib/customers";
-import type { InvoiceStatus } from "@/lib/invoicesDisplay";
+import { lineAmounts, paymentVatPart, vatRateFor, type InvoiceStatus, type VatType } from "@/lib/invoicesDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
+import { roundMoney, thousandths } from "@/lib/moneyPrecision";
+import { toMuscatDateInput } from "@/lib/time";
+import { insertAuditLog } from "@/lib/auditLog";
+import { invoiceReceivedSql, invoiceSubtotalSql, invoiceTotalSql, invoiceVatReceivedSql, invoiceVatSql } from "@/lib/invoiceSql";
 
 export type IssuedInvoiceRow = {
   id: number;
@@ -15,10 +19,22 @@ export type IssuedInvoiceRow = {
   currency: string;
   date: string; // "YYYY-MM-DD"
   due_date: string | null;
+  // 0.5.75: when the goods or services were supplied, if not on its date.
+  supply_date: string | null;
   status: InvoiceStatus;
   access_token: string;
   transaction_id: number | null;
-  total: string; // live-computed sum of line items, never stored
+  // 0.5.46: the income account its revenue posts to (General Ledger).
+  gl_account_id: number | null;
+  // 0.5.72 (A6 part 1): the total due, its lines plus their VAT; `subtotal`
+  // is the lines before VAT and `vat` their VAT. Live-computed, never stored.
+  total: string;
+  subtotal: string;
+  vat: string;
+  // 0.5.69: what its payments add up to (A4 part 1). An invoice paid the old
+  // way (one Mark paid before 0.5.69) has none: invoiceBalance() in
+  // lib/invoicesDisplay.ts counts it as paid in full.
+  received: string;
   project_id: number | null;
   project_name: string | null;
   team_id: number | null;
@@ -31,8 +47,9 @@ export type IssuedInvoiceRow = {
 
 const INVOICE_SELECT = `
   SELECT i.id, i.customer_id, c.name AS customer_name, c.email AS customer_email,
-         i.invoice_number, i.currency, i.date, i.due_date, i.status, i.access_token, i.transaction_id,
-         COALESCE((SELECT SUM(li.line_amount) FROM invoice_line_items li WHERE li.invoice_id = i.id), 0) AS total,
+         i.invoice_number, i.currency, i.date, i.due_date, i.supply_date, i.status, i.access_token, i.transaction_id, i.gl_account_id,
+         ${invoiceTotalSql("i")} AS total, ${invoiceSubtotalSql("i")} AS subtotal, ${invoiceVatSql("i")} AS vat,
+         ${invoiceReceivedSql("i")} AS received,
          i.project_id, pr.name AS project_name, i.team_id, tm.name AS team_name,
          i.created_by, u.username AS created_by_username, i.created_at, i.updated_at
   FROM issued_invoices i
@@ -83,32 +100,42 @@ export type InvoiceLineItemRow = {
   description: string;
   quantity: string;
   unit_price: string;
-  line_amount: string;
+  line_amount: string; // before VAT
+  // 0.5.72: the line's VAT rate (%) and VAT; 0.5.73: its VAT type.
+  vat_rate: string;
+  vat_amount: string;
+  vat_type: VatType;
   sort_order: number;
 };
 
 export async function listLineItemsForInvoice(invoiceId: number): Promise<InvoiceLineItemRow[]> {
   const res = await query<InvoiceLineItemRow>(
-    `SELECT id, invoice_id, description, quantity, unit_price, line_amount, sort_order
+    `SELECT id, invoice_id, description, quantity, unit_price, line_amount, vat_rate, vat_amount, vat_type, sort_order
      FROM invoice_line_items WHERE invoice_id = $1 ORDER BY sort_order ASC, id ASC`,
     [invoiceId]
   );
   return res.rows;
 }
 
-export type LineItemInput = { description: string; quantity: number; unitPrice: number };
+// vatType (0.5.73): the line's VAT type; its rate follows (vatRateFor).
+export type LineItemInput = { description: string; quantity: number; unitPrice: number; vatType: VatType };
 
 // On the caller's transaction client (0.4.58): a create or an edit replaces
 // the lines together with the header, so a failure part-way through leaves
 // the old lines (or no invoice), never a half-replaced set.
-async function replaceLineItems(client: PoolClient, invoiceId: number, items: LineItemInput[]): Promise<void> {
+// Each line's amount is quantity × unit price, rounded to the currency's
+// decimals (0.5.57: to the baisa for the rial, where it was cut to 2).
+async function replaceLineItems(client: PoolClient, invoiceId: number, items: LineItemInput[], currency: string): Promise<void> {
   await client.query(`DELETE FROM invoice_line_items WHERE invoice_id = $1`, [invoiceId]);
   let sortOrder = 0;
   for (const item of items) {
+    // 0.5.72: the VAT on the line, as the form previews it (lineAmounts).
+    const vatRate = vatRateFor(item.vatType);
+    const amounts = lineAmounts(item.quantity, item.unitPrice, vatRate, currency);
     await client.query(
-      `INSERT INTO invoice_line_items (invoice_id, description, quantity, unit_price, line_amount, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [invoiceId, item.description, item.quantity, item.unitPrice, item.quantity * item.unitPrice, sortOrder]
+      `INSERT INTO invoice_line_items (invoice_id, description, quantity, unit_price, line_amount, vat_rate, vat_amount, vat_type, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [invoiceId, item.description, item.quantity, item.unitPrice, amounts.net, vatRate, amounts.vat, item.vatType, sortOrder]
     );
     sortOrder++;
   }
@@ -119,6 +146,7 @@ export type InvoiceInput = {
   currency: string;
   date: string;
   dueDate: string | null;
+  supplyDate?: string | null;
   lineItems: LineItemInput[];
   createdBy: number;
   // v4 per-record narrowing — no natural product/project link on this
@@ -127,6 +155,9 @@ export type InvoiceInput = {
   // wired to these yet (deliberately deferred to a later phase).
   projectId?: number | null;
   teamId?: number | null;
+  // 0.5.46: the income account its revenue posts to; none (a sales order's
+  // invoice) posts to Suspense until someone chooses one.
+  glAccountId?: number | null;
 };
 
 // The inserts alone, on a caller's transaction client — shared by
@@ -139,8 +170,8 @@ export type InvoiceInput = {
 export async function insertInvoice(client: PoolClient, input: InvoiceInput): Promise<number> {
   const accessToken = randomBytes(24).toString("hex");
   const res = await client.query<{ id: number }>(
-    `INSERT INTO issued_invoices (customer_id, currency, date, due_date, access_token, created_by, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    `INSERT INTO issued_invoices (customer_id, currency, date, due_date, access_token, created_by, project_id, team_id, gl_account_id, supply_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
     [
       input.customerId,
       input.currency,
@@ -150,6 +181,8 @@ export async function insertInvoice(client: PoolClient, input: InvoiceInput): Pr
       input.createdBy,
       input.projectId ?? null,
       input.teamId ?? null,
+      input.glAccountId ?? null,
+      input.supplyDate ?? null,
     ]
   );
   const id = res.rows[0].id;
@@ -157,7 +190,7 @@ export async function insertInvoice(client: PoolClient, input: InvoiceInput): Pr
     `INV-${String(id).padStart(5, "0")}`,
     id,
   ]);
-  await replaceLineItems(client, id, input.lineItems);
+  await replaceLineItems(client, id, input.lineItems, input.currency);
   return id;
 }
 
@@ -180,23 +213,34 @@ export async function createInvoice(input: InvoiceInput): Promise<IssuedInvoiceR
 // null: gone. Throws INVOICE_PAID: paid (now or meanwhile).
 export async function updateInvoice(
   id: number,
-  input: { customerId: number; currency: string; date: string; dueDate: string | null; lineItems: LineItemInput[] }
+  input: {
+    customerId: number;
+    currency: string;
+    date: string;
+    dueDate: string | null;
+    supplyDate?: string | null;
+    lineItems: LineItemInput[];
+    glAccountId: number | null;
+  }
 ): Promise<IssuedInvoiceRow | null> {
-  const outcome = await withTransaction(async (client): Promise<"OK" | "PAID" | "GONE"> => {
+  const outcome = await withTransaction(async (client): Promise<"OK" | "PAID" | "GONE" | "HAS_PAYMENTS"> => {
     const res = await client.query(
-      `UPDATE issued_invoices SET customer_id = $1, currency = $2, date = $3, due_date = $4, updated_at = now()
-       WHERE id = $5 AND status <> 'paid'`,
-      [input.customerId, input.currency, input.date, input.dueDate, id]
+      `UPDATE issued_invoices SET customer_id = $1, currency = $2, date = $3, due_date = $4, gl_account_id = $6, supply_date = $7, updated_at = now()
+       WHERE id = $5 AND status <> 'paid'
+         AND NOT EXISTS (SELECT 1 FROM accounting_transactions r WHERE r.customer_invoice_id = $5)`,
+      [input.customerId, input.currency, input.date, input.dueDate, id, input.glAccountId, input.supplyDate ?? null]
     );
     if (res.rowCount === 0) {
-      const cur = await client.query(`SELECT 1 FROM issued_invoices WHERE id = $1`, [id]);
-      return cur.rows.length > 0 ? "PAID" : "GONE";
+      const cur = await client.query<{ status: string }>(`SELECT status FROM issued_invoices WHERE id = $1`, [id]);
+      if (!cur.rows[0]) return "GONE";
+      return cur.rows[0].status === "paid" ? "PAID" : "HAS_PAYMENTS";
     }
-    await replaceLineItems(client, id, input.lineItems);
+    await replaceLineItems(client, id, input.lineItems, input.currency);
     return "OK";
   });
   if (outcome === "GONE") return null;
   if (outcome === "PAID") throw new Error("INVOICE_PAID");
+  if (outcome === "HAS_PAYMENTS") throw new Error("INVOICE_HAS_PAYMENTS");
   return getInvoiceById(id);
 }
 
@@ -211,36 +255,124 @@ export async function markInvoiceSent(id: number): Promise<IssuedInvoiceRow | nu
 // expense-approval threshold, and — like PO-received/payroll — posted
 // dated today rather than the invoice's own issue date).
 //
-// One transaction (0.4.58, v5 "Half-done and double-run writes" item 2):
-// the conditional UPDATE claims the invoice (not yet paid → paid) and holds
-// its row lock while the income is posted and linked. A second click at the
-// same moment waits, then matches nothing and posts nothing — before, two
-// clicks both passed a "not paid" read and posted the income twice. The
-// total is summed inside the transaction, after the claim, so it's the
-// lines as they stand when it's paid. Already paid → the invoice as it is
-// (today's idempotent answer); null: gone.
-export async function markInvoicePaid(id: number): Promise<IssuedInvoiceRow | null> {
-  await withTransaction(async (client) => {
-    const claim = await client.query<{ invoice_number: string; currency: string; customer_name: string }>(
-      `UPDATE issued_invoices i SET status = 'paid', updated_at = now()
-       FROM customers c
-       WHERE i.id = $1 AND i.status <> 'paid' AND c.id = i.customer_id
-       RETURNING i.invoice_number, i.currency, c.name AS customer_name`,
+// A payment towards a customer invoice (0.5.69, A4 part 1): an approved
+// income ledger row linked to the invoice (customer_invoice_id), with the
+// bank or cash account it came into. One transaction holding the invoice's
+// row lock, so two payments at the same moment can't pay more than is due.
+// - `amount` null = whatever is still due (Mark paid);
+// - a draft invoice becomes sent (a payment means it was issued);
+// - covered in full: the invoice becomes paid.
+// The route checks the amount's decimals, the account's currency and the
+// date against closed periods; the database posts it (lib/gl/postings.ts).
+export type InvoicePaymentInput = {
+  amount: number | null;
+  date: string;
+  financialAccountId: number | null;
+  note: string;
+  actor: { id: number; username: string };
+};
+
+export type InvoicePaymentResult =
+  | { ok: true; transactionId: number }
+  | { ok: false; error: "GONE" | "PAID" | "NOTHING_DUE" | "OVERPAY"; due?: number; currency?: string };
+
+export async function recordInvoicePayment(id: number, input: InvoicePaymentInput): Promise<InvoicePaymentResult> {
+  const result = await withTransaction(async (client): Promise<InvoicePaymentResult> => {
+    const res = await client.query<{
+      status: string;
+      currency: string;
+      invoice_number: string;
+      customer_name: string;
+      subtotal: string;
+      vat: string;
+      total: string;
+      received: string;
+      vat_received: string;
+    }>(
+      `SELECT i.status, i.currency, i.invoice_number, c.name AS customer_name,
+              ${invoiceSubtotalSql("i")} AS subtotal, ${invoiceVatSql("i")} AS vat, ${invoiceTotalSql("i")} AS total,
+              ${invoiceReceivedSql("i")} AS received, ${invoiceVatReceivedSql("i")} AS vat_received
+       FROM issued_invoices i JOIN customers c ON c.id = i.customer_id
+       WHERE i.id = $1
+       FOR UPDATE OF i`,
       [id]
     );
-    const inv = claim.rows[0];
-    if (!inv) return;
-    const sum = await client.query<{ total: string }>(
-      `SELECT COALESCE(SUM(line_amount), 0) AS total FROM invoice_line_items WHERE invoice_id = $1`,
-      [id]
-    );
+    const inv = res.rows[0];
+    if (!inv) return { ok: false, error: "GONE" };
+    if (inv.status === "paid") return { ok: false, error: "PAID" };
+    const due = thousandths(inv.total) - thousandths(inv.received);
+    if (due <= 0) return { ok: false, error: "NOTHING_DUE" };
+    const amount = input.amount === null ? due : thousandths(input.amount);
+    if (amount <= 0) return { ok: false, error: "NOTHING_DUE" };
+    if (amount > due) return { ok: false, error: "OVERPAY", due: due / 1000, currency: inv.currency };
+
+    const note = input.note.trim();
+    // 0.5.81: the VAT part is the Tax Authority's, not income; the row holds
+    // the part before VAT and the VAT apart, like every ledger row, so the
+    // dashboards and totals count only what's SeaGuard's. The rate shown is
+    // the invoice's own (its VAT over its lines before VAT).
+    const vatPart = paymentVatPart({
+      totalTh: thousandths(inv.total),
+      vatTh: thousandths(inv.vat),
+      receivedTh: thousandths(inv.received),
+      vatReceivedTh: thousandths(inv.vat_received),
+      paymentTh: amount,
+    });
+    const subtotal = thousandths(inv.subtotal);
+    const rate = vatPart > 0 && subtotal > 0 ? Math.round((thousandths(inv.vat) / subtotal) * 10000) / 100 : null;
     const tx = await client.query<{ id: number }>(
-      `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, status)
-       VALUES (CURRENT_DATE, $1, $2, $3, 'income', 'Customer invoice', 'approved') RETURNING id`,
-      [`${inv.invoice_number} — ${inv.customer_name}`, sum.rows[0].total, inv.currency]
+      `INSERT INTO accounting_transactions
+         (date, description, amount, vat_amount, vat_rate, taxable, currency, type, category, status, financial_account_id, customer_invoice_id, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'income', 'Customer invoice', 'approved', $8, $9, $10) RETURNING id`,
+      [
+        input.date,
+        `${inv.invoice_number} — ${inv.customer_name}${note ? ` (${note})` : ""}`,
+        (amount - vatPart) / 1000,
+        vatPart / 1000,
+        rate,
+        vatPart > 0,
+        inv.currency,
+        input.financialAccountId,
+        id,
+        input.actor.id,
+      ]
     );
-    await client.query(`UPDATE issued_invoices SET transaction_id = $1 WHERE id = $2`, [tx.rows[0].id, id]);
+    const status = amount === due ? "paid" : inv.status === "draft" ? "sent" : inv.status;
+    if (status !== inv.status) {
+      await client.query(`UPDATE issued_invoices SET status = $1, updated_at = now() WHERE id = $2`, [status, id]);
+    }
+    return { ok: true, transactionId: tx.rows[0].id };
   });
+  if (result.ok) {
+    await insertAuditLog({
+      entityType: "accounting_transaction",
+      entityId: result.transactionId,
+      field: "created",
+      oldValue: null,
+      newValue: `payment towards invoice #${id}; amount=${input.amount ?? "the rest due"}; date=${input.date}`,
+      actorId: input.actor.id,
+      actorUsername: input.actor.username,
+    });
+  }
+  return result;
+}
+
+// Mark paid: whatever is still due, as one payment dated today (Muscat).
+// Already paid: the invoice as it is (the same idempotent answer as before);
+// null: gone.
+export async function markInvoicePaid(
+  id: number,
+  financialAccountId: number | null = null,
+  actor: { id: number; username: string } = { id: 0, username: "" }
+): Promise<IssuedInvoiceRow | null> {
+  const res = await recordInvoicePayment(id, {
+    amount: null,
+    date: toMuscatDateInput(new Date()),
+    financialAccountId,
+    note: "",
+    actor,
+  });
+  if (!res.ok && res.error === "GONE") return null;
   return getInvoiceById(id);
 }
 
@@ -249,7 +381,15 @@ export async function markInvoicePaid(id: number): Promise<IssuedInvoiceRow | nu
 // invoice doesn't apply once paid, so this path never touches it). The
 // DELETE itself checks (0.4.58), so a delete racing Mark paid can't remove
 // the just-paid invoice and strand its income row.
+// 0.5.69: not once it has payments either (A4 part 1).
 export async function deleteInvoice(id: number): Promise<void> {
-  const res = await query(`DELETE FROM issued_invoices WHERE id = $1 AND status <> 'paid'`, [id]);
-  if (res.rowCount === 0 && (await getInvoiceById(id))) throw new Error("INVOICE_PAID");
+  const res = await query(
+    `DELETE FROM issued_invoices WHERE id = $1 AND status <> 'paid'
+       AND NOT EXISTS (SELECT 1 FROM accounting_transactions r WHERE r.customer_invoice_id = $1)`,
+    [id]
+  );
+  if (res.rowCount === 0) {
+    const current = await getInvoiceById(id);
+    if (current) throw new Error(current.status === "paid" ? "INVOICE_PAID" : "INVOICE_HAS_PAYMENTS");
+  }
 }

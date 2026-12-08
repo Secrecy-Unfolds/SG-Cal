@@ -7,6 +7,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export const runtime = "nodejs";
 
@@ -56,6 +57,8 @@ export const POST = withSaveKey("capital-budget", async (req: NextRequest) => {
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
 
   const budget = await createCapitalBudget({
     label,

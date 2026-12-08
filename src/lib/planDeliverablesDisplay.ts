@@ -14,6 +14,8 @@ export type DeliverableFileRow = {
   id: number;
   deliverable_def_id: number;
   version_number: number;
+  // Always "" (0.5.37): the storage address never leaves the server — link
+  // with fileHref("deliverable", id) from lib/storedFiles.ts instead.
   blob_url: string;
   file_name: string;
   mime_type: string;

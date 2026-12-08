@@ -1,5 +1,6 @@
 "use client";
 
+import { todayMuscat } from "@/lib/time";
 import { useCallback, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
@@ -30,7 +31,7 @@ export default function PurchaseOrdersListClient({
   const [error, setError] = useState<string | null>(null);
   const [editingDelivery, setEditingDelivery] = useState<PurchaseOrderRow | null>(null);
   const [reportStart, setReportStart] = useState(firstOfMonth());
-  const [reportEnd, setReportEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [reportEnd, setReportEnd] = useState(todayMuscat());
 
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
@@ -123,7 +124,7 @@ export default function PurchaseOrdersListClient({
           rel="noreferrer"
           className="text-xs text-accent hover:underline"
         >
-          Download volume/spend report (PDF)
+          Download procurement report (PDF)
         </a>
       </HudFrame>
 

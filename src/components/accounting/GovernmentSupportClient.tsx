@@ -12,14 +12,18 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import { AnimatePresence } from "motion/react";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 export default function GovernmentSupportClient({
   initial,
   records,
+  bankAccounts,
   isAdmin,
 }: {
   initial: PaginatedResult<GovernmentSupporterRow>;
   records: GovernmentSupportRow[];
+  // 0.5.64: the bank and cash accounts its forms offer.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
 }) {
   const router = useAppRouter();
@@ -59,8 +63,10 @@ export default function GovernmentSupportClient({
         setError(data.error ?? "Failed to delete supporter");
         return;
       }
+      // 0.5.100: kept in Investor & Government Relations, off this list.
+      const data = await res.json().catch(() => ({}));
       setDeletingSupporter(null);
-      router.refresh("Supporter deleted", "neutral");
+      router.refresh(data.removed ? "Supporter removed from Accounting" : "Supporter deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -231,6 +237,7 @@ export default function GovernmentSupportClient({
         {isAdmin && recordingFor && (
           <GovernmentSupportFormModal
             supporter={recordingFor}
+            bankAccounts={bankAccounts}
             onClose={() => setRecordingFor(null)}
             onSaved={() => {
               setRecordingFor(null);
@@ -243,7 +250,7 @@ export default function GovernmentSupportClient({
         {deletingSupporter && (
           <ConfirmModal
             title="Delete supporter"
-            message={`Delete "${deletingSupporter.name}"? This also removes their support records (the capital ledger entries stay).`}
+            message={`Delete "${deletingSupporter.name}"? Only a supporter with no support records can be deleted.`}
             confirmLabel="Delete"
             loading={working}
             error={error}

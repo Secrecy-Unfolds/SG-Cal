@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Orbitron, JetBrains_Mono } from "next/font/google";
+import { isCspNonce } from "@/lib/cspPolicy";
 import "./globals.css";
 import VersionCorner from "@/components/VersionCorner";
 import MotionProvider from "@/components/MotionProvider";
@@ -32,10 +34,23 @@ const THEME_INIT_SCRIPT = `
 `;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // The request's nonce for the strict content policy, report-only since
+  // 0.5.37 (middleware.ts, lib/cspPolicy.ts). The theme script is the app's
+  // own inline script, so it carries the nonce like Next.js's scripts do.
+  // Reading the request headers renders every page per request, which a
+  // nonce needs (a page built ahead of time can't know it); almost every
+  // page already was, through its session check.
+  // suppressHydrationWarning: browsers hide a nonce from the page once it's
+  // loaded, so React would otherwise warn that the attribute differs.
+  const nonce = headers().get("x-nonce");
   return (
     <html lang="en" suppressHydrationWarning className={`${orbitron.variable} ${jetbrainsMono.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          nonce={isCspNonce(nonce) ? nonce : undefined}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
       </head>
       <body className="min-h-screen bg-paper text-ink dark:bg-neutral-950 dark:text-neutral-100 transition-colors">
         <MotionProvider>

@@ -1,5 +1,6 @@
 "use client";
 
+import { todayMuscat } from "@/lib/time";
 import { useState } from "react";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import CurrencySelect from "@/components/CurrencySelect";
@@ -7,6 +8,10 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { moneyStep } from "@/lib/moneyPrecision";
+import { VAT_TYPES, VAT_TYPE_LABELS, vatRateFor, type VatType } from "@/lib/invoicesDisplay";
+import { vatAmountFor } from "@/lib/accountingDisplay";
+import { formatMoney } from "@/lib/procurementDisplay";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -21,10 +26,17 @@ export default function VendorInvoiceFormModal({
   onSaved: () => void;
 }) {
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(todayMuscat());
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(po.currency);
   const [dueDate, setDueDate] = useState("");
+  // 0.5.74 (A6 part 3): its VAT, standard for a new one.
+  const [vatType, setVatType] = useState<VatType>("standard");
+  const typedAmount = Number(amount);
+  const vatPreview =
+    amount !== "" && Number.isFinite(typedAmount) && typedAmount > 0 && vatRateFor(vatType) > 0
+      ? vatAmountFor(typedAmount, vatRateFor(vatType), currency)
+      : null;
   const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +57,7 @@ export default function VendorInvoiceFormModal({
         amount: amountNum,
         currency,
         dueDate: dueDate || null,
+        vatType,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -106,11 +119,11 @@ export default function VendorInvoiceFormModal({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-sm font-medium">Amount</label>
+          <label className="text-sm font-medium">Amount (before VAT)</label>
           <input
             type="number"
             min={0}
-            step="0.01"
+            step={moneyStep(currency)}
             className={inputClass}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -121,6 +134,22 @@ export default function VendorInvoiceFormModal({
           <label className="text-sm font-medium">Currency</label>
           <CurrencySelect className={inputClass} value={currency} onChange={setCurrency} />
         </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">VAT</label>
+        <select className={inputClass} value={vatType} onChange={(e) => setVatType(e.target.value as VatType)}>
+          {VAT_TYPES.map((t) => (
+            <option key={t} value={t} className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+              {VAT_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-black/50 dark:text-white/50">
+          {vatPreview !== null
+            ? `VAT ${formatMoney(vatPreview, currency)} · Total owed ${formatMoney(typedAmount + vatPreview, currency)}`
+            : "No VAT on this invoice."}
+        </p>
       </div>
 
       <FormError message={error} />

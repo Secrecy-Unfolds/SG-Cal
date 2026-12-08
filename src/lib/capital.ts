@@ -10,6 +10,9 @@ export type CapitalEntryRow = {
   currency: string;
   date: string; // "YYYY-MM-DD"
   description: string;
+  // 0.5.64: the bank or cash account it came into; null = Bank — main.
+  financial_account_id: number | null;
+  financial_account_name: string | null;
   created_by: number | null;
   created_by_username: string | null;
   created_at: Date;
@@ -17,9 +20,11 @@ export type CapitalEntryRow = {
 
 const CAPITAL_ENTRY_SELECT = `
   SELECT c.id, c.source, c.amount, c.currency, c.date, c.description,
+         c.financial_account_id, fa.name AS financial_account_name,
          c.created_by, u.username AS created_by_username, c.created_at
   FROM capital_entries c
   LEFT JOIN users u ON u.id = c.created_by
+  LEFT JOIN financial_accounts fa ON fa.id = c.financial_account_id
 `;
 
 export async function listCapitalEntries(): Promise<CapitalEntryRow[]> {
@@ -65,10 +70,12 @@ export type CapitalEntryInput = {
   date: string;
   description: string;
   createdBy: number | null;
+  // 0.5.64: the bank or cash account it came into (optional).
+  financialAccountId?: number | null;
 };
 
-const INSERT_CAPITAL_ENTRY = `INSERT INTO capital_entries (source, amount, currency, date, description, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`;
+const INSERT_CAPITAL_ENTRY = `INSERT INTO capital_entries (source, amount, currency, date, description, created_by, financial_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`;
 const capitalEntryParams = (input: CapitalEntryInput) => [
   input.source,
   input.amount,
@@ -76,6 +83,7 @@ const capitalEntryParams = (input: CapitalEntryInput) => [
   input.date,
   input.description,
   input.createdBy,
+  input.financialAccountId ?? null,
 ];
 
 export async function createCapitalEntry(input: CapitalEntryInput): Promise<CapitalEntryRow> {

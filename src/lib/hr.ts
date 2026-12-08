@@ -1,5 +1,4 @@
 import { query } from "@/lib/db";
-import { del } from "@vercel/blob";
 import {
   computeLeaveBalance,
   EXPIRY_REMINDER_LEAD_DAYS,
@@ -17,6 +16,8 @@ import { isAdminLevel, type UserRole } from "@/lib/users";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { logFieldDiffs } from "@/lib/auditLog";
 import { goneMessage } from "@/lib/notFound";
+import { deleteStoredFile } from "@/lib/privateBlob";
+import type { LeaveType } from "@/lib/payrollDisplay";
 
 // Single source of truth lives in hrDisplay.ts (client-safe — no server-only
 // imports), so client components can use it directly without pulling in `pg`.
@@ -141,6 +142,10 @@ const EMPLOYEE_DETAILS_AUDIT_FIELDS = [
   "usual_facility_id",
 ];
 
+// The job and pay fields whose changes carry an effective date (0.5.38):
+// the Employee profile's career and salary history.
+export const EFFECTIVE_DATED_FIELDS = ["job_title_id", "position", "department_id", "salary", "salary_currency"] as const;
+
 export async function upsertEmployeeDetails(
   userId: number,
   input: {
@@ -170,6 +175,10 @@ export async function upsertEmployeeDetails(
     yearsExperience: number | null;
     recommendedBy: string;
     usualFacilityId: number | null;
+    // When a job or pay change takes effect ("YYYY-MM-DD"), from the HR
+    // form's "Effective from" (0.5.38). Saved on those change-log rows only;
+    // omitted (e.g. by the Employees import) = the save date is used.
+    effectiveDate?: string | null;
   },
   actor: { id: number; username: string }
 ): Promise<{ ok: true; employee: EmployeeDetails } | { ok: false; error: string; notFound?: boolean }> {
@@ -272,7 +281,10 @@ export async function upsertEmployeeDetails(
     years_experience: input.yearsExperience, recommended_by: input.recommendedBy,
     usual_facility_id: input.usualFacilityId,
   };
-  await logFieldDiffs("employee_details", userId, existing, newRow, EMPLOYEE_DETAILS_AUDIT_FIELDS, actor.id, actor.username);
+  await logFieldDiffs("employee_details", userId, existing, newRow, EMPLOYEE_DETAILS_AUDIT_FIELDS, actor.id, actor.username, {
+    date: input.effectiveDate ?? null,
+    fields: EFFECTIVE_DATED_FIELDS,
+  });
   const employee = await getEmployeeDetails(userId);
   return employee ? { ok: true, employee } : { ok: false, error: goneMessage("user account"), notFound: true };
 }
@@ -417,7 +429,7 @@ export async function deleteEmployeeDocument(id: number): Promise<void> {
   const doc = await getEmployeeDocument(id);
   if (!doc) return;
   await query(`DELETE FROM employee_documents WHERE id = $1`, [id]);
-  await del(doc.blob_url).catch(() => {});
+  await deleteStoredFile(doc.blob_url);
 }
 
 // ---- Expiry reminders (0.2.17) ----
@@ -482,10 +494,13 @@ export type LeaveRequestRow = {
   decided_by_username: string | null;
   decided_at: Date | null;
   created_at: Date;
+  // 0.5.92 (payroll): annual / sick / unpaid; only unpaid is deducted from
+  // pay, only annual counts against the annual allowance.
+  leave_type?: LeaveType;
 };
 
 const LEAVE_SELECT = `
-  SELECT lr.id, lr.user_id, u.username, lr.start_date, lr.end_date, lr.reason, lr.status,
+  SELECT lr.id, lr.user_id, u.username, lr.start_date, lr.end_date, lr.reason, lr.status, lr.leave_type,
          lr.decided_by, du.username AS decided_by_username, lr.decided_at, lr.created_at
   FROM leave_requests lr
   JOIN users u ON u.id = lr.user_id
@@ -497,10 +512,11 @@ export async function createLeaveRequest(input: {
   startDate: string;
   endDate: string;
   reason: string;
+  leaveType?: LeaveType;
 }): Promise<LeaveRequestRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO leave_requests (user_id, start_date, end_date, reason) VALUES ($1, $2, $3, $4) RETURNING id`,
-    [input.userId, input.startDate, input.endDate, input.reason]
+    `INSERT INTO leave_requests (user_id, start_date, end_date, reason, leave_type) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [input.userId, input.startDate, input.endDate, input.reason, input.leaveType ?? "annual"]
   );
   const created = await getLeaveRequestById(res.rows[0].id);
   if (!created) throw new Error("Failed to load created leave request");
@@ -766,6 +782,27 @@ export async function listAllAttendancePage(
     [limit, offset]
   );
   return fromWindowedRows(res.rows);
+}
+
+// v6 Reports page, "Attendance" (lib/reports/attendanceReport.ts): every
+// record dated inside [from, to]. Unscoped, the same as the /hr Attendance
+// tab; the report narrows by Department / Facility itself.
+export async function listAttendanceForReport(from: string, to: string): Promise<AttendanceRecordRow[]> {
+  const res = await query<AttendanceRecordRow>(
+    `${ATTENDANCE_SELECT} WHERE a.work_date >= $1::date AND a.work_date <= $2::date ORDER BY a.work_date ASC, u.username ASC`,
+    [from, to]
+  );
+  return res.rows;
+}
+
+// v6 Reports page, "Leave requests" / "Attendance": every request whose days
+// overlap [from, to], oldest first.
+export async function listLeaveRequestsOverlapping(from: string, to: string): Promise<LeaveRequestRow[]> {
+  const res = await query<LeaveRequestRow>(
+    `${LEAVE_SELECT} WHERE lr.start_date <= $2::date AND lr.end_date >= $1::date ORDER BY lr.start_date ASC, u.username ASC`,
+    [from, to]
+  );
+  return res.rows;
 }
 
 // ---- Admin-side attendance management (0.2.12) ----

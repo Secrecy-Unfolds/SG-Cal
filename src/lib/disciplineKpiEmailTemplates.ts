@@ -23,7 +23,6 @@ function scoreRow(s: DisciplineScoreSummaryRow): string {
 }
 
 export function disciplineReviewClosedEmail(periodName: string, scores: DisciplineScoreSummaryRow[]): { subject: string; html: string } {
-  const periodSafe = escapeHtml(periodName);
   const rows = scores.map(scoreRow).join("");
   const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px;">${rows}</table>`;
   return {
@@ -31,7 +30,7 @@ export function disciplineReviewClosedEmail(periodName: string, scores: Discipli
     html: wrap(
       `Your Discipline review for ${periodName} is complete`,
       "Discipline review complete",
-      introText(`Your Discipline review for ${periodSafe} is complete. Here's how you were scored:`) + table
+      introText(`Your Discipline review for ${periodName} is complete. Here's how you were scored:`) + table
     ),
   };
 }

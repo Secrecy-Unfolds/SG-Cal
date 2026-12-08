@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
+import { publicBlobAuth } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { query } from "@/lib/db";
 
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
   const blob = await put(`avatars/${session.uid}-${Date.now()}-${safeName}`, file, {
     access: "public",
+    ...publicBlobAuth(),
     addRandomSuffix: true,
   });
 

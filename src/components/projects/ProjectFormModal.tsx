@@ -13,6 +13,7 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { moneyStep } from "@/lib/moneyPrecision";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -205,7 +206,7 @@ export default function ProjectFormModal({
           <label className="text-sm font-medium">Budget</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             min="0"
             className={inputClass}
             value={budget}

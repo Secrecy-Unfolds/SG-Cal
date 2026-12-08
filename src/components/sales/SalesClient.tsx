@@ -10,6 +10,7 @@ import type { SalesOrderRow, SalesOrderStatus } from "@/lib/sales";
 import { useUrlTab } from "@/components/useUrlTab";
 import { SALES_TABS } from "@/lib/moduleTabs";
 import { useSaveKey } from "@/components/useSaveKey";
+import { formatAmount } from "@/lib/moneyPrecision";
 
 const TAB_KEYS = SALES_TABS.map((t) => t.key);
 
@@ -160,7 +161,7 @@ export default function SalesClient({
                   </td>
                   <td className="px-4 py-3">{o.invoice_number ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums">
-                    {o.total.toFixed(2)} {o.currency}
+                    {formatAmount(o.total, o.currency)} {o.currency}
                   </td>
                 </tr>
               ))}

@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import CustomerFormModal from "@/components/accounting/CustomerFormModal";
+import ImportButton from "@/components/imports/ImportButton";
 import type { CustomerRow } from "@/lib/customers";
 import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
@@ -67,7 +68,9 @@ export default function CustomersClient({
       {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-4">{pageError}</p>}
 
       {isAdmin && (
-        <div className="flex justify-end mb-4">
+        <div className="flex flex-wrap justify-end items-center gap-2 mb-4">
+          {/* The customer form is Admin-level only, the same as the import. */}
+          <ImportButton type="customers" />
           <span className="btn-glow inline-block">
             <button onClick={() => setShowCreate(true)} className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium">
               + Add Customer
@@ -138,7 +141,7 @@ export default function CustomersClient({
         {deleting && (
           <ConfirmModal
             title="Delete customer"
-            message={`Delete "${deleting.name}"? This also removes their invoices (posted revenue transactions stay).`}
+            message={`Delete "${deleting.name}"? Only a customer with no invoices or sales orders can be deleted.`}
             confirmLabel="Delete"
             loading={working}
             error={error}

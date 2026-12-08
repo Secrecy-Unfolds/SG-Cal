@@ -7,6 +7,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { productCreatedEmail } from "@/lib/procurementEmailTemplates";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export const runtime = "nodejs";
 
@@ -92,6 +93,12 @@ export const POST = withSaveKey("product", async (req: NextRequest) => {
   if (!input.name) {
     return NextResponse.json({ error: "Product name is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(input.currency, {
+    "Unit price": input.unitPrice,
+    "Shipping cost": input.shippingCost,
+    "Customs cost": input.customsCost,
+  });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
 
   const product = await createProduct({ ...input, createdBy: session.uid });
 

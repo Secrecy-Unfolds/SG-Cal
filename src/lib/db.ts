@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "async_hooks";
 import { Pool, PoolClient, QueryResultRow, types } from "pg";
 
 // DATE columns (oid 1082) come back as plain "YYYY-MM-DD" strings instead of
@@ -67,9 +68,91 @@ function getPool(): Pool {
   return global.__pgPool;
 }
 
+// ---- One transaction around existing code (0.5.14, CSV imports) ----
+//
+// An import must save all of its rows or none (scoped 2026-11-22), and each
+// row goes through the same lib functions as the form (createUser,
+// upsertEmployeeDetails, ...), which call query() and withTransaction()
+// themselves. Inside runInTransaction, both join that one transaction
+// (AsyncLocalStorage carries it through every await) instead of taking
+// their own connection. Outside it, nothing changes.
+type AmbientTransaction = { client: PoolClient; open: boolean; savepoints: number; queue: Promise<unknown> };
+const ambient = new AsyncLocalStorage<AmbientTransaction>();
+
+// One connection runs one query at a time, but lib code sometimes runs
+// queries side by side (Promise.all). Inside the transaction they all share
+// one connection, so they wait their turn here (pg warns it will stop
+// queueing them itself). Each call is a single client.query, never a nested
+// one, so the queue can't wait on itself.
+function onConnection<R>(tx: AmbientTransaction, run: () => Promise<R>): Promise<R> {
+  const result = tx.queue.then(run, run);
+  tx.queue = result.catch(() => undefined);
+  return result;
+}
+
+function txQuery<T extends QueryResultRow>(tx: AmbientTransaction, text: string, params?: any[]) {
+  return onConnection(tx, () => tx.client.query<T>(text, params));
+}
+
+// What a withTransaction callback gets inside the transaction: the same
+// connection, its queries queued like query()'s.
+function queuedClient(tx: AmbientTransaction): PoolClient {
+  const query = (...args: unknown[]) =>
+    onConnection(tx, () => (tx.client.query as (...a: unknown[]) => Promise<unknown>)(...args));
+  return { query } as unknown as PoolClient;
+}
+
+function ambientTransaction(): AmbientTransaction | null {
+  const tx = ambient.getStore();
+  // Work started inside the transaction but still running after it ended
+  // (e.g. a background email) falls back to the pool.
+  return tx?.open ? tx : null;
+}
+
 export async function query<T extends QueryResultRow = any>(text: string, params?: any[]) {
-  const res = await getPool().query<T>(text, params);
+  const tx = ambientTransaction();
+  const res = tx ? await txQuery<T>(tx, text, params) : await getPool().query<T>(text, params);
   return res;
+}
+
+// Runs `fn` in one transaction that every query() / withTransaction() call
+// inside it joins. `fn` returns its result and whether to keep the writes:
+// commit: false rolls everything back (an import's preview is the real
+// import, rolled back, so the two can't disagree). A throw also rolls back.
+export async function runInTransaction<T>(fn: () => Promise<{ result: T; commit: boolean }>): Promise<T> {
+  if (ambientTransaction()) throw new Error("runInTransaction can't be nested");
+  const client = await getPool().connect();
+  const tx: AmbientTransaction = { client, open: true, savepoints: 0, queue: Promise.resolve() };
+  try {
+    await client.query("BEGIN");
+    const { result, commit } = await ambient.run(tx, fn);
+    await client.query(commit ? "COMMIT" : "ROLLBACK");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    tx.open = false;
+    client.release();
+  }
+}
+
+// Inside runInTransaction: runs `fn` so that if it throws, only its own
+// writes are undone and the transaction carries on (an import checks every
+// row this way, so one bad row doesn't hide the problems in the rest).
+export async function withSavepoint<T>(fn: () => Promise<T>): Promise<T> {
+  const tx = ambientTransaction();
+  if (!tx) throw new Error("withSavepoint needs runInTransaction");
+  const name = `sp_${++tx.savepoints}`;
+  await txQuery(tx, `SAVEPOINT ${name}`);
+  try {
+    const result = await fn();
+    await txQuery(tx, `RELEASE SAVEPOINT ${name}`);
+    return result;
+  } catch (err) {
+    await txQuery(tx, `ROLLBACK TO SAVEPOINT ${name}`).catch(() => {});
+    throw err;
+  }
 }
 
 // v3's Process/Strategy/Idea module is the first write path in this app
@@ -79,7 +162,11 @@ export async function query<T extends QueryResultRow = any>(text: string, params
 // single bare query() call. `fn` receives a client bound to one
 // transaction; use it (not the pooled `query()` above) for every
 // statement inside the callback so they share the same connection.
+// Inside runInTransaction it becomes a savepoint on that transaction, so a
+// failure still undoes only its own writes, as it would on its own.
 export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const tx = ambientTransaction();
+  if (tx) return withSavepoint(() => fn(queuedClient(tx)));
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");

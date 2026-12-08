@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { del, put } from "@vercel/blob";
+import { publicBlobAuth } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
   const blob = await put(`procurement/${Date.now()}-${safeName}`, file, {
     access: "public",
+    ...publicBlobAuth(),
     addRandomSuffix: true,
   });
 
@@ -61,6 +63,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Invalid url" }, { status: 400 });
   }
 
-  await del(url).catch(() => {}); // best-effort — an already-gone blob isn't an error worth surfacing
+  await del(url, publicBlobAuth()).catch(() => {}); // best-effort — an already-gone blob isn't an error worth surfacing
   return NextResponse.json({ ok: true });
 }

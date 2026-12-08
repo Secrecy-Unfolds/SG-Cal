@@ -32,7 +32,7 @@ function planCard(plan: PlanRow): string {
 }
 
 export function planCreatedEmail(plan: PlanRow): { subject: string; html: string } {
-  const who = plan.created_by_username ? escapeHtml(plan.created_by_username) : "Someone";
+  const who = plan.created_by_username || "Someone";
   const typeLabel = PLAN_TYPE_LABELS[plan.plan_type];
   return {
     subject: `New ${typeLabel.toLowerCase()}: ${plan.name}`,
@@ -45,14 +45,13 @@ export function planCreatedEmail(plan: PlanRow): { subject: string; html: string
 }
 
 export function planUpdatedEmail(plan: PlanRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const typeLabel = PLAN_TYPE_LABELS[plan.plan_type];
   return {
     subject: `Updated ${typeLabel.toLowerCase()}: ${plan.name}`,
     html: wrap(
-      `${whoSafe} updated "${plan.name}"`,
+      `${who} updated "${plan.name}"`,
       `${typeLabel} updated`,
-      introText(`${whoSafe} made changes to this ${typeLabel.toLowerCase()}:`) + planCard(plan)
+      introText(`${who} made changes to this ${typeLabel.toLowerCase()}:`) + planCard(plan)
     ),
   };
 }
@@ -75,7 +74,7 @@ export function stepOverdueEmail(step: OverdueStepReminder): { subject: string; 
       `"${step.title}" (${step.plan_name}) is overdue`,
       "Step overdue",
       introText(
-        `This ${kindLabel.toLowerCase()} step in "${escapeHtml(step.plan_name)}" is overdue and still isn't done:`
+        `This ${kindLabel.toLowerCase()} step in "${step.plan_name}" is overdue and still isn't done:`
       ) +
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;">
           <tr>
@@ -113,7 +112,7 @@ export function stepUpcomingEmail(step: UpcomingStepReminder): { subject: string
       `"${step.title}" (${step.plan_name}) is ${soon}`,
       isTask ? "Step due soon" : "Step starting soon",
       introText(
-        `Heads up — this ${kindLabel.toLowerCase()} step in "${escapeHtml(step.plan_name)}" is ${soon}:`
+        `Heads up — this ${kindLabel.toLowerCase()} step in "${step.plan_name}" is ${soon}:`
       ) +
         `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;">
           <tr>
@@ -139,14 +138,13 @@ export function stepUpcomingEmail(step: UpcomingStepReminder): { subject: string
 }
 
 export function planDeletedEmail(plan: PlanRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const typeLabel = PLAN_TYPE_LABELS[plan.plan_type];
   return {
     subject: `Deleted ${typeLabel.toLowerCase()}: ${plan.name}`,
     html: wrap(
-      `${whoSafe} deleted "${plan.name}"`,
+      `${who} deleted "${plan.name}"`,
       `${typeLabel} deleted`,
-      introText(`${whoSafe} removed this ${typeLabel.toLowerCase()}:`) + planCard(plan)
+      introText(`${who} removed this ${typeLabel.toLowerCase()}:`) + planCard(plan)
     ),
   };
 }

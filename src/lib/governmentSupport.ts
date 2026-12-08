@@ -1,7 +1,13 @@
 import { query, withTransaction } from "@/lib/db";
+import { assertNothingUnder } from "@/lib/inUse";
 import { postCapitalEntry } from "@/lib/capital";
 import type { SupporterType } from "@/lib/governmentSupportDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { relationsHoldData } from "@/lib/relations";
+
+// 0.5.100: the supporters list is shared with Investor & Government
+// Relations, and Accounting reads and writes only the rows handed to it
+// (`in_accounting`), the same as investors (lib/investors.ts).
 
 export type GovernmentSupporterRow = {
   id: number;
@@ -20,7 +26,7 @@ export async function listGovernmentSupporters(
   const { limit, offset } = toLimitOffset(page, pageSize);
   const res = await query<GovernmentSupporterRow & { total_count: string }>(
     `SELECT id, name, supporter_type, contact, created_at, COUNT(*) OVER() AS total_count
-     FROM government_supporters ORDER BY name LIMIT $1 OFFSET $2`,
+     FROM government_supporters WHERE in_accounting ORDER BY name LIMIT $1 OFFSET $2`,
     [limit, offset]
   );
   return fromWindowedRows(res.rows);
@@ -28,7 +34,7 @@ export async function listGovernmentSupporters(
 
 export async function getGovernmentSupporterById(id: number): Promise<GovernmentSupporterRow | null> {
   const res = await query<GovernmentSupporterRow>(
-    `SELECT id, name, supporter_type, contact, created_at FROM government_supporters WHERE id = $1`,
+    `SELECT id, name, supporter_type, contact, created_at FROM government_supporters WHERE id = $1 AND in_accounting`,
     [id]
   );
   return res.rows[0] ?? null;
@@ -52,7 +58,7 @@ export async function updateGovernmentSupporter(
   input: { name: string; supporterType: SupporterType; contact: string }
 ): Promise<GovernmentSupporterRow | null> {
   const res = await query<GovernmentSupporterRow>(
-    `UPDATE government_supporters SET name = $1, supporter_type = $2, contact = $3 WHERE id = $4
+    `UPDATE government_supporters SET name = $1, supporter_type = $2, contact = $3 WHERE id = $4 AND in_accounting
      RETURNING id, name, supporter_type, contact, created_at`,
     [input.name, input.supporterType, input.contact, id]
   );
@@ -62,8 +68,20 @@ export async function updateGovernmentSupporter(
 // Cascades via the schema's FK: government_support.supporter_id is ON DELETE
 // CASCADE. The capital_entries rows those support records posted are kept,
 // same as deleteInvestor() in lib/investors.ts.
-export async function deleteGovernmentSupporter(id: number): Promise<void> {
+// Refused while the supporter has support records (0.5.97, lib/inUse.ts).
+// 0.5.100: kept, and only taken off Accounting's list, when Investor &
+// Government Relations keeps a profile or contact people on it (see
+// deleteInvestor in lib/investors.ts).
+export async function deleteGovernmentSupporter(id: number): Promise<"deleted" | "removed" | "gone"> {
+  if (!(await getGovernmentSupporterById(id))) return "gone";
+  const c = (await query<{ records: number }>(`SELECT COUNT(*)::int AS records FROM government_support WHERE supporter_id = $1`, [id])).rows[0];
+  assertNothingUnder("supporter", [{ count: c.records, one: "support record", many: "support records" }]);
+  if (await relationsHoldData("government", id)) {
+    await query(`UPDATE government_supporters SET in_accounting = false WHERE id = $1`, [id]);
+    return "removed";
+  }
   await query(`DELETE FROM government_supporters WHERE id = $1`, [id]);
+  return "deleted";
 }
 
 export type GovernmentSupportRow = {
@@ -116,6 +134,8 @@ export async function createGovernmentSupport(input: {
   date: string;
   expectations: string | null;
   createdBy: number;
+  // 0.5.64: the bank or cash account the money came into (optional).
+  financialAccountId?: number | null;
 }): Promise<GovernmentSupportRow> {
   const supporter = await getGovernmentSupporterById(input.supporterId);
   if (!supporter) throw new Error("Supporter not found");
@@ -129,6 +149,7 @@ export async function createGovernmentSupport(input: {
       date: input.date,
       description: `Support from ${supporter.name}`,
       createdBy: input.createdBy,
+      financialAccountId: input.financialAccountId ?? null,
     });
     const res = await client.query<{ id: number }>(
       `INSERT INTO government_support (supporter_id, amount, currency, date, expectations, capital_entry_id, created_by)

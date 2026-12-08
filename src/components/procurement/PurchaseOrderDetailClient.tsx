@@ -19,22 +19,34 @@ import PaymentFormModal from "@/components/procurement/PaymentFormModal";
 import ForceCloseModal from "@/components/procurement/ForceCloseModal";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 export default function PurchaseOrderDetailClient({
   po,
   receipts,
   invoices,
   payments,
+  bankAccounts,
   isAdmin,
+  canLogBill = false,
+  isSuperAdmin = false,
 }: {
   po: PurchaseOrderRow;
   receipts: GoodsReceiptRow[];
   invoices: VendorInvoiceRow[];
   payments: Record<number, VendorPaymentRow[]>;
+  // 0.5.63: the vendor payment form's "Paid from" choices (Admin-level only;
+  // empty otherwise).
+  bankAccounts: BankAccountOption[];
   // Organization structure Phase 4: false for a department-module
   // "procurement" viewer — GRN/Invoice/Payment/Close/email stay hidden;
   // the PDF download link stays available (read-only export).
   isAdmin: boolean;
+  // 0.5.90 (A2): a staff member with Edit on Procurement logs vendor bills.
+  canLogBill?: boolean;
+  // 0.5.91 (A3): only the Super Admin logs a payment directly; others pay
+  // through a payment run.
+  isSuperAdmin?: boolean;
 }) {
   const router = useAppRouter();
   const [showDelivery, setShowDelivery] = useState(false);
@@ -54,7 +66,8 @@ export default function PurchaseOrderDetailClient({
     customsCost: po.customs_cost,
   });
   const totalReceived = receipts.reduce((sum, r) => sum + r.quantity_received, 0);
-  const totalInvoiced = invoices.reduce((sum, inv) => sum + parseFloat(inv.amount), 0);
+  // 0.5.74: what's owed on each invoice, its VAT included.
+  const totalInvoiced = invoices.reduce((sum, inv) => sum + parseFloat(inv.total ?? inv.amount), 0);
   const totalOutstanding = invoices.reduce((sum, inv) => sum + inv.outstanding_balance, 0);
 
   // 3-Way Match — confirmed "warn, don't block": flags mismatches, never
@@ -271,7 +284,7 @@ export default function PurchaseOrderDetailClient({
       <div className="mb-6">
         <div className="flex items-center justify-between mb-2">
           <SectionLabel>VENDOR INVOICES</SectionLabel>
-          {!closed && isAdmin && (
+          {!closed && (isAdmin || canLogBill) && (
             <span className="btn-glow inline-block">
               <button
                 onClick={() => setShowInvoice(true)}
@@ -295,10 +308,22 @@ export default function PurchaseOrderDetailClient({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm">
                     {inv.invoice_number ? `#${inv.invoice_number} · ` : ""}
-                    {formatDateOnly(inv.invoice_date)} · {formatMoney(inv.amount, inv.currency)}
+                    {formatDateOnly(inv.invoice_date)} · {formatMoney(inv.total ?? inv.amount, inv.currency)}
+                    {parseFloat(inv.vat_amount ?? "0") > 0 ? ` (incl. VAT ${formatMoney(inv.vat_amount, inv.currency)})` : ""}
                     {inv.due_date ? ` · due ${formatDateOnly(inv.due_date)}` : ""}
                   </div>
                   <div className="flex items-center gap-2">
+                    {inv.status && inv.status !== "approved" && (
+                      <span
+                        className={`text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 ${
+                          inv.status === "pending"
+                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                            : "bg-red-500/10 text-red-700 dark:text-red-300"
+                        }`}
+                      >
+                        {inv.status === "pending" ? "Waiting for approval" : "Rejected"}
+                      </span>
+                    )}
                     {inv.outstanding_balance > 0 ? (
                       <span className="text-xs text-amber-600 dark:text-amber-400">
                         {formatMoney(inv.outstanding_balance, inv.currency)} outstanding
@@ -314,7 +339,7 @@ export default function PurchaseOrderDetailClient({
                     >
                       PDF
                     </a>
-                    {!closed && isAdmin && inv.outstanding_balance > 0 && (
+                    {!closed && isSuperAdmin && inv.outstanding_balance > 0 && (inv.status ?? "approved") === "approved" && (
                       <button
                         type="button"
                         onClick={() => setPayingInvoice(inv)}
@@ -332,6 +357,7 @@ export default function PurchaseOrderDetailClient({
                         {formatDateOnly(p.date)} · {formatMoney(p.amount, inv.currency)}
                         {p.method ? ` · ${p.method}` : ""}
                         {p.reference ? ` · ${p.reference}` : ""}
+                        {p.financial_account_name ? ` · from ${p.financial_account_name}` : ""}
                       </div>
                     ))}
                   </div>
@@ -391,14 +417,15 @@ export default function PurchaseOrderDetailClient({
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {isAdmin && showInvoice && (
+        {(isAdmin || canLogBill) && showInvoice && (
           <VendorInvoiceFormModal po={po} onClose={() => setShowInvoice(false)} onSaved={() => { setShowInvoice(false); refresh("Vendor invoice recorded"); }} />
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {isAdmin && payingInvoice && (
+        {isSuperAdmin && payingInvoice && (
           <PaymentFormModal
             invoice={payingInvoice}
+            bankAccounts={bankAccounts}
             onClose={() => setPayingInvoice(null)}
             onSaved={() => { setPayingInvoice(null); refresh("Payment recorded"); }}
           />

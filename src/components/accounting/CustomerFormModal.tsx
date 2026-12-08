@@ -24,6 +24,7 @@ export default function CustomerFormModal({
   const [contact, setContact] = useState(customer?.contact ?? "");
   const [email, setEmail] = useState(customer?.email ?? "");
   const [address, setAddress] = useState(customer?.address ?? "");
+  const [vatin, setVatin] = useState(customer?.vatin ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +37,13 @@ export default function CustomerFormModal({
     }
     setSaving(true);
     try {
-      const res = await saveKey.send(customer ? `/api/customers/${customer.id}` : "/api/customers", customer ? "PATCH" : "POST", { name: name.trim(), contact: contact.trim(), email: email.trim(), address: address.trim() });
+      const res = await saveKey.send(customer ? `/api/customers/${customer.id}` : "/api/customers", customer ? "PATCH" : "POST", {
+        name: name.trim(),
+        contact: contact.trim(),
+        email: email.trim(),
+        address: address.trim(),
+        vatin: vatin.trim(),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save customer");
@@ -81,6 +88,16 @@ export default function CustomerFormModal({
       <div className="space-y-1">
         <label className="text-sm font-medium">Address</label>
         <input className={inputClass} value={address} onChange={(e) => setAddress(e.target.value)} />
+      </div>
+      <div className="space-y-1">
+        <label className="text-sm font-medium">VAT number (VATIN, optional)</label>
+        <input
+          className={inputClass}
+          value={vatin}
+          onChange={(e) => setVatin(e.target.value)}
+          placeholder="For a VAT-registered business customer"
+          maxLength={30}
+        />
       </div>
 
       <FormError message={error} />

@@ -11,6 +11,7 @@ import type { PaginatedResult } from "@/lib/pagination";
 import { PLAN_TYPES, PLAN_TYPE_LABELS, planTypeFromParam, type PlanType } from "@/lib/planDisplay";
 import { formatDateOnly } from "@/lib/procurementDisplay";
 import PageHeader from "@/components/hud/PageHeader";
+import ImportButton from "@/components/imports/ImportButton";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import { AnimatePresence } from "motion/react";
@@ -79,14 +80,18 @@ export default function PlansListClient({
     <div>
       <PageHeader label="PLANS & STRATEGY" title="Plans & Strategy">
         {isAdmin && (
-          <span className="btn-glow inline-block">
-            <button
-              onClick={() => setShowCreate(true)}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
-            >
-              + New {PLAN_TYPE_LABELS[activeType]}
-            </button>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Plans are Admin-level only, the same as the plans import. */}
+            <ImportButton type="plans" />
+            <span className="btn-glow inline-block">
+              <button
+                onClick={() => setShowCreate(true)}
+                className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
+              >
+                + New {PLAN_TYPE_LABELS[activeType]}
+              </button>
+            </span>
+          </div>
         )}
       </PageHeader>
 

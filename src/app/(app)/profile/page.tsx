@@ -6,6 +6,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import ProfileDetailsForm from "@/components/ProfileDetailsForm";
 import ProfileForm from "@/components/ProfileForm";
 import MyHRCard from "@/components/MyHRCard";
+import MyPayslips from "@/components/payroll/MyPayslips";
 import MyTeamCard from "@/components/hr/MyTeamCard";
 import MyKPIsCard from "@/components/kpi/MyKPIsCard";
 import { hasAnyKpis } from "@/lib/kpi";
@@ -32,6 +33,8 @@ export default async function ProfilePage() {
       <PageHeader label="ACCOUNT" title="Profile" />
       <ProfileDetailsForm user={user} />
       <MyHRCard userId={user.id} />
+      {/* 0.5.94 (payroll): released months' payslips. */}
+      <MyPayslips />
       {subordinatesPage.total > 0 && <MyTeamCard initial={subordinatesPage} />}
       {showKpis && <MyKPIsCard />}
       <ProfileForm />

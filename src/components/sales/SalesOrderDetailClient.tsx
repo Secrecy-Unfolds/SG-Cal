@@ -7,6 +7,7 @@ import PageHeader from "@/components/hud/PageHeader";
 import SalesOrderForm, { toRequestBody, type OrderFormValues } from "@/components/sales/SalesOrderForm";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
 import type { SalesOrderAction, SalesOrderItemRow, SalesOrderRow } from "@/lib/sales";
+import { formatAmount } from "@/lib/moneyPrecision";
 
 export default function SalesOrderDetailClient({
   order,
@@ -175,15 +176,15 @@ export default function SalesOrderDetailClient({
                 <tr key={i.id} className="border-t border-black/5 dark:border-white/10">
                   <td className="px-4 py-3">{i.description}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{i.quantity}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{i.unit_price.toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{i.line_amount.toFixed(2)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{formatAmount(i.unit_price, order.currency)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{formatAmount(i.line_amount, order.currency)}</td>
                 </tr>
               ))}
               <tr className="border-t border-black/10 dark:border-white/20 font-semibold">
                 <td className="px-4 py-3" colSpan={3}>
                   Total ({order.currency})
                 </td>
-                <td className="px-4 py-3 text-right tabular-nums">{total.toFixed(2)}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{formatAmount(total, order.currency)}</td>
               </tr>
             </tbody>
           </table>

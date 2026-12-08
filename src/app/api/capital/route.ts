@@ -1,3 +1,4 @@
+import { todayMuscat } from "@/lib/time";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
@@ -6,6 +7,10 @@ import { createCapitalEntry, listCapitalEntriesPage } from "@/lib/capital";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { isCapitalSource } from "@/lib/capitalDisplay";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
+import { bankAccountError, parseBankAccountId } from "@/lib/financialAccounts";
+import { closedPeriodError } from "@/lib/periodClosing";
 
 export const runtime = "nodejs";
 
@@ -39,14 +44,22 @@ export const POST = withSaveKey("capital-entry", async (req: NextRequest) => {
   const source = isCapitalSource(body?.source) ? body.source : null;
   const amount = typeof body?.amount === "number" ? body.amount : NaN;
   const currency = typeof body?.currency === "string" && body.currency.trim() ? body.currency.trim() : "OMR";
-  const date = typeof body?.date === "string" && body.date ? body.date : new Date().toISOString().slice(0, 10);
+  const date = typeof body?.date === "string" && body.date ? body.date : todayMuscat();
   const description = typeof body?.description === "string" ? body.description.trim() : "";
 
   if (!source) return NextResponse.json({ error: "Invalid source" }, { status: 400 });
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
+  // 0.5.64: the bank or cash account it moved through (optional).
+  const financialAccountId = parseBankAccountId(body?.financialAccountId);
+  const accountError = await bankAccountError(financialAccountId, currency);
+  if (accountError) return NextResponse.json({ error: accountError }, { status: 400 });
+  const periodError = await closedPeriodError(date);
+  if (periodError) return NextResponse.json({ error: periodError }, { status: 400 });
 
-  const entry = await createCapitalEntry({ source, amount, currency, date, description, createdBy: session.uid });
+  const entry = await withGlPosting(glActor(session), () => createCapitalEntry({ source, amount, currency, date, description, createdBy: session.uid, financialAccountId }));
   return NextResponse.json({ entry }, { status: 201 });
 });

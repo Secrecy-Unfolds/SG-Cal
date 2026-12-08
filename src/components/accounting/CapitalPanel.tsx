@@ -15,6 +15,7 @@ import type { PaginatedResult } from "@/lib/pagination";
 import type { ExchangeRateSnapshot } from "@/lib/currencyDisplay";
 import FolderTabs from "@/components/hud/FolderTabs";
 import TabFade from "@/components/hud/TabFade";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 type SubTab = "entries" | "budgets" | "investors" | "government";
 
@@ -32,7 +33,9 @@ export default function CapitalPanel({
   governmentSupport,
   baseCurrency,
   exchangeRateSnapshot,
+  bankAccounts,
   isAdmin,
+  isSuperAdmin = false,
 }: {
   // Full, unpaginated list — CapitalLedgerClient's own totals/blended
   // aggregate tiles need every entry, not just the current page.
@@ -53,7 +56,10 @@ export default function CapitalPanel({
   governmentSupport: GovernmentSupportRow[];
   baseCurrency: string;
   exchangeRateSnapshot: ExchangeRateSnapshot;
+  // 0.5.64: the bank and cash accounts the capital forms offer.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
 }) {
   const [subTab, setSubTab] = useState<SubTab>("entries");
 
@@ -77,6 +83,7 @@ export default function CapitalPanel({
             initialPage={capitalEntriesPage}
             baseCurrency={baseCurrency}
             exchangeRateSnapshot={exchangeRateSnapshot}
+            bankAccounts={bankAccounts}
             isAdmin={isAdmin}
           />
         )}
@@ -92,10 +99,22 @@ export default function CapitalPanel({
           />
         )}
         {subTab === "investors" && (
-          <InvestorsClient initial={investors} investments={investments} payouts={payouts} isAdmin={isAdmin} />
+          <InvestorsClient
+            initial={investors}
+            investments={investments}
+            payouts={payouts}
+            bankAccounts={bankAccounts}
+            isAdmin={isAdmin}
+            isSuperAdmin={isSuperAdmin}
+          />
         )}
         {subTab === "government" && (
-          <GovernmentSupportClient initial={governmentSupporters} records={governmentSupport} isAdmin={isAdmin} />
+          <GovernmentSupportClient
+            initial={governmentSupporters}
+            records={governmentSupport}
+            bankAccounts={bankAccounts}
+            isAdmin={isAdmin}
+          />
         )}
       </TabFade>
     </div>

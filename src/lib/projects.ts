@@ -11,6 +11,7 @@ import {
 import type { PersonRef, ProjectDetail, ProjectRow, ProjectStatus, TeamRow } from "@/lib/projectDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { goneMessage } from "@/lib/notFound";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export type { ProjectDetail, ProjectRow, TeamRow } from "@/lib/projectDisplay";
 
@@ -183,6 +184,8 @@ async function validateProject(input: ProjectInput, projectId: number | null): P
     return "The target end date can't be before the start date";
   }
   if (input.budget !== null && !(input.budget >= 0)) return "The budget can't be negative";
+  const decimalsError = moneyDecimalsError(input.currency, { "The budget": input.budget });
+  if (decimalsError) return decimalsError;
   if (!(await getDepartmentById(input.departmentId))) return "That department doesn't exist";
 
   const roleError = await validateStructuralRoleHolder(input.projectHeadId, "project_head");

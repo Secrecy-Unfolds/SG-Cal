@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { putSensitiveFile } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
+import { canModule } from "@/lib/orgModules";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,8 @@ const MAX_SIZE_BYTES = 4 * 1024 * 1024; // 4MB
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdminLevel(session.role)) {
+  // 0.5.89 (A2): staff filing an expense claim attach its receipt too.
+  if (!isAdminLevel(session.role) && !(await canModule(session, "accounting", "edit"))) {
     return NextResponse.json({ error: "Only Admin-level accounts can upload attachments" }, { status: 403 });
   }
 
@@ -37,10 +39,8 @@ export async function POST(req: NextRequest) {
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-  const blob = await put(`accounting/${Date.now()}-${safeName}`, file, {
-    access: "public",
-    addRandomSuffix: true,
-  });
+  // Private store when connected, else public as before (lib/privateBlob.ts, 0.5.33).
+  const storedUrl = await putSensitiveFile(`accounting/${Date.now()}-${safeName}`, file, file.type || undefined);
 
-  return NextResponse.json({ url: blob.url }, { status: 201 });
+  return NextResponse.json({ url: storedUrl }, { status: 201 });
 }

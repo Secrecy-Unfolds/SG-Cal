@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import InventoryItemModal from "@/components/inventory/InventoryItemModal";
+import ImportButton from "@/components/imports/ImportButton";
 import type { InventoryItemRow } from "@/lib/inventory";
 import type { ProjectWithTeams } from "@/lib/projects";
 import type { DepartmentOption } from "@/components/organization/DepartmentPicker";
@@ -71,14 +72,18 @@ export default function InventoryListClient({
     <div>
       <PageHeader label="INVENTORY" title="Inventory">
         {isAdmin && (
-          <span className="btn-glow inline-block">
-            <button
-              onClick={() => setShowCreate(true)}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
-            >
-              + Add Item
-            </button>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Items are Admin-level only, the same as the import. */}
+            <ImportButton type="inventory" />
+            <span className="btn-glow inline-block">
+              <button
+                onClick={() => setShowCreate(true)}
+                className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
+              >
+                + Add Item
+              </button>
+            </span>
+          </div>
         )}
       </PageHeader>
 

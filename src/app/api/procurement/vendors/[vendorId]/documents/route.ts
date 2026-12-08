@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { putSensitiveFile } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addVendorDocument, getVendorById } from "@/lib/procurement";
@@ -76,15 +76,13 @@ export async function POST(req: NextRequest, { params }: { params: { vendorId: s
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-  const blob = await put(`procurement-vendors/${vendorId}-${Date.now()}-${safeName}`, file, {
-    access: "public",
-    addRandomSuffix: true,
-  });
+  // Private store when connected, else public as before (lib/privateBlob.ts, 0.5.33).
+  const storedUrl = await putSensitiveFile(`procurement-vendors/${vendorId}-${Date.now()}-${safeName}`, file, file.type || undefined);
 
   const document = await addVendorDocument({
     vendorId,
     category,
-    blobUrl: blob.url,
+    blobUrl: storedUrl,
     fileName: file.name,
     mimeType: file.type,
     sizeBytes: file.size,

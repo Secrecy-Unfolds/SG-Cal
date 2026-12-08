@@ -54,6 +54,19 @@ export function wrap(preheader: string, heading: string, bodyHtml: string): stri
 </html>`;
 }
 
+// Email text is escaped exactly once (0.5.95: before, many templates escaped
+// names and then introText escaped them again, so "R&D" arrived as
+// "R&amp;amp;D", and bold text arrived as literal <strong> tags):
+// - introText, wrap()'s preheader and heading, and subjects take plain text,
+//   never escaped values or markup;
+// - introHtml takes markup the template built (bold figures): every value
+//   put into it goes through escapeHtml.
+// lib/emailEscaping.test.ts renders every email with names like
+// "O'Brien & <Co>" to keep it that way.
+export function introHtml(html: string): string {
+  return `<p style="margin:0 0 18px; font-size:14px; line-height:1.5; color:#4b5563;">${html}</p>`;
+}
+
 export function introText(text: string): string {
   return `<p style="margin:0 0 18px; font-size:14px; line-height:1.5; color:#4b5563;">${escapeHtml(text)}</p>`;
 }

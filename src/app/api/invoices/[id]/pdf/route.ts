@@ -6,6 +6,8 @@ import { getCustomerById } from "@/lib/customers";
 import { getInvoiceById, listLineItemsForInvoice } from "@/lib/invoices";
 import { renderInvoicePdf } from "@/lib/pdf/invoicePdf";
 import { goneMessage } from "@/lib/notFound";
+import { canViewScopedRecord } from "@/lib/recordAccess";
+import { getCompanyVatin } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -30,7 +32,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   let authorized = token !== null && token === invoice.access_token;
   if (!authorized) {
     const session = await getSession();
-    authorized = !!session && (isAdminLevel(session.role) || (await canAccessModule(session, "accounting")));
+    // Signed in: the Accounting module, and (0.5.31) the invoice's team or
+    // project, the same as the invoice list. The customer's emailed link
+    // (the token above) is unchanged.
+    authorized =
+      !!session &&
+      (isAdminLevel(session.role) || (await canAccessModule(session, "accounting"))) &&
+      (await canViewScopedRecord(session, invoice));
   }
   if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -38,7 +46,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   const lineItems = await listLineItemsForInvoice(id);
 
-  const buffer = await renderInvoicePdf(invoice, lineItems, customer);
+  const buffer = await renderInvoicePdf(invoice, lineItems, customer, new Date(), await getCompanyVatin());
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,

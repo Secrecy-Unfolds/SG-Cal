@@ -7,6 +7,8 @@ import { renderInvoicePdf } from "@/lib/pdf/invoicePdf";
 import { invoiceEmail } from "@/lib/invoicesEmailTemplates";
 import { sendMail } from "@/lib/mailer";
 import { goneMessage } from "@/lib/notFound";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
+import { getCompanyVatin } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -40,7 +42,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   const lineItems = await listLineItemsForInvoice(id);
 
-  const buffer = await renderInvoicePdf(invoice, lineItems, customer);
+  const buffer = await renderInvoicePdf(invoice, lineItems, customer, new Date(), await getCompanyVatin());
   const { subject, html } = invoiceEmail(invoice, lineItems, customer);
 
   try {
@@ -50,10 +52,13 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       html,
       attachment: { filename: `${invoice.invoice_number}.pdf`, mimeType: "application/pdf", base64: buffer.toString("base64") },
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Failed to send email" }, { status: 502 });
+  } catch (err) {
+    // 0.5.36: the mail relay's own error text (server names, ports, auth
+    // codes) goes to the server log only — the browser gets a plain message.
+    console.error("Invoice email failed to send:", err);
+    return NextResponse.json({ error: "The email couldn't be sent. Try again, or check the mail settings." }, { status: 502 });
   }
 
-  const updated = await markInvoiceSent(id);
+  const updated = await withGlPosting(glActor(session), () => markInvoiceSent(id));
   return NextResponse.json({ invoice: updated ?? invoice });
 }

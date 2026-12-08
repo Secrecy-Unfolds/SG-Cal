@@ -13,6 +13,7 @@ import { formatMuscat } from "@/lib/time";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { toast } from "@/lib/toast";
+import { fileHref } from "@/lib/storedFiles";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip";
 
@@ -116,7 +117,7 @@ export default function VendorDocumentsPanel({
                         {VENDOR_DOCUMENT_CATEGORY_LABELS[doc.category] ?? doc.category}
                       </span>
                       <a
-                        href={doc.blob_url}
+                        href={fileHref("vendor-document", doc.id)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-sm font-medium truncate hover:underline"

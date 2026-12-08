@@ -1,13 +1,20 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { canAccessModule } from "@/lib/orgModules";
-import { listPayrollRunsPage, listTransactions, listTransactionsPage, redactPayrollTransactionsForViewer } from "@/lib/accounting";
+import { canAccessModule, canModule } from "@/lib/orgModules";
+import { paymentRunRoles } from "@/lib/paymentRuns";
+import {
+  listPayrollRunsPage,
+  listTransactions,
+  listTransactionsPage,
+  redactPayrollTransactionsForViewer,
+  transactionsForBrowser,
+} from "@/lib/accounting";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { listExpenseBudgets, listExpenseBudgetsPage } from "@/lib/expenseBudgets";
 import { listRecurringExpenses } from "@/lib/recurringExpenses";
 import { listRecurringIncome } from "@/lib/recurringIncome";
-import { listFinancialAccounts, listFinancialAccountsPage } from "@/lib/financialAccounts";
+import { bankLedgerStatus, listFinancialAccounts, listFinancialAccountsPage } from "@/lib/financialAccounts";
 import { listClosedPeriods } from "@/lib/periodClosing";
 import { listCapitalEntries, listCapitalEntriesPage } from "@/lib/capital";
 import { listCapitalBudgets, listCapitalBudgetsPage } from "@/lib/capitalBudgets";
@@ -45,6 +52,10 @@ export default async function AccountingPage() {
   // Organization structure Phase 4: a plain user whose Department maps to
   // "accounting" can view this page too — VIEW-only.
   if (!isAdmin && !(await canAccessModule(session, "accounting"))) redirect("/");
+  // 0.5.89 (A2): staff with Edit on Accounting file expense claims.
+  const canClaim = !isAdmin && (await canModule(session, "accounting", "edit"));
+  // 0.5.91 (A3): payment runs, for the accountant and the releasers.
+  const runRoles = await paymentRunRoles(session);
 
   // v4 per-record narrowing (lib/orgScope.ts) — snapshot computed once and
   // shared across the record-scope filter (all 6 scoped listXPage() calls
@@ -61,6 +72,7 @@ export default async function AccountingPage() {
     recurringIncome,
     financialAccounts,
     financialAccountsPage,
+    bankStatus,
     closedPeriods,
     payrollRuns,
     capitalEntries,
@@ -82,19 +94,20 @@ export default async function AccountingPage() {
     baseCurrency,
     exchangeRateSnapshot,
   ] = await Promise.all([
-    listTransactions(),
+    listTransactions(scope),
     listTransactionsPage(scope, 1, DEFAULT_PAGE_SIZE),
-    listExpenseBudgets(),
+    listExpenseBudgets(scope),
     listExpenseBudgetsPage(scope, 1, DEFAULT_PAGE_SIZE),
     listRecurringExpenses(scope, 1, DEFAULT_PAGE_SIZE),
     listRecurringIncome(scope, 1, DEFAULT_PAGE_SIZE),
     listFinancialAccounts(),
     listFinancialAccountsPage(1, DEFAULT_PAGE_SIZE),
+    bankLedgerStatus(),
     listClosedPeriods(1, DEFAULT_PAGE_SIZE),
     listPayrollRunsPage(1, DEFAULT_PAGE_SIZE),
     listCapitalEntries(),
     listCapitalEntriesPage(1, DEFAULT_PAGE_SIZE),
-    listCapitalBudgets(),
+    listCapitalBudgets(scope),
     listCapitalBudgetsPage(scope, 1, DEFAULT_PAGE_SIZE),
     listProducts(),
     listInvestors(1, DEFAULT_PAGE_SIZE),
@@ -123,11 +136,13 @@ export default async function AccountingPage() {
     count: siblingCounts.get(id) ?? 0,
   }));
 
+  // transactionsForBrowser: no receipt's storage address reaches the
+  // browser, only the checked link (lib/accounting.ts, 0.5.37).
   return (
     <AccountingTabs
-      transactions={redactPayrollTransactionsForViewer(transactions, isAdmin)}
+      transactions={transactionsForBrowser(redactPayrollTransactionsForViewer(transactions, isAdmin))}
       transactionsPage={{
-        rows: redactPayrollTransactionsForViewer(transactionsPage.rows, isAdmin),
+        rows: transactionsForBrowser(redactPayrollTransactionsForViewer(transactionsPage.rows, isAdmin)),
         total: transactionsPage.total,
       }}
       expenseBudgets={expenseBudgets}
@@ -136,6 +151,7 @@ export default async function AccountingPage() {
       recurringIncome={recurringIncome}
       financialAccounts={financialAccounts}
       financialAccountsPage={financialAccountsPage}
+      bankStatus={bankStatus}
       closedPeriods={closedPeriods}
       payrollRuns={payrollRuns}
       capitalEntries={capitalEntries}
@@ -159,6 +175,9 @@ export default async function AccountingPage() {
       exchangeRateSnapshot={exchangeRateSnapshot}
       actorRole={session.role}
       isAdmin={isAdmin}
+      canClaim={canClaim}
+      canRunPayments={runRoles.canPrepare || runRoles.canRelease}
+      actorId={session.uid}
     />
   );
 }

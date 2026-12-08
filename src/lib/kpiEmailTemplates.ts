@@ -42,25 +42,47 @@ function kpiCard(k: KpiRow, periodName: string): string {
 }
 
 export function kpiGoalSetEmail(k: KpiRow, periodName: string, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `New KPI goal: ${k.title}`,
     html: wrap(
-      `${whoSafe} set a new KPI goal for you`,
+      `${who} set a new KPI goal for you`,
       "New KPI goal",
-      introText(`${whoSafe} set a new KPI goal for you:`) + kpiCard(k, periodName)
+      introText(`${who} set a new KPI goal for you:`) + kpiCard(k, periodName)
     ),
   };
 }
 
 export function kpiScoredEmail(k: KpiRow, periodName: string, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `KPI scored: ${k.title}`,
     html: wrap(
-      `${whoSafe} scored your KPI goal`,
+      `${who} scored your KPI goal`,
       "KPI goal scored",
-      introText(`${whoSafe} scored this KPI goal of yours:`) + kpiCard(k, periodName)
+      introText(`${who} scored this KPI goal of yours:`) + kpiCard(k, periodName)
+    ),
+  };
+}
+
+// A CSV import's summary for one employee (0.5.16, docs/erp-v6-roadmap.md
+// "Imports"): one email listing every goal the import set or changed for
+// them, instead of one "New KPI goal" email per row (scoped 2026-11-22).
+export type ImportedKpiNotice = { kpi: KpiRow; periodName: string; change: "added" | "updated" };
+
+export function importedKpisEmail(who: string, notices: ImportedKpiNotice[]): { subject: string; html: string } {
+  const added = notices.filter((n) => n.change === "added");
+  const updated = notices.filter((n) => n.change === "updated");
+  const section = (heading: string, items: ImportedKpiNotice[]) =>
+    items.length === 0
+      ? ""
+      : `<div style="margin:18px 0 8px; font-size:12px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#6b7280;">${heading} (${items.length})</div>` +
+        items.map((n) => kpiCard(n.kpi, n.periodName)).join("");
+  const total = notices.length;
+  return {
+    subject: `KPI goals: ${total} from ${who}'s import`,
+    html: wrap(
+      `${who} set or changed ${total} KPI goal${total === 1 ? "" : "s"} for you`,
+      "KPI goals",
+      introText(`${who} imported KPI goals. These are yours:`) + section("New goals", added) + section("Changed goals", updated)
     ),
   };
 }

@@ -18,6 +18,7 @@ import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { formatMuscatDateTime, toMuscatDateInput } from "@/lib/time";
 import { AnimatePresence } from "motion/react";
 import { HudLoader } from "@/components/hud/Spinner";
+import { LEAVE_TYPE_LABELS } from "@/lib/payrollDisplay";
 
 export default function MyHRCard({ userId }: { userId: number }) {
   const [employee, setEmployee] = useState<EmployeeDetails | null>(null);
@@ -410,6 +411,7 @@ export default function MyHRCard({ userId }: { userId: number }) {
                   >
                     {LEAVE_STATUS_LABELS[r.status]}
                   </span>
+                  {r.leave_type && r.leave_type !== "annual" && <span className="mr-2 text-black/50 dark:text-white/50">{LEAVE_TYPE_LABELS[r.leave_type]}</span>}
                   <span className="text-black/60 dark:text-white/60">
                     {formatDateOnly(r.start_date)}
                     {r.start_date !== r.end_date ? ` – ${formatDateOnly(r.end_date)}` : ""}

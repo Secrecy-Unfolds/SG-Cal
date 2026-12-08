@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { withScriptNonce } from "@/lib/cspPolicy";
 import { getSession } from "@/lib/auth";
 import { isCeo } from "@/lib/radar";
 import { HIERARCHY_CHART_FILE, readHierarchyChart } from "@/lib/hierarchyChart";
@@ -25,6 +27,10 @@ export default async function CompanyHierarchyPage() {
   }
 
   // The chart is a whole HTML document with its own styles and scripts, so
-  // it runs in an iframe rather than inside the app's markup.
-  return <iframe title="Company hierarchy" srcDoc={html} className="block w-full h-[100dvh] border-0" />;
+  // it runs in an iframe rather than inside the app's markup. A srcdoc frame
+  // inherits this page's content policy, so (0.5.37) its scripts carry this
+  // request's nonce (middleware.ts, lib/cspPolicy.ts); without it the strict
+  // policy would report mermaid and the chart's setup script.
+  const chart = withScriptNonce(html, headers().get("x-nonce"));
+  return <iframe title="Company hierarchy" srcDoc={chart} className="block w-full h-[100dvh] border-0" />;
 }

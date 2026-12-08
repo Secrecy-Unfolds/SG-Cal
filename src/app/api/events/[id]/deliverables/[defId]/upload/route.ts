@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { putSensitiveFile } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getEventById } from "@/lib/events";
 import { addDeliverableFileVersion, getDeliverableDef } from "@/lib/planDeliverables";
 import { canFillWork, fillWorkDeniedMessage } from "@/lib/itemStatus";
 import { goneMessage } from "@/lib/notFound";
+import { fileHref } from "@/lib/storedFiles";
 
 export const runtime = "nodejs";
 
@@ -64,19 +65,22 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-  const blob = await put(`plans/deliverables/${defId}-${Date.now()}-${safeName}`, file, {
-    access: "public",
-    addRandomSuffix: true,
-  });
+  // Private store when connected, else public as before (lib/privateBlob.ts, 0.5.33).
+  const storedUrl = await putSensitiveFile(`plans/deliverables/${defId}-${Date.now()}-${safeName}`, file, file.type || undefined);
 
   const version = await addDeliverableFileVersion({
     deliverableDefId: defId,
-    blobUrl: blob.url,
+    blobUrl: storedUrl,
     fileName: file.name,
     mimeType: file.type,
     sizeBytes: file.size,
     uploadedBy: session.uid,
   });
 
-  return NextResponse.json({ id: version.id, versionNumber: version.version_number, url: blob.url }, { status: 201 });
+  // The app's checked link, never the storage address (0.5.37) — the same
+  // rule as the deliverable lists (lib/planDeliverables.ts's deliverableDefsJson).
+  return NextResponse.json(
+    { id: version.id, versionNumber: version.version_number, url: fileHref("deliverable", version.id) },
+    { status: 201 }
+  );
 }

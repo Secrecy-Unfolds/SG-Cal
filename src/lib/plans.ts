@@ -1,4 +1,5 @@
-import { del } from "@vercel/blob";
+import { todayMuscat } from "@/lib/time";
+import { deleteStoredFile } from "@/lib/privateBlob";
 import { query, withTransaction } from "@/lib/db";
 import type { PoolClient } from "pg";
 import type { PlanType } from "@/lib/planDisplay";
@@ -206,7 +207,9 @@ export async function deletePlan(id: number): Promise<void> {
     }
     await client.query(`DELETE FROM plans WHERE id = $1`, [id]);
   });
-  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
+  // Deliverables are sensitive files: private once the private store is on
+  // (0.5.33), so deleteStoredFile picks the store each address is on (0.5.44).
+  await Promise.all(blobUrls.map((url) => deleteStoredFile(url)));
 }
 
 // Deep-clones every step under `sourcePlanId` into `targetPlanId` — each
@@ -359,7 +362,7 @@ export async function duplicatePlan(
     );
     const earliest = earliestRes.rows[0]?.min_start;
     const dayShiftMs = earliest ? Date.now() - new Date(earliest).getTime() : 0;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayMuscat();
 
     const newPlanRes = await client.query<{ id: number }>(
       `INSERT INTO plans (plan_type, name, description, start_date, project_id, duplicated_from_plan_id, created_by)

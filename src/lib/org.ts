@@ -8,7 +8,7 @@ import {
   type JobTitleRow,
   type StructuralKey,
 } from "@/lib/orgDisplay";
-import { MODULE_KEYS, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { MODULE_KEYS, type GrantLevel, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { goneMessage } from "@/lib/notFound";
 
@@ -261,7 +261,11 @@ const DEPARTMENT_SELECT = `
          COALESCE(
            (SELECT json_agg(dm.module_key ORDER BY dm.module_key) FROM department_modules dm WHERE dm.department_id = d.id),
            '[]'
-         ) AS module_keys
+         ) AS module_keys,
+         COALESCE(
+           (SELECT json_object_agg(dm.module_key, dm.level) FROM department_modules dm WHERE dm.department_id = d.id),
+           '{}'
+         ) AS module_levels
   FROM departments d
   LEFT JOIN users mu ON mu.id = d.manager_id
   LEFT JOIN users du ON du.id = d.director_id
@@ -349,6 +353,9 @@ type DepartmentInput = {
   managerId: number | null;
   directorId: number | null;
   moduleKeys: ModuleKey[];
+  // 0.5.87 (F1): a module's level for the Department's members; a module in
+  // moduleKeys without one is view.
+  moduleLevels?: Partial<Record<ModuleKey, GrantLevel>>;
 };
 
 async function validateDepartmentPeople(input: DepartmentInput, departmentId: number | null): Promise<string | null> {
@@ -366,15 +373,20 @@ async function validateDepartmentPeople(input: DepartmentInput, departmentId: nu
   return null;
 }
 
-async function syncDepartmentModules(client: PoolClient, departmentId: number, moduleKeys: ModuleKey[]) {
+async function syncDepartmentModules(
+  client: PoolClient,
+  departmentId: number,
+  moduleKeys: ModuleKey[],
+  levels: Partial<Record<ModuleKey, GrantLevel>> = {}
+) {
   const unique = Array.from(new Set(moduleKeys)).filter((k) => MODULE_KEYS.includes(k));
   await client.query(`DELETE FROM department_modules WHERE department_id = $1`, [departmentId]);
   if (unique.length > 0) {
-    const values = unique.map((_, i) => `($1, $${i + 2})`).join(", ");
-    await client.query(`INSERT INTO department_modules (department_id, module_key) VALUES ${values}`, [
-      departmentId,
-      ...unique,
-    ]);
+    await client.query(
+      `INSERT INTO department_modules (department_id, module_key, level)
+       SELECT $1, x.key, x.level FROM unnest($2::text[], $3::text[]) AS x(key, level)`,
+      [departmentId, unique, unique.map((k) => levels[k] ?? "view")]
+    );
   }
 }
 
@@ -391,7 +403,7 @@ export async function createDepartment(
       );
       const newId = res.rows[0].id;
       await syncDepartmentPeople(client, newId, input, { managerId: null, directorId: null });
-      await syncDepartmentModules(client, newId, input.moduleKeys);
+      await syncDepartmentModules(client, newId, input.moduleKeys, input.moduleLevels);
       return newId;
     });
     const department = await getDepartmentById(id);
@@ -417,7 +429,7 @@ export async function updateDepartment(
         [input.name, input.description, input.managerId, input.directorId, id]
       );
       await syncDepartmentPeople(client, id, input, { managerId: existing.manager_id, directorId: existing.director_id });
-      await syncDepartmentModules(client, id, input.moduleKeys);
+      await syncDepartmentModules(client, id, input.moduleKeys, input.moduleLevels);
     });
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "A department with that name already exists" };

@@ -8,6 +8,10 @@ import { isRecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
 import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { checkPostingAccountChoice } from "@/lib/gl/accounts";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
+import { bankAccountError, parseBankAccountId } from "@/lib/financialAccounts";
+import { closedPeriodError } from "@/lib/periodClosing";
 
 export const runtime = "nodejs";
 
@@ -55,6 +59,16 @@ export const POST = withSaveKey("recurring-income", async (req: NextRequest) => 
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
+  // 0.5.65: the bank or cash account it's paid from / into (optional).
+  const financialAccountId = parseBankAccountId(body?.financialAccountId);
+  const bankError = await bankAccountError(financialAccountId, currency);
+  if (bankError) return NextResponse.json({ error: bankError }, { status: 400 });
+  const periodError = await closedPeriodError(nextRunDate);
+  if (periodError) return NextResponse.json({ error: periodError }, { status: 400 });
+  const account = await checkPostingAccountChoice(body?.glAccountId, "income");
+  if (!account.ok) return NextResponse.json({ error: account.error }, { status: 400 });
 
   const recurring = await createRecurringIncome({
     description,
@@ -66,6 +80,8 @@ export const POST = withSaveKey("recurring-income", async (req: NextRequest) => 
     createdBy: session.uid,
     projectId,
     teamId,
+    glAccountId: account.id,
+    financialAccountId,
   });
   return NextResponse.json({ recurring }, { status: 201 });
 });

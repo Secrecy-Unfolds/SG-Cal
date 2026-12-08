@@ -5,7 +5,8 @@ import CurrencySelect from "@/components/CurrencySelect";
 import type { TransactionType } from "@/lib/accounting";
 import type { FinancialAccountRow } from "@/lib/financialAccounts";
 import type { ProjectWithTeams } from "@/lib/projects";
-import { DEFAULT_VAT_RATE } from "@/lib/accountingDisplay";
+import { DEFAULT_VAT_RATE, vatAmountFor } from "@/lib/accountingDisplay";
+import { formatMoney } from "@/lib/procurementDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import TeamProjectPicker, { type TeamProjectValue } from "@/components/organization/TeamProjectPicker";
 import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
@@ -13,6 +14,9 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import LedgerAccountSelect from "@/components/accounting/gl/LedgerAccountSelect";
+import type { GlAccountRow } from "@/lib/gl/glDisplay";
+import { moneyStep } from "@/lib/moneyPrecision";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -24,7 +28,11 @@ export default function TransactionFormModal({
   myDepartmentId,
   onClose,
   onSaved,
+  expenseClaim = false,
 }: {
+  // 0.5.89 (A2): a staff member's expense claim: expense only, and it waits
+  // for approval (over a threshold) and the accountant's check.
+  expenseClaim?: boolean;
   financialAccounts: FinancialAccountRow[];
   projects: ProjectWithTeams[];
   // Org-hierarchy dashboard redesign — every department, for the new
@@ -43,6 +51,11 @@ export default function TransactionFormModal({
   const [currency, setCurrency] = useState("OMR");
   const [type, setType] = useState<TransactionType>("expense");
   const [category, setCategory] = useState("");
+  // 0.5.45: the ledger account it posts to. Choosing one fills in the
+  // category with its name while the category is empty or still that
+  // filled-in name (budgets match on the category text).
+  const [glAccountId, setGlAccountId] = useState<number | null>(null);
+  const [autoCategory, setAutoCategory] = useState("");
   const [financialAccountId, setFinancialAccountId] = useState<string>("");
   const [taxable, setTaxable] = useState(false);
   const [vatRate, setVatRate] = useState(String(DEFAULT_VAT_RATE));
@@ -55,6 +68,14 @@ export default function TransactionFormModal({
   const [teamProject, setTeamProject] = useState<TeamProjectValue>({ projectId: null, teamId: null });
   const [departmentId, setDepartmentId] = useState<number | null>(myDepartmentId);
   const selectedProject = projects.find((p) => p.id === teamProject.projectId) ?? null;
+  // 0.5.56: the amount is the price before VAT; the bank moves amount + VAT.
+  // Shown as it's typed, so a receipt's total isn't entered as the amount.
+  const typedAmount = Number(amount);
+  const typedRate = Number(vatRate);
+  const vatPreview =
+    taxable && amount !== "" && vatRate !== "" && Number.isFinite(typedAmount) && typedAmount > 0 && Number.isFinite(typedRate) && typedRate >= 0
+      ? vatAmountFor(typedAmount, typedRate, currency)
+      : null;
 
   async function handleAttachmentChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -79,9 +100,31 @@ export default function TransactionFormModal({
     }
   }
 
+  function chooseType(next: TransactionType) {
+    if (next === type) return;
+    setType(next);
+    setGlAccountId(null);
+    if (category === autoCategory) {
+      setCategory("");
+      setAutoCategory("");
+    }
+  }
+
+  function chooseAccount(account: GlAccountRow | null) {
+    setGlAccountId(account?.id ?? null);
+    if (account && (!category.trim() || category === autoCategory)) {
+      setCategory(account.name);
+      setAutoCategory(account.name);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (glAccountId === null) {
+      setError("Choose a ledger account");
+      return;
+    }
     const amountNum = Number(amount);
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       setError("Enter a positive amount");
@@ -101,6 +144,7 @@ export default function TransactionFormModal({
         currency,
         type,
         category: category.trim(),
+        glAccountId,
         financialAccountId: financialAccountId ? Number(financialAccountId) : null,
         attachmentUrl,
         taxable,
@@ -125,7 +169,7 @@ export default function TransactionFormModal({
   return (
     <ModalShell onClose={onClose} onSubmit={handleSubmit}>
       <div className="flex items-center justify-between">
-        <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">New transaction</h2>
+        <h2 className="font-heading font-semibold text-lg uppercase tracking-wide">{expenseClaim ? "Expense claim" : "New transaction"}</h2>
         <button
           type="button"
           onClick={onClose}
@@ -134,12 +178,18 @@ export default function TransactionFormModal({
           ✕
         </button>
       </div>
+      {expenseClaim && (
+        <p className="text-xs text-black/50 dark:text-white/50">
+          Your claim goes to your manager (and the CEO or Super Admin) if it&apos;s over the approval amounts, then the accountant checks it.
+          It counts in the books once they&apos;ve approved it. Attach the receipt.
+        </p>
+      )}
 
       <div className="flex rounded-lg border border-black/10 dark:border-white/10 p-1 text-sm">
         <span className="btn-glow flex-1">
           <button
             type="button"
-            onClick={() => setType("expense")}
+            onClick={() => chooseType("expense")}
             className={`w-full btn-skew py-1.5 font-medium transition-colors ${
               type === "expense" ? "bg-accent text-ink" : "text-black/50 dark:text-white/50"
             }`}
@@ -147,10 +197,11 @@ export default function TransactionFormModal({
             Expense
           </button>
         </span>
+        {!expenseClaim && (
         <span className="btn-glow flex-1">
           <button
             type="button"
-            onClick={() => setType("income")}
+            onClick={() => chooseType("income")}
             className={`w-full btn-skew py-1.5 font-medium transition-colors ${
               type === "income" ? "bg-accent text-ink" : "text-black/50 dark:text-white/50"
             }`}
@@ -158,7 +209,10 @@ export default function TransactionFormModal({
             Income
           </button>
         </span>
+        )}
       </div>
+
+      <LedgerAccountSelect type={type} value={glAccountId} onChange={chooseAccount} className={inputClass} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
@@ -172,7 +226,7 @@ export default function TransactionFormModal({
           />
         </div>
         <div className="space-y-1">
-          <label className="text-sm font-medium">Category</label>
+          <label className="text-sm font-medium">Category (optional)</label>
           <input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
       </div>
@@ -184,10 +238,10 @@ export default function TransactionFormModal({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-sm font-medium">Amount</label>
+          <label className="text-sm font-medium">{taxable ? "Amount (before VAT)" : "Amount"}</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             className={inputClass}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -201,7 +255,7 @@ export default function TransactionFormModal({
       </div>
 
       <div className="space-y-1">
-        <label className="text-sm font-medium">Account (optional)</label>
+        <label className="text-sm font-medium">Paid from / into (optional)</label>
         <select className={inputClass} value={financialAccountId} onChange={(e) => setFinancialAccountId(e.target.value)}>
           <option value="" className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
             Unassigned
@@ -245,6 +299,14 @@ export default function TransactionFormModal({
           <div className="space-y-1">
             <label className="text-sm font-medium">VAT rate (%)</label>
             <input type="number" step="0.01" className={inputClass} value={vatRate} onChange={(e) => setVatRate(e.target.value)} />
+            <p className="text-xs text-black/50 dark:text-white/50">
+              {vatPreview !== null
+                ? `VAT ${formatMoney(vatPreview, currency)} · Total ${type === "income" ? "received" : "paid"} ${formatMoney(
+                    typedAmount + vatPreview,
+                    currency
+                  )}`
+                : "Enter the amount before VAT; the VAT is added on top."}
+            </p>
           </div>
         )}
       </div>

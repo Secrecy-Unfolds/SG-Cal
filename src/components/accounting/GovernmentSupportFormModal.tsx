@@ -8,22 +8,29 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { moneyStep } from "@/lib/moneyPrecision";
+import type { BankAccountOption } from "@/lib/financialAccounts";
+import BankAccountSelect, { bankAccountIdOf } from "@/components/accounting/BankAccountSelect";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function GovernmentSupportFormModal({
   supporter,
+  bankAccounts,
   onClose,
   onSaved,
 }: {
   supporter: GovernmentSupporterRow;
+  // 0.5.64: the "Received into" choices.
+  bankAccounts: BankAccountOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [date, setDate] = useState(toMuscatDateInput(new Date()));
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("OMR");
+  const [bankAccount, setBankAccount] = useState("");
   const [expectations, setExpectations] = useState("");
   const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
@@ -45,6 +52,7 @@ export default function GovernmentSupportFormModal({
         currency,
         date,
         expectations: expectations.trim() || null,
+        financialAccountId: bankAccountIdOf(bankAccount),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -92,8 +100,13 @@ export default function GovernmentSupportFormModal({
       </div>
 
       <div className="space-y-1">
+        <label className="text-sm font-medium">Received into</label>
+        <BankAccountSelect accounts={bankAccounts} currency={currency} value={bankAccount} onChange={setBankAccount} className={inputClass} />
+      </div>
+
+      <div className="space-y-1">
         <label className="text-sm font-medium">Amount</label>
-        <input type="number" step="0.01" className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        <input type="number" step={moneyStep(currency)} className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} required />
       </div>
 
       <div className="space-y-1">

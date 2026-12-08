@@ -30,37 +30,34 @@ function itemCard(item: InventoryItemRow): string {
 }
 
 export function inventoryItemCreatedEmail(item: InventoryItemRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `New inventory item: ${item.name}`,
     html: wrap(
-      `${whoSafe} added "${item.name}" to Inventory`,
+      `${who} added "${item.name}" to Inventory`,
       "Inventory item added",
-      introText(`${whoSafe} added a new item to Inventory:`) + itemCard(item)
+      introText(`${who} added a new item to Inventory:`) + itemCard(item)
     ),
   };
 }
 
 export function inventoryItemUpdatedEmail(item: InventoryItemRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Updated inventory item: ${item.name}`,
     html: wrap(
-      `${whoSafe} updated "${item.name}"`,
+      `${who} updated "${item.name}"`,
       "Inventory item updated",
-      introText(`${whoSafe} made changes to this item. Here are the current details:`) + itemCard(item)
+      introText(`${who} made changes to this item. Here are the current details:`) + itemCard(item)
     ),
   };
 }
 
 export function inventoryItemDeletedEmail(item: InventoryItemRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Removed inventory item: ${item.name}`,
     html: wrap(
-      `${whoSafe} removed "${item.name}" from Inventory`,
+      `${who} removed "${item.name}" from Inventory`,
       "Inventory item removed",
-      introText(`${whoSafe} removed this item from Inventory. It was:`) + itemCard(item)
+      introText(`${who} removed this item from Inventory. It was:`) + itemCard(item)
     ),
   };
 }
@@ -75,14 +72,13 @@ export function inventoryItemFromGrnEmail(
   po: PurchaseOrderRow,
   who: string
 ): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Inventory item created from GRN on PO #${po.id}: ${item.name}`,
     html: wrap(
       `Logging a GRN on PO #${po.id} created a new Inventory item`,
       "Inventory item auto-created",
       introText(
-        `${whoSafe} logged a Goods Receipt Note against Purchase Order #${po.id} (${escapeHtml(po.vendor_name)}), which automatically created this Inventory item:`
+        `${who} logged a Goods Receipt Note against Purchase Order #${po.id} (${po.vendor_name}), which automatically created this Inventory item:`
       ) + itemCard(item)
     ),
   };

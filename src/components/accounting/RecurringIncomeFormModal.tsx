@@ -12,6 +12,11 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import LedgerAccountSelect from "@/components/accounting/gl/LedgerAccountSelect";
+import type { GlAccountRow } from "@/lib/gl/glDisplay";
+import { moneyStep } from "@/lib/moneyPrecision";
+import type { BankAccountOption } from "@/lib/financialAccounts";
+import BankAccountSelect, { bankAccountIdOf } from "@/components/accounting/BankAccountSelect";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -19,19 +24,36 @@ const inputClass =
 export default function RecurringIncomeFormModal({
   recurring,
   projects,
+  bankAccounts,
   onClose,
   onSaved,
 }: {
   recurring?: RecurringIncomeRow;
   projects: ProjectWithTeams[];
+  // 0.5.65: the "Received into" choices.
+  bankAccounts: BankAccountOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const saveKey = useSaveKey();
   const [description, setDescription] = useState(recurring?.description ?? "");
   const [category, setCategory] = useState(recurring?.category ?? "");
+  // 0.5.45: the ledger account each posted occurrence goes to. Choosing one
+  // fills in the category with its name while the category is empty or
+  // still that filled-in name.
+  const [glAccountId, setGlAccountId] = useState<number | null>(recurring?.gl_account_id ?? null);
+  const [autoCategory, setAutoCategory] = useState("");
+
+  function chooseAccount(account: GlAccountRow | null) {
+    setGlAccountId(account?.id ?? null);
+    if (account && (!category.trim() || category === autoCategory)) {
+      setCategory(account.name);
+      setAutoCategory(account.name);
+    }
+  }
   const [amount, setAmount] = useState(recurring ? recurring.amount : "");
   const [currency, setCurrency] = useState(recurring?.currency ?? "OMR");
+  const [bankAccount, setBankAccount] = useState(recurring?.financial_account_id ? String(recurring.financial_account_id) : "");
   const [frequency, setFrequency] = useState<RecurringExpenseFrequency>(recurring?.frequency ?? "monthly");
   const [nextRunDate, setNextRunDate] = useState(recurring?.next_run_date ?? toMuscatDateInput(new Date()));
   const [active, setActive] = useState(recurring?.active ?? true);
@@ -42,6 +64,10 @@ export default function RecurringIncomeFormModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (glAccountId === null) {
+      setError("Choose a ledger account");
+      return;
+    }
     const amountNum = Number(amount);
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       setError("Enter a positive amount");
@@ -52,8 +78,10 @@ export default function RecurringIncomeFormModal({
       const res = await saveKey.send(recurring ? `/api/recurring-income/${recurring.id}` : "/api/recurring-income", recurring ? "PATCH" : "POST", {
           description: description.trim(),
           category: category.trim(),
+          glAccountId,
           amount: amountNum,
           currency,
+          financialAccountId: bankAccountIdOf(bankAccount),
           frequency,
           nextRunDate,
           ...(recurring ? { active } : { projectId: teamProject.projectId, teamId: teamProject.teamId }),
@@ -91,9 +119,11 @@ export default function RecurringIncomeFormModal({
         <input className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} autoFocus />
       </div>
 
+      <LedgerAccountSelect type="income" value={glAccountId} onChange={chooseAccount} className={inputClass} />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-sm font-medium">Category</label>
+          <label className="text-sm font-medium">Category (optional)</label>
           <input className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)} />
         </div>
         <div className="space-y-1">
@@ -113,7 +143,7 @@ export default function RecurringIncomeFormModal({
           <label className="text-sm font-medium">Amount</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             className={inputClass}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -124,6 +154,11 @@ export default function RecurringIncomeFormModal({
           <label className="text-sm font-medium">Currency</label>
           <CurrencySelect className={inputClass} value={currency} onChange={setCurrency} />
         </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Received into</label>
+        <BankAccountSelect accounts={bankAccounts} currency={currency} value={bankAccount} onChange={setBankAccount} className={inputClass} />
       </div>
 
       <div className="space-y-1">

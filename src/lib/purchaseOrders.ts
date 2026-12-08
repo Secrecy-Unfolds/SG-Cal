@@ -99,6 +99,37 @@ export async function listPurchaseOrdersPage(
   return fromWindowedRows(res.rows);
 }
 
+// The POs one person may see (the same v4 Team/Project narrowing as the
+// Purchase orders list, lib/orgScope.ts), optionally narrowed further: by
+// order date, status and department. Used by the Procurement report
+// (0.5.29) and the unpaginated GET /api/purchase-orders, so neither can
+// show a PO the person can't see in the list. Oldest first.
+export async function listPurchaseOrdersScoped(
+  scope: RecordScope,
+  filters: { from?: string; to?: string; status?: POStatus | null; departmentId?: number | null } = {}
+): Promise<PurchaseOrderRow[]> {
+  const params: unknown[] = [];
+  const where: string[] = [];
+  const add = (clause: (n: number) => string, value: unknown) => {
+    params.push(value);
+    where.push(clause(params.length));
+  };
+  const scoped = scopeWhereClause(scope, "po", 1);
+  if (scoped) {
+    where.push(`(${scoped.clause})`);
+    params.push(...scoped.params);
+  }
+  if (filters.from) add((n) => `po.order_date >= $${n}::date`, filters.from);
+  if (filters.to) add((n) => `po.order_date <= $${n}::date`, filters.to);
+  if (filters.status) add((n) => `po.status = $${n}`, filters.status);
+  if (filters.departmentId) add((n) => `po.department_id = $${n}`, filters.departmentId);
+  const res = await query<PurchaseOrderRow>(
+    `${PO_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY po.order_date ASC, po.id ASC`,
+    params
+  );
+  return res.rows;
+}
+
 export async function getPurchaseOrderById(id: number): Promise<PurchaseOrderRow | null> {
   const res = await query<PurchaseOrderRow>(`${PO_SELECT} WHERE po.id = $1`, [id]);
   return res.rows[0] ?? null;

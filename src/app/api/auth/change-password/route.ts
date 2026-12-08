@@ -41,16 +41,26 @@ export async function POST(req: NextRequest) {
   }
 
   const newHash = await hashPassword(newPassword);
-  await query("UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2", [
-    newHash,
-    user.id,
-  ]);
+  // Raising session_version (0.5.37) signs out every other open session of
+  // this account at once: if the password was changed because it leaked, a
+  // session someone else opened with it stops working now, not at midnight.
+  const updated = await query<{ session_version: number }>(
+    `UPDATE users SET password_hash = $1, must_change_password = false, session_version = session_version + 1
+      WHERE id = $2 RETURNING session_version`,
+    [newHash, user.id]
+  );
 
   const response = NextResponse.json({ ok: true });
   // Always re-sign the session (without the "must change password" lock):
   // the old token may still carry it, which would keep the middleware
-  // redirecting even though the DB flag is now clear.
-  const token = await signSession({ uid: user.id, username: user.username, role: session.role });
+  // redirecting even though the DB flag is now clear. It carries the new
+  // session version, so this session is the one that stays signed in.
+  const token = await signSession({
+    uid: user.id,
+    username: user.username,
+    role: session.role,
+    sv: updated.rows[0]?.session_version ?? 0,
+  });
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

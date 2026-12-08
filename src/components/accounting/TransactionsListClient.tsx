@@ -18,6 +18,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 import ModalShell from "@/components/ModalShell";
 import { FormError } from "@/components/FormError";
 import { AnimatePresence } from "motion/react";
+import { fileHref } from "@/lib/storedFiles";
 
 export default function TransactionsListClient({
   transactions,
@@ -30,6 +31,7 @@ export default function TransactionsListClient({
   exchangeRateSnapshot,
   actorRole,
   isAdmin,
+  canClaim = false,
 }: {
   // Full, unpaginated list — every total/aggregate below (totalsByCurrency,
   // blendedNet, pendingCount) is computed from this, not from whatever's
@@ -53,6 +55,9 @@ export default function TransactionsListClient({
   // have their employee-identifying description redacted server-side
   // before this component ever sees them (see redactPayrollTransactionsForViewer).
   isAdmin: boolean;
+  // 0.5.89 (A2): a staff member with Edit on Accounting files expense
+  // claims (expense only; they wait for approval and the accountant).
+  canClaim?: boolean;
 }) {
   const router = useAppRouter();
   const [showCreate, setShowCreate] = useState(false);
@@ -236,13 +241,13 @@ export default function TransactionsListClient({
             </HudFrame>
           )}
         </div>
-        {isAdmin && (
+        {(isAdmin || canClaim) && (
           <span className="btn-glow shrink-0 inline-block">
             <button
               onClick={() => setShowCreate(true)}
               className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
             >
-              + Add Transaction
+              {isAdmin ? "+ Add Transaction" : "+ Expense claim"}
             </button>
           </span>
         )}
@@ -276,6 +281,16 @@ export default function TransactionsListClient({
                       {TRANSACTION_STATUS_LABELS[t.status]}
                     </span>
                   )}
+                  {t.status === "pending" && t.approval_waiting && (
+                    <span className="shrink-0 text-[10px] text-black/50 dark:text-white/50">
+                      waiting for{" "}
+                      {t.approval_waiting.startsWith("manager:")
+                        ? `${t.approval_waiting.slice(8) || "the manager"} (manager)`
+                        : t.approval_waiting.startsWith("accountant:")
+                          ? "the accountant's check"
+                          : "the CEO or Super Admin"}
+                    </span>
+                  )}
                   <span className="min-w-0 truncate text-sm font-medium">{t.description || t.category || "—"}</span>
                 </div>
                 <div className="text-xs text-black/50 dark:text-white/50 truncate">
@@ -285,11 +300,16 @@ export default function TransactionsListClient({
                   {t.payroll_run_id ? " · from a payroll run" : ""}
                   {t.recurring_expense_id ? " · from a recurring expense" : ""}
                   {t.recurring_income_id ? " · from recurring income" : ""}
-                  {t.taxable && t.vat_amount ? ` · VAT ${formatMoney(t.vat_amount, t.currency)} (${t.vat_rate}%)` : ""}
+                  {t.taxable && t.vat_amount
+                    ? ` · VAT ${formatMoney(t.vat_amount, t.currency)} (${t.vat_rate}%), total ${formatMoney(
+                        parseFloat(t.amount) + parseFloat(t.vat_amount),
+                        t.currency
+                      )}`
+                    : ""}
                   {t.attachment_url && (
                     <>
                       {" · "}
-                      <a href={t.attachment_url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                      <a href={fileHref("transaction-receipt", t.id)} target="_blank" rel="noreferrer" className="text-accent hover:underline">
                         Attachment
                       </a>
                     </>
@@ -336,8 +356,9 @@ export default function TransactionsListClient({
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
       <AnimatePresence>
-        {isAdmin && showCreate && (
+        {(isAdmin || canClaim) && showCreate && (
           <TransactionFormModal
+            expenseClaim={!isAdmin}
             financialAccounts={financialAccounts}
             projects={projects}
             departments={departments}

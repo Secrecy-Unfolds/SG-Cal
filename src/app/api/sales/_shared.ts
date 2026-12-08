@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SalesOrderItemInput } from "@/lib/sales";
 import { goneMessage } from "@/lib/notFound";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 // Shared body parsing for the sales order routes. Returns an error message
 // (for a 400) or the cleaned fields.
@@ -36,6 +37,11 @@ export function parseOrderBody(body: unknown):
     if (!Number.isFinite(unitPrice) || unitPrice < 0) return { error: "Unit price can't be negative" };
     items.push({ description, quantity, unitPrice });
   }
+  const decimalsError = moneyDecimalsError(
+    currency,
+    Object.fromEntries(items.map((it, i) => [`Line ${i + 1}'s unit price`, it.unitPrice]))
+  );
+  if (decimalsError) return { error: decimalsError };
   return { customerId, currency, orderDate, notes, items, departmentId };
 }
 

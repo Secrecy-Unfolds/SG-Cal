@@ -8,22 +8,29 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { moneyStep } from "@/lib/moneyPrecision";
+import type { BankAccountOption } from "@/lib/financialAccounts";
+import BankAccountSelect, { bankAccountIdOf } from "@/components/accounting/BankAccountSelect";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function PayoutFormModal({
   investment,
+  bankAccounts,
   onClose,
   onSaved,
 }: {
   investment: InvestmentRow;
+  // 0.5.64: the "Paid from" choices.
+  bankAccounts: BankAccountOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [date, setDate] = useState(toMuscatDateInput(new Date()));
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(investment.currency);
+  const [bankAccount, setBankAccount] = useState("");
   const saveKey = useSaveKey();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +45,12 @@ export default function PayoutFormModal({
     }
     setSaving(true);
     try {
-      const res = await saveKey.post(`/api/investments/${investment.id}/payouts`, { amount: amountNum, currency, date });
+      const res = await saveKey.post(`/api/investments/${investment.id}/payouts`, {
+        amount: amountNum,
+        currency,
+        date,
+        financialAccountId: bankAccountIdOf(bankAccount),
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save payout");
@@ -83,8 +95,13 @@ export default function PayoutFormModal({
       </div>
 
       <div className="space-y-1">
+        <label className="text-sm font-medium">Paid from</label>
+        <BankAccountSelect accounts={bankAccounts} currency={currency} value={bankAccount} onChange={setBankAccount} className={inputClass} />
+      </div>
+
+      <div className="space-y-1">
         <label className="text-sm font-medium">Amount</label>
-        <input type="number" step="0.01" className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        <input type="number" step={moneyStep(currency)} className={inputClass} value={amount} onChange={(e) => setAmount(e.target.value)} required />
       </div>
 
       <FormError message={error} />

@@ -39,8 +39,16 @@ const BUDGET_SELECT = `
   LEFT JOIN teams tm ON tm.id = b.team_id
 `;
 
-export async function listExpenseBudgets(): Promise<ExpenseBudgetRow[]> {
-  const res = await query<ExpenseBudgetRow>(`${BUDGET_SELECT} ORDER BY b.period_start DESC, b.id DESC`);
+// Optionally narrowed by the viewer's Team/Project scope (lib/orgScope.ts;
+// 0.5.31): the Accounting page passes it, so a scoped viewer's browser never
+// receives another team's budgets. Company-wide callers (financial
+// statements, the Admin dashboard, the CEO page) keep the default, "all".
+export async function listExpenseBudgets(scope: RecordScope = { kind: "all" }): Promise<ExpenseBudgetRow[]> {
+  const scoped = scopeWhereClause(scope, "b", 1);
+  const res = await query<ExpenseBudgetRow>(
+    `${BUDGET_SELECT} ${scoped ? `WHERE ${scoped.clause}` : ""} ORDER BY b.period_start DESC, b.id DESC`,
+    scoped ? scoped.params : []
+  );
   return res.rows;
 }
 

@@ -9,6 +9,7 @@ import type { UserSummary } from "@/lib/users";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { toast } from "@/lib/toast";
+import { shrinkImageFile } from "@/lib/shrinkImage";
 
 type ProfileFields = {
   name: string;
@@ -168,8 +169,14 @@ export default function ProfileDetailsForm({ user }: { user: UserSummary }) {
     setPictureError(null);
     setUploading(true);
     try {
+      // Made small in the browser first — longest side 512 px, JPEG — so it
+      // uploads quickly and the Employee profile PDF can show it (0.5.38,
+      // lib/shrinkImage.ts). If the browser can't read it, the original goes
+      // up as before; the route's own checks still apply. "Uploading…" covers
+      // this step too.
+      const upload = await shrinkImageFile(file);
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", upload);
       const res = await fetch("/api/profile/picture", { method: "POST", body: formData });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

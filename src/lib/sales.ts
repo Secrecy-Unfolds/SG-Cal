@@ -1,8 +1,10 @@
+import { todayMuscat } from "@/lib/time";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { insertInvoice } from "@/lib/invoices";
 import { getCustomerById } from "@/lib/customers";
+import { roundMoney } from "@/lib/moneyPrecision";
 
 // Sales module: sales orders over the existing customers and issued invoices.
 // Draft -> confirmed -> invoiced, or cancelled from draft/confirmed. Only a
@@ -76,6 +78,32 @@ export async function listSalesOrdersPage(
   return fromWindowedRows(res.rows);
 }
 
+// v6 Reports page, "Sales by customer" (lib/reports/salesReport.ts): orders
+// dated inside [from, to], narrowed by the report's filters. Unscoped beyond
+// that, the same as the Sales Orders list (Sales has no Project/Team).
+export async function listSalesOrdersForReport(filters: {
+  from: string;
+  to: string;
+  status: SalesOrderStatus | null;
+  customerId: number | null;
+  departmentId: number | null;
+}): Promise<SalesOrderRow[]> {
+  const params: unknown[] = [filters.from, filters.to];
+  const where = ["so.order_date >= $1::date", "so.order_date <= $2::date"];
+  const add = (clause: (n: number) => string, value: unknown) => {
+    params.push(value);
+    where.push(clause(params.length));
+  };
+  if (filters.status) add((n) => `so.status = $${n}`, filters.status);
+  if (filters.customerId) add((n) => `so.customer_id = $${n}`, filters.customerId);
+  if (filters.departmentId) add((n) => `so.department_id = $${n}`, filters.departmentId);
+  const res = await query<SalesOrderRow>(
+    `${ORDER_SELECT} WHERE ${where.join(" AND ")} ORDER BY so.order_date ASC, so.id ASC`,
+    params
+  );
+  return res.rows;
+}
+
 export async function getSalesOrderById(
   id: number
 ): Promise<{ order: SalesOrderRow; items: SalesOrderItemRow[] } | null> {
@@ -91,13 +119,14 @@ export async function getSalesOrderById(
   return { order, items: items.rows };
 }
 
-async function insertItems(client: PoolClient, orderId: number, items: SalesOrderItemInput[]) {
+// Line amounts round to the currency's decimals, as invoices' do (0.5.57).
+async function insertItems(client: PoolClient, orderId: number, items: SalesOrderItemInput[], currency: string) {
   let sortOrder = 0;
   for (const item of items) {
     await client.query(
       `INSERT INTO sales_order_items (order_id, description, quantity, unit_price, line_amount, sort_order)
        VALUES ($1, $2, $3, $4, $5, $6)`,
-      [orderId, item.description, item.quantity, item.unitPrice, item.quantity * item.unitPrice, sortOrder]
+      [orderId, item.description, item.quantity, item.unitPrice, roundMoney(item.quantity * item.unitPrice, currency), sortOrder]
     );
     sortOrder++;
   }
@@ -123,7 +152,7 @@ export async function createSalesOrder(
     );
     const id = res.rows[0].id;
     await client.query(`UPDATE sales_orders SET order_number = $1 WHERE id = $2`, [`SO-${String(id).padStart(5, "0")}`, id]);
-    await insertItems(client, id, input.items);
+    await insertItems(client, id, input.items, input.currency);
     return id;
   });
 }
@@ -159,7 +188,7 @@ export async function updateSalesOrderDraft(
       return cur.rows.length > 0 ? "NOT_DRAFT" : "GONE";
     }
     await client.query(`DELETE FROM sales_order_items WHERE order_id = $1`, [id]);
-    await insertItems(client, id, input.items);
+    await insertItems(client, id, input.items, input.currency);
     return "OK";
   });
   if (outcome === "GONE") return false;
@@ -213,12 +242,15 @@ export async function applySalesOrderAction(id: number, action: SalesOrderAction
     const invoiceId = await insertInvoice(client, {
       customerId: order.customer_id,
       currency: order.currency,
-      date: new Date().toISOString().slice(0, 10),
+      date: todayMuscat(),
       dueDate: null,
       lineItems: items.rows.map((i) => ({
         description: i.description,
         quantity: Number(i.quantity),
         unitPrice: Number(i.unit_price),
+        // 0.5.72: sales prices are before VAT; the draft invoice's lines are
+        // standard-rated (0.5.73: a type), editable before it's sent.
+        vatType: "standard" as const,
       })),
       createdBy: userId,
     });

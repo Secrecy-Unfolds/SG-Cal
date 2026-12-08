@@ -33,8 +33,12 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   const tempPassword = generateTempPassword();
   const passwordHash = await hashPassword(tempPassword);
   // must_change_password: they can only use the temporary one to reach the
-  // change-password page (see src/middleware.ts).
-  await query("UPDATE users SET password_hash = $1, must_change_password = true WHERE id = $2", [passwordHash, id]);
+  // change-password page (see src/middleware.ts). session_version + 1
+  // (0.5.37): every session already open on this account ends now.
+  await query(
+    "UPDATE users SET password_hash = $1, must_change_password = true, session_version = session_version + 1 WHERE id = $2",
+    [passwordHash, id]
+  );
 
   const { subject, html } = passwordResetEmail(session.username, tempPassword);
   sendMailInBackground({ to: [target.email], subject, html });

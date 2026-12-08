@@ -1,7 +1,14 @@
 import { query, withTransaction } from "@/lib/db";
+import { assertNothingUnder } from "@/lib/inUse";
 import { postCapitalEntry } from "@/lib/capital";
 import type { InvestmentStatus, InvestmentType } from "@/lib/investorsDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { relationsHoldData } from "@/lib/relations";
+
+// 0.5.100: the investors list is shared with Investor & Government
+// Relations, whose prospects Accounting must not see (the user, 2026-12-08:
+// "accounting staff should not see the list"). Everything here reads and
+// writes only the rows handed to Accounting (`in_accounting`).
 
 export type InvestorRow = {
   id: number;
@@ -12,8 +19,7 @@ export type InvestorRow = {
 };
 
 // No other call site needs the full list (verified by grep — listInvestments
-// and listAllPayouts below are separate functions financialStatements.ts
-// actually calls) — converts in place, no `...Page` sibling needed.
+// and listAllPayouts below are separate functions) — converts in place, no `...Page` sibling needed.
 export async function listInvestors(
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE
@@ -21,14 +27,14 @@ export async function listInvestors(
   const { limit, offset } = toLimitOffset(page, pageSize);
   const res = await query<InvestorRow & { total_count: string }>(
     `SELECT id, name, contact, entity_type, created_at, COUNT(*) OVER() AS total_count
-     FROM investors ORDER BY name LIMIT $1 OFFSET $2`,
+     FROM investors WHERE in_accounting ORDER BY name LIMIT $1 OFFSET $2`,
     [limit, offset]
   );
   return fromWindowedRows(res.rows);
 }
 
 export async function getInvestorById(id: number): Promise<InvestorRow | null> {
-  const res = await query<InvestorRow>(`SELECT id, name, contact, entity_type, created_at FROM investors WHERE id = $1`, [id]);
+  const res = await query<InvestorRow>(`SELECT id, name, contact, entity_type, created_at FROM investors WHERE id = $1 AND in_accounting`, [id]);
   return res.rows[0] ?? null;
 }
 
@@ -46,7 +52,7 @@ export async function updateInvestor(
   input: { name: string; contact: string; entityType: string }
 ): Promise<InvestorRow | null> {
   const res = await query<InvestorRow>(
-    `UPDATE investors SET name = $1, contact = $2, entity_type = $3 WHERE id = $4
+    `UPDATE investors SET name = $1, contact = $2, entity_type = $3 WHERE id = $4 AND in_accounting
      RETURNING id, name, contact, entity_type, created_at`,
     [input.name, input.contact, input.entityType, id]
   );
@@ -58,8 +64,21 @@ export async function updateInvestor(
 // payouts. The capital_entries rows those investments posted are kept
 // (capital_entries.id is only referenced back from investments, never the
 // other way), preserving the ledger history.
-export async function deleteInvestor(id: number): Promise<void> {
+// Refused while the investor has investments (0.5.97, lib/inUse.ts): it
+// used to delete them, and their payouts, with it.
+// 0.5.100: when Investor & Government Relations keeps a profile or contact
+// people on the investor, it only leaves Accounting's list ("removed"), so
+// that work isn't lost. "gone": not in Accounting (or deleted already).
+export async function deleteInvestor(id: number): Promise<"deleted" | "removed" | "gone"> {
+  if (!(await getInvestorById(id))) return "gone";
+  const c = (await query<{ investments: number }>(`SELECT COUNT(*)::int AS investments FROM investments WHERE investor_id = $1`, [id])).rows[0];
+  assertNothingUnder("investor", [{ count: c.investments, one: "investment", many: "investments" }]);
+  if (await relationsHoldData("investor", id)) {
+    await query(`UPDATE investors SET in_accounting = false WHERE id = $1`, [id]);
+    return "removed";
+  }
   await query(`DELETE FROM investors WHERE id = $1`, [id]);
+  return "deleted";
 }
 
 export type InvestmentRow = {
@@ -114,6 +133,8 @@ export async function createInvestment(input: {
   date: string;
   terms: string;
   createdBy: number;
+  // 0.5.64: the bank or cash account the money came into (optional).
+  financialAccountId?: number | null;
 }): Promise<InvestmentRow> {
   const investor = await getInvestorById(input.investorId);
   if (!investor) throw new Error("Investor not found");
@@ -127,6 +148,7 @@ export async function createInvestment(input: {
       date: input.date,
       description: `Investment from ${investor.name} (${input.investmentType})`,
       createdBy: input.createdBy,
+      financialAccountId: input.financialAccountId ?? null,
     });
     const res = await client.query<{ id: number }>(
       `INSERT INTO investments (investor_id, investment_type, amount, currency, date, terms, status, capital_entry_id, created_by)
@@ -145,7 +167,17 @@ export async function updateInvestmentStatus(id: number, status: InvestmentStatu
   return getInvestmentById(id);
 }
 
+// Refused while the investment has payouts or is in an open payment run
+// (0.5.97, lib/inUse.ts).
 export async function deleteInvestment(id: number): Promise<void> {
+  const c = (
+    await query<{ payouts: number; runs: number }>(
+      `SELECT (SELECT COUNT(*) FROM investment_payouts WHERE investment_id = $1)::int AS payouts,
+              (SELECT COUNT(*) FROM payment_run_items i JOIN payment_runs r ON r.id = i.run_id WHERE i.investment_id = $1 AND r.status IN ('draft', 'submitted'))::int AS runs`,
+      [id]
+    )
+  ).rows[0];
+  assertNothingUnder("investment", [{ count: c.payouts, one: "payout", many: "payouts" }, { count: c.runs, one: "open payment run", many: "open payment runs" }]);
   await query(`DELETE FROM investments WHERE id = $1`, [id]);
 }
 
@@ -187,11 +219,13 @@ export async function createPayout(input: {
   currency: string;
   date: string;
   createdBy: number;
+  // 0.5.64: the bank or cash account it was paid from (optional).
+  financialAccountId?: number | null;
 }): Promise<InvestmentPayoutRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO investment_payouts (investment_id, amount, currency, date, created_by)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [input.investmentId, input.amount, input.currency, input.date, input.createdBy]
+    `INSERT INTO investment_payouts (investment_id, amount, currency, date, created_by, financial_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [input.investmentId, input.amount, input.currency, input.date, input.createdBy, input.financialAccountId ?? null]
   );
   const res2 = await query<InvestmentPayoutRow>(`${PAYOUT_SELECT} WHERE p.id = $1`, [res.rows[0].id]);
   return res2.rows[0];

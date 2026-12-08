@@ -101,6 +101,18 @@ export async function resolveDepartmentId(input: {
   return input.departmentId ?? null;
 }
 
+// The one-record form of scopeWhereClause below, the same rule: untagged
+// rows are visible to everyone in the module, tagged rows only to a scope
+// holding their project or team (0.5.31: a record opened by id).
+export function isRecordInScope(scope: RecordScope, row: { project_id: number | null; team_id: number | null }): boolean {
+  if (scope.kind === "all") return true;
+  if (row.project_id === null && row.team_id === null) return true;
+  return (
+    (row.project_id !== null && scope.projectIds.includes(row.project_id)) ||
+    (row.team_id !== null && scope.teamIds.includes(row.team_id))
+  );
+}
+
 // SQL fragment + params for filtering a listX() query by a RecordScope —
 // shared across every scoped table so the "untagged rows stay visible to
 // everyone" rule (today's default) can't drift between call sites.

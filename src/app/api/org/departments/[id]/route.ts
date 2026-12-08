@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteDepartment, getDepartmentById, updateDepartment } from "@/lib/org";
-import { isModuleKey, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { isModuleKey, parseModuleLevels, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { goneMessage } from "@/lib/notFound";
 
 export const runtime = "nodejs";
@@ -30,7 +30,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const moduleKeys: ModuleKey[] = Array.isArray(body?.moduleKeys) ? body.moduleKeys.filter(isModuleKey) : [];
   if (!name) return NextResponse.json({ error: "A department name is required" }, { status: 400 });
 
-  const result = await updateDepartment(id, { name, description, managerId, directorId, moduleKeys });
+  // 0.5.87 (F1): only the Super Admin gives a Department more than view (the
+  // user: the Super Admin designates the accountant); an Admin's edit keeps
+  // the levels it has.
+  let moduleLevels = parseModuleLevels(body?.moduleLevels);
+  if (session.role !== "super_admin") {
+    const current = await getDepartmentById(id);
+    moduleLevels = current?.module_levels ?? {};
+  }
+  const result = await updateDepartment(id, { name, description, managerId, directorId, moduleKeys, moduleLevels });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.notFound ? 404 : 400 });
   return NextResponse.json({ department: result.department });
 }

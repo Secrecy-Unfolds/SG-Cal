@@ -70,6 +70,22 @@ export async function reopenPeriod(id: number, reopenedBy: number): Promise<Clos
   return getClosedPeriodById(id);
 }
 
+// The answer every money form gives for a date a closed period covers
+// (0.5.67): before, only transactions checked, and the other forms saved a
+// record whose ledger posting then failed and waited, out of the books
+// (docs/erp-v6-roadmap.md, "closed periods are only checked for manual
+// transactions").
+export const CLOSED_PERIOD_MESSAGE =
+  "This date falls inside a closed accounting period. Reopen the period first, or choose a later date.";
+
+// CLOSED_PERIOD_MESSAGE when `date` (YYYY-MM-DD) is inside a closed
+// period, else null. A missing or malformed date is left to the route's own
+// checks.
+export async function closedPeriodError(date: string | null | undefined): Promise<string | null> {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return (await isDateInClosedPeriod(date)) ? CLOSED_PERIOD_MESSAGE : null;
+}
+
 // Used by lib/accounting.ts to block creating/deleting a transaction dated
 // inside a still-closed period.
 export async function isDateInClosedPeriod(date: string): Promise<boolean> {
@@ -79,3 +95,10 @@ export async function isDateInClosedPeriod(date: string): Promise<boolean> {
   );
   return res.rows.length > 0;
 }
+
+// The same "still closed" test as isDateInClosedPeriod(), for a row aliased
+// `alias` with a `date` column (moved here from lib/accounting.ts in 0.5.88,
+// for lib/approvals.ts too).
+export const inClosedPeriodSql = (alias: string) =>
+  `EXISTS (SELECT 1 FROM closed_periods cp
+           WHERE cp.reopened_at IS NULL AND cp.period_start <= ${alias}.date AND cp.period_end >= ${alias}.date)`;

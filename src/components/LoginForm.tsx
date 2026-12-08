@@ -12,6 +12,58 @@ export default function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // A locked account (0.5.39): a Super Admin can unlock it with a code
+  // emailed to them (lib/loginUnlock.ts). The pass from a right code goes
+  // with the next sign-ins and lifts the account lock only.
+  const [locked, setLocked] = useState(false);
+  const [codeSent, setCodeSent] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [unlockPass, setUnlockPass] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+
+  async function requestCode() {
+    setError(null);
+    setUnlockBusy(true);
+    try {
+      const res = await fetch("/api/auth/unlock/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setError(data.error ?? "Couldn't send a code");
+      else setCodeSent(data.message ?? "If this account can be unlocked by email, a code is on its way.");
+    } catch {
+      setError("Network error — check your connection and try again.");
+    } finally {
+      setUnlockBusy(false);
+    }
+  }
+
+  async function verifyCode() {
+    setError(null);
+    setUnlockBusy(true);
+    try {
+      const res = await fetch("/api/auth/unlock/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, code }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "That code didn't work");
+        return;
+      }
+      setUnlockPass(data.unlockPass);
+      setLocked(false);
+      setCodeSent(null);
+      setCode("");
+    } catch {
+      setError("Network error — check your connection and try again.");
+    } finally {
+      setUnlockBusy(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -21,11 +73,12 @@ export default function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, ...(unlockPass ? { unlockPass } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Login failed");
+        setLocked(data.code === "ACCOUNT_LOCKED");
         return;
       }
       router.push(data.mustChangePassword ? "/change-password" : "/");
@@ -81,6 +134,54 @@ export default function LoginForm() {
         </div>
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+        {unlockPass && !locked && (
+          <p className="text-sm text-green-700 dark:text-green-400">Unlocked. Sign in with your password.</p>
+        )}
+
+        {locked && (
+          <div className="rounded-lg border border-black/10 dark:border-white/10 p-3 space-y-2 text-sm">
+            <p className="text-black/60 dark:text-white/60">
+              Super Admin? We can email you a one-time code to unlock this account now.
+            </p>
+            {!codeSent ? (
+              <button
+                type="button"
+                onClick={requestCode}
+                disabled={unlockBusy || !username.trim()}
+                className="text-accent font-medium hover:underline disabled:opacity-50"
+              >
+                <BusyLabel busy={unlockBusy} label="Sending...">Email me an unlock code</BusyLabel>
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-black/60 dark:text-white/60">{codeSent}</p>
+                <div className="flex gap-2">
+                  <input
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="6-digit code"
+                    maxLength={8}
+                    className="flex-1 rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-accent"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={verifyCode}
+                    disabled={unlockBusy || code.replace(/\s+/g, "").length !== 6}
+                    className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm font-medium disabled:opacity-50"
+                  >
+                    <BusyLabel busy={unlockBusy} label="Checking...">Unlock</BusyLabel>
+                  </button>
+                </div>
+                <button type="button" onClick={requestCode} disabled={unlockBusy} className="text-xs text-black/50 dark:text-white/50 hover:underline">
+                  Send a new code
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <span className="btn-glow block w-full">
           <button

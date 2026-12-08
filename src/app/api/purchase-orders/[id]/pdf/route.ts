@@ -6,6 +6,7 @@ import { getPurchaseOrderById } from "@/lib/purchaseOrders";
 import { getVendorById } from "@/lib/procurement";
 import { renderPurchaseOrderPdf } from "@/lib/pdf/purchaseOrderPdf";
 import { goneMessage } from "@/lib/notFound";
+import { canViewScopedRecord, outsideYourTeams } from "@/lib/recordAccess";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 
   const po = await getPurchaseOrderById(id);
   if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  if (!(await canViewScopedRecord(session, po))) return outsideYourTeams("purchase order");
 
   const vendor = po.vendor_id ? await getVendorById(po.vendor_id) : null;
   const buffer = await renderPurchaseOrderPdf(po, vendor);

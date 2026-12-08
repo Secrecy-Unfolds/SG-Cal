@@ -1,5 +1,7 @@
 // Client-safe Accounting constants/types — no server-only imports.
 
+import { roundMoney } from "@/lib/moneyPrecision";
+
 export type TransactionStatus = "pending" | "approved" | "rejected";
 
 export function isTransactionStatus(value: unknown): value is TransactionStatus {
@@ -18,10 +20,14 @@ export const TRANSACTION_STATUS_BADGE_CLASS: Record<TransactionStatus, string> =
   rejected: "bg-red-500/10 dark:bg-red-500/20 text-red-700 dark:text-red-300",
 };
 
-// A manual expense whose base-currency-converted amount exceeds this (or
-// whose currency has no configured exchange rate at all) needs Super-Admin
-// approval before it counts — confirmed 2026-09-15/16 via `AskUserQuestion`.
-// See lib/accounting.ts's createTransaction().
+// 0.5.88: superseded by the approval rules (lib/approvalsDisplay.ts
+// DEFAULT_APPROVAL_RULE, editable in Settings); kept as the manager
+// threshold's default and for older notes. Before: a manual expense whose
+// base-currency-converted total exceeds this (or whose currency has no
+// configured exchange rate at all) needed Super-Admin approval before it
+// counted — confirmed 2026-09-15/16 via `AskUserQuestion`.
+// The total is what's paid, amount + VAT (0.5.58). See
+// lib/accounting.ts's createTransaction().
 export const EXPENSE_APPROVAL_THRESHOLD = 200;
 
 // Shared by both recurring_expenses and recurring_income — same frequency
@@ -60,3 +66,14 @@ export function isFinancialAccountType(value: unknown): value is FinancialAccoun
 // the rate that actually applies to a transaction is whatever was stored on
 // it at the time (see accounting_transactions.vat_rate).
 export const DEFAULT_VAT_RATE = 5;
+
+// The VAT on a taxable transaction (0.5.56): its amount, which is the price
+// before VAT, times the rate, rounded to the currency's decimals (0.5.57: to
+// the baisa for the rial). The bank moves amount + VAT (transactionEntries
+// in lib/gl/postingRules.ts, and Accounting → Accounts' balances in
+// lib/financialAccounts.ts). The form's live total and the saved figure
+// both come from here, so they always agree.
+export function vatAmountFor(amount: number, ratePercent: number, currency: string): number {
+  if (!Number.isFinite(amount) || !Number.isFinite(ratePercent)) return 0;
+  return roundMoney((amount * ratePercent) / 100, currency);
+}

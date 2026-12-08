@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import Link from "next/link";
 import ProductFormModal, { ProductData } from "@/components/procurement/ProductFormModal";
+import ImportButton from "@/components/imports/ImportButton";
 import {
   computeCapitalNeeded,
   formatDateOnly,
@@ -38,7 +39,9 @@ export default function ProcurementListClient({
   return (
     <div>
       {isAdmin && (
-        <div className="flex items-center justify-end mb-4">
+        <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+          {/* Products are Admin-level only, the same as the import. */}
+          <ImportButton type="products" />
           <span className="btn-glow inline-block">
             <button
               onClick={() => setShowCreate(true)}

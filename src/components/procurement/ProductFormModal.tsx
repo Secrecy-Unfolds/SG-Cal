@@ -13,6 +13,7 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { moneyStep } from "@/lib/moneyPrecision";
 
 export type ProductData = {
   id: number;
@@ -313,7 +314,7 @@ export default function ProductFormModal({
           <label className="text-sm font-medium">Unit price</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             className="w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             value={unitPrice}
             onChange={(e) => setUnitPrice(e.target.value)}
@@ -324,7 +325,7 @@ export default function ProductFormModal({
           <label className="text-sm font-medium">Shipping cost</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             className="w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             value={shippingCost}
             onChange={(e) => setShippingCost(e.target.value)}
@@ -334,7 +335,7 @@ export default function ProductFormModal({
           <label className="text-sm font-medium">Customs cost</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(currency)}
             className="w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             value={customsCost}
             onChange={(e) => setCustomsCost(e.target.value)}

@@ -1,5 +1,4 @@
 import { query, withTransaction } from "@/lib/db";
-import { del } from "@vercel/blob";
 import { setAttendees, updateEvent, validateEventTiming, type EventAttendee, type EventType } from "@/lib/events";
 import { getFloorForSteps } from "@/lib/planStartRules";
 import { startBeforeFloorMessage } from "@/lib/planTiming";
@@ -8,6 +7,7 @@ import { prerequisitesSatisfied, type StepStatus } from "@/lib/planDisplay";
 import { initialItemStatus } from "@/lib/itemStatus";
 import {
   addDeliverableDefs,
+  deliverableBlobUrlsForEvents,
   deliverableDefsJson,
   isDeliverableGateSatisfied,
   type DeliverableDefRow,
@@ -16,6 +16,7 @@ import {
 import { minutesOfMeetingJson, type MinutesOfMeetingRow } from "@/lib/planMinutesOfMeeting";
 import { getMilestoneProgress } from "@/lib/planProgress";
 import { goneMessage } from "@/lib/notFound";
+import { deleteStoredFile } from "@/lib/privateBlob";
 
 export type StepRow = {
   id: number;
@@ -332,12 +333,16 @@ export async function updateStep(
 // delete — see lib/planDeliverables.ts's deleteDeliverableDef for the
 // same reasoning), since the cascade only reaches DB rows, not Blob
 // storage.
+//
+// The addresses come straight from the table, read before the delete
+// (0.5.37): the step's own deliverable_defs JSON no longer carries them
+// (always "", so they never reach the browser — see deliverableDefsJson).
 export async function deleteStep(id: number): Promise<void> {
   const step = await getStepById(id);
   if (!step) return;
-  const blobUrls = step.deliverable_defs.flatMap((def) => def.files.map((f) => f.blob_url));
+  const blobUrls = await deliverableBlobUrlsForEvents([step.event_id]);
   await query(`DELETE FROM events WHERE id = $1`, [step.event_id]);
-  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
+  await Promise.all(blobUrls.map((url) => deleteStoredFile(url)));
 }
 
 // BFS over the prerequisite graph: does `fromStepId` already (transitively)

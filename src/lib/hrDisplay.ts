@@ -87,7 +87,7 @@ export function countLeaveDaysInYear(start: string, end: string, holidayDates: r
 
 export function computeLeaveBalance(
   allowance: number | null,
-  requests: { start_date: string; end_date: string; status: LeaveStatus }[],
+  requests: { start_date: string; end_date: string; status: LeaveStatus; leave_type?: string }[],
   holidayDates: readonly string[],
   year: number
 ): LeaveBalance {
@@ -95,6 +95,8 @@ export function computeLeaveBalance(
   let pending = 0;
   for (const r of requests) {
     if (r.status === "rejected") continue;
+    // 0.5.92: sick and unpaid leave don't use the annual allowance.
+    if (r.leave_type && r.leave_type !== "annual") continue;
     const days = countLeaveDaysInYear(r.start_date, r.end_date, holidayDates, year);
     if (r.status === "approved") used += days;
     else pending += days;

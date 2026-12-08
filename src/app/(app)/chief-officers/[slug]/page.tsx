@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import ApprovalsBanner from "@/components/approvals/ApprovalsBanner";
 import { listDepartments } from "@/lib/org";
 import { listProjects } from "@/lib/projects";
 import { getDepartmentPanels } from "@/lib/departmentDashboards";
@@ -35,5 +36,11 @@ export default async function ChiefOfficerDashboardPage({ params }: { params: { 
   // (a real early-stage-business state, not an error) must show empty
   // panels, never the whole company's figures.
   const panels = departments.length > 0 ? await getDepartmentPanels(departments, projects) : [];
-  return <ChiefOfficerDashboardView title={chief.title} departments={departments} panels={panels} />;
+  // 0.5.88 (F6): a Chief Officer lands here, not the home page.
+  return (
+    <>
+      <ApprovalsBanner session={session} />
+      <ChiefOfficerDashboardView title={chief.title} departments={departments} panels={panels} />
+    </>
+  );
 }

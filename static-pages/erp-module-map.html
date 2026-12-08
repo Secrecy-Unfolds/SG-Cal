@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SG-ERP Module Map</title>
+<!--
+  The ERP's module map (docs/erp-v6-roadmap.md, "ERP modules"), shown by
+  /module-map. The modules, their groups and labels must match
+  src/lib/modules/registry.ts: src/lib/staticPages.test.ts fails when they
+  drift. Each module card carries data-module="<registry key>", and every
+  diagram node id is a registry key, "portal", or a group id (g_<group key>).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  :root {
+    --bg: #F6F5F1;
+    --surface: #FFFFFF;
+    --ink: #16232E;
+    --muted: #5A6B78;
+    --line: #DBE1E4;
+    --accent: #2E6F81;
+    --accent-soft: rgba(46,111,129,0.10);
+    --planned: #9A6B16;
+    --planned-soft: rgba(154,107,22,0.10);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10161C;
+      --surface: #171F27;
+      --ink: #E8ECEE;
+      --muted: #93A5AF;
+      --line: #29363F;
+      --accent: #6FBAC9;
+      --accent-soft: rgba(111,186,201,0.12);
+      --planned: #E2B45C;
+      --planned-soft: rgba(226,180,92,0.12);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10161C;
+    --surface: #171F27;
+    --ink: #E8ECEE;
+    --muted: #93A5AF;
+    --line: #29363F;
+    --accent: #6FBAC9;
+    --accent-soft: rgba(111,186,201,0.12);
+    --planned: #E2B45C;
+    --planned-soft: rgba(226,180,92,0.12);
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    padding: 28px 16px 56px;
+  }
+
+  .wrap { max-width: 1100px; margin: 0 auto; }
+
+  .back {
+    display: inline-block;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+    margin-bottom: 18px;
+  }
+  .back:hover { text-decoration: underline; }
+
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 28px;
+    letter-spacing: -0.01em;
+    margin: 0 0 6px;
+  }
+
+  .lead {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 70ch;
+    margin: 0 0 8px;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin: 10px 0 0;
+  }
+
+  .block {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .block-title {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 21px;
+    letter-spacing: -0.005em;
+    margin: 0 0 4px;
+  }
+
+  .block-lead {
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 70ch;
+    margin: 0 0 14px;
+  }
+
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  .group {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  .group h3 {
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 500;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 8px;
+  }
+
+  .mod {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    margin-top: 6px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  .mod:hover { border-color: var(--accent); }
+  .mod.live { border-left: 3px solid var(--accent); }
+  .mod.planned { border-style: dashed; }
+  .mod.outside { cursor: default; }
+  .mod.outside:hover { border-color: var(--line); }
+
+  .tag {
+    flex-shrink: 0;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    padding: 2px 7px;
+  }
+  .tag.live { background: var(--accent-soft); color: var(--accent); }
+  .tag.planned { background: var(--planned-soft); color: var(--planned); }
+
+  .diagram-shell {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px;
+  }
+
+  .diagram-scroll {
+    overflow-x: auto;
+    border-radius: 8px;
+  }
+
+  .diagram-scroll .mermaid {
+    margin: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .caption {
+    margin-top: 12px;
+    padding: 0 4px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    max-width: 80ch;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <a class="back" href="/" target="_top">&larr; Back to SG-ERP</a>
+  <h1>SG-ERP module map</h1>
+  <p class="lead">
+    Every module of the ERP: 23 in ten groups, plus the Customer &amp; Partner Portal, a separate app built last.
+    The groups follow SeaGuard's value chain: win the work, define the product, buy, build, deliver and support,
+    then run the company. Click a module to open it.
+  </p>
+  <div class="legend">
+    <span><span class="tag live">Live</span> built and in use</span>
+    <span><span class="tag planned">Planned</span> a placeholder page until it's scoped and built (dashed in the diagrams)</span>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Groups and modules</h2>
+    <p class="block-lead">The sidebar lists them in this order.</p>
+    <div class="groups">
+      <section class="group" data-group="commercial">
+        <h3>Commercial</h3>
+        <a class="mod live" data-module="sales" href="/sales" target="_top"><span>Sales &amp; CRM</span><span class="tag live">Live</span></a>
+        <a class="mod planned" data-module="contracts" href="/contracts" target="_top"><span>Contracts &amp; Tenders</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="engineering">
+        <h3>Engineering</h3>
+        <a class="mod planned" data-module="plm" href="/plm" target="_top"><span>Products &amp; PLM</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="bom" href="/bom" target="_top"><span>Bill of Materials</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="testing" href="/testing" target="_top"><span>Test &amp; Validation</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="supply_chain">
+        <h3>Supply Chain</h3>
+        <a class="mod live" data-module="procurement" href="/procurement" target="_top"><span>Procurement &amp; Vendors</span><span class="tag live">Live</span></a>
+        <a class="mod live" data-module="inventory" href="/inventory" target="_top"><span>Inventory &amp; Warehouse</span><span class="tag live">Live</span></a>
+        <a class="mod planned" data-module="logistics" href="/logistics" target="_top"><span>Logistics</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="operations">
+        <h3>Operations</h3>
+        <a class="mod planned" data-module="manufacturing" href="/manufacturing" target="_top"><span>Manufacturing &amp; MRP</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="quality" href="/quality" target="_top"><span>Quality (QA/QC)</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="assets" href="/assets" target="_top"><span>Assets &amp; Serials</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="hse" href="/hse" target="_top"><span>HSE</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="service">
+        <h3>Service</h3>
+        <a class="mod planned" data-module="deployments" href="/deployments" target="_top"><span>Projects &amp; Deployments</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="field_service" href="/field-service" target="_top"><span>Field Service &amp; RMA</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="support" href="/support" target="_top"><span>Support &amp; SLA</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="subscriptions" href="/subscriptions" target="_top"><span>Subscriptions &amp; Licenses</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="finance">
+        <h3>Finance</h3>
+        <a class="mod live" data-module="accounting" href="/accounting" target="_top"><span>Accounting &amp; Finance</span><span class="tag live">Live</span></a>
+      </section>
+      <section class="group" data-group="people">
+        <h3>People</h3>
+        <a class="mod live" data-module="hr" href="/hr" target="_top"><span>HR &amp; Payroll</span><span class="tag live">Live</span></a>
+        <a class="mod planned" data-module="training" href="/training" target="_top"><span>Training &amp; Certification</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="governance">
+        <h3>Governance</h3>
+        <a class="mod live" data-module="relations" href="/relations" target="_top"><span>Investor &amp; Government Relations</span><span class="tag live">Live</span></a>
+        <a class="mod planned" data-module="documents" href="/documents" target="_top"><span>Documents (DMS)</span><span class="tag planned">Planned</span></a>
+        <a class="mod planned" data-module="compliance" href="/compliance" target="_top"><span>Compliance &amp; Audit</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="insights">
+        <h3>Insights</h3>
+        <a class="mod planned" data-module="analytics" href="/analytics" target="_top"><span>Analytics (BI)</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group" data-group="administration">
+        <h3>Administration</h3>
+        <a class="mod planned" data-module="administration" href="/administration" target="_top"><span>Access &amp; Administration</span><span class="tag planned">Planned</span></a>
+      </section>
+      <section class="group">
+        <h3>Outside the sidebar</h3>
+        <div class="mod planned outside"><span>Customer &amp; Partner Portal</span><span class="tag planned">Planned</span></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">How the groups connect</h2>
+    <p class="block-lead">The main flows between groups. The diagrams below break each one down by module.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart LR
+    g_commercial["Commercial"] -->|what to build| g_engineering["Engineering"]
+    g_engineering -->|parts to buy| g_supply_chain["Supply Chain"]
+    g_engineering -->|released designs| g_operations["Operations"]
+    g_supply_chain -->|materials| g_operations
+    g_operations -->|built and tested units| g_service["Service"]
+    g_commercial -->|orders and contracts| g_service
+    g_commercial -->|invoices| g_finance["Finance"]
+    g_supply_chain -->|bills and stock value| g_finance
+    g_service -->|subscriptions billed| g_finance
+    g_people["People"] -->|salaries to release| g_finance
+    g_people -->|trained staff| g_operations
+    g_governance["Governance"] -.->|controlled documents| g_engineering
+    g_governance -.->|tender and contract files| g_commercial
+</pre>
+      </div>
+    </div>
+    <p class="caption">
+      Not drawn, because they touch every group: <strong>Insights</strong> (Analytics) reads from every module,
+      and <strong>Administration</strong> (Access &amp; Administration) sets who may do what in every module.
+    </p>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Win the work and deliver it</h2>
+    <p class="block-lead">From the first opportunity to the delivered unit and the invoices.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart LR
+    sales["Sales & CRM"] -->|opportunity becomes a tender| contracts["Contracts & Tenders"]
+    contracts -->|won contract| deployments["Projects & Deployments"]
+    sales -->|sales order| deployments
+    sales -->|customer invoices| accounting["Accounting & Finance"]
+    contracts -->|milestone invoices, guarantees| accounting
+    contracts -->|recurring terms| subscriptions["Subscriptions & Licenses"]
+    subscriptions -->|monthly invoices| accounting
+    deployments -->|units delivered| assets["Assets & Serials"]
+    deployments -->|operator training| training["Training & Certification"]
+    sales -->|outbound delivery| logistics["Logistics"]
+    contracts -.->|tender and contract files| documents["Documents (DMS)"]
+    classDef planned stroke-dasharray: 5 4
+    class contracts,deployments,subscriptions,assets,training,logistics,documents planned
+    click sales "/sales" _top
+    click contracts "/contracts" _top
+    click deployments "/deployments" _top
+    click accounting "/accounting" _top
+    click subscriptions "/subscriptions" _top
+    click assets "/assets" _top
+    click training "/training" _top
+    click logistics "/logistics" _top
+    click documents "/documents" _top
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">Design, buy and build</h2>
+    <p class="block-lead">The digital thread: from a part revision to a built, inspected and tested unit with its serial.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart LR
+    plm["Products & PLM"] -->|part revisions, changes| bom["Bill of Materials"]
+    bom -->|parts to buy, prices| procurement["Procurement & Vendors"]
+    procurement -->|inbound shipments| logistics["Logistics"]
+    procurement -->|goods receipts| inventory["Inventory & Warehouse"]
+    bom -->|what to build| manufacturing["Manufacturing & MRP"]
+    inventory -->|materials issued| manufacturing
+    manufacturing -->|inspections| quality["Quality (QA/QC)"]
+    quality -->|supplier ratings| procurement
+    manufacturing -->|serials produced| assets["Assets & Serials"]
+    assets -->|unit under test| testing["Test & Validation"]
+    testing -->|results raise changes| plm
+    plm -.->|drawings and specs| documents["Documents (DMS)"]
+    procurement -->|vendor bills, payments| accounting["Accounting & Finance"]
+    inventory -->|stock value| accounting
+    classDef planned stroke-dasharray: 5 4
+    class plm,bom,logistics,manufacturing,quality,assets,testing,documents planned
+    click plm "/plm" _top
+    click bom "/bom" _top
+    click procurement "/procurement" _top
+    click logistics "/logistics" _top
+    click inventory "/inventory" _top
+    click manufacturing "/manufacturing" _top
+    click quality "/quality" _top
+    click assets "/assets" _top
+    click testing "/testing" _top
+    click documents "/documents" _top
+    click accounting "/accounting" _top
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">After delivery</h2>
+    <p class="block-lead">Service, support and the recurring contracts behind them. The portal (dotted) comes last.</p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart LR
+    assets["Assets & Serials"] -->|serial, warranty| field_service["Field Service & RMA"]
+    support["Support & SLA"] -->|needs a visit| field_service
+    support -->|defect found| plm["Products & PLM"]
+    field_service -->|spare parts| inventory["Inventory & Warehouse"]
+    subscriptions["Subscriptions & Licenses"] -->|support terms| support
+    subscriptions -->|maintenance schedule| field_service
+    portal["Customer & Partner Portal"] -.->|tickets| support
+    portal -.->|deployment status| deployments["Projects & Deployments"]
+    portal -.->|RFQs, order acknowledgements| procurement["Procurement & Vendors"]
+    classDef planned stroke-dasharray: 5 4
+    class assets,field_service,support,plm,subscriptions,portal,deployments planned
+    click assets "/assets" _top
+    click field_service "/field-service" _top
+    click support "/support" _top
+    click plm "/plm" _top
+    click inventory "/inventory" _top
+    click subscriptions "/subscriptions" _top
+    click deployments "/deployments" _top
+    click procurement "/procurement" _top
+</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="block">
+    <h2 class="block-title">People, pay and governance</h2>
+    <p class="block-lead">
+      Salaries: HR works out each person's pay (deductions, bonuses), the accountant verifies the amounts,
+      and the CEO or the Super Admin gives permission to release them.
+    </p>
+    <div class="diagram-shell">
+      <div class="diagram-scroll">
+<pre class="mermaid">
+flowchart LR
+    hr["HR & Payroll"] -->|salary per person, for verification| accounting["Accounting & Finance"]
+    relations["Investor & Government Relations"] -->|investors and bodies handed over, for the money| accounting
+    hr -->|competence gaps| training["Training & Certification"]
+    hse["HSE"] -->|safety certificates| training
+    hse -->|sea-trial risk assessments| testing["Test & Validation"]
+    compliance["Compliance & Audit"] -->|policies| documents["Documents (DMS)"]
+    compliance -->|licenses and permits| contracts["Contracts & Tenders"]
+    classDef planned stroke-dasharray: 5 4
+    class training,hse,testing,compliance,documents,contracts planned
+    click hr "/hr" _top
+    click accounting "/accounting" _top
+    click relations "/relations" _top
+    click training "/training" _top
+    click hse "/hse" _top
+    click testing "/testing" _top
+    click compliance "/compliance" _top
+    click documents "/documents" _top
+    click contracts "/contracts" _top
+</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // The app's own theme choice (the same "theme" key the app's toggle
+  // writes), else the system's. This frame shares the app's origin.
+  var dark;
+  try {
+    var stored = localStorage.getItem('theme');
+    dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch (e) {
+    dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default',
+    securityLevel: 'loose',
+    flowchart: { htmlLabels: true, curve: 'basis' }
+  });
+</script>
+</body>
+</html>

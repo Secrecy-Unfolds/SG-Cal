@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ConfirmModal from "@/components/ConfirmModal";
 import CurrencySelect from "@/components/CurrencySelect";
 import type { InventoryItemRow } from "@/lib/inventory";
@@ -14,6 +14,9 @@ import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { formatAmount, moneyStep } from "@/lib/moneyPrecision";
+import { isEquipmentAccount } from "@/lib/fixedAssetsDisplay";
+import type { GlAccountRow } from "@/lib/gl/glDisplay";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -60,6 +63,9 @@ export default function InventoryItemModal({
   const [location, setLocation] = useState(item?.location ?? "");
   const [facilityId, setFacilityId] = useState(item?.facility_id ? String(item.facility_id) : "");
   const [notes, setNotes] = useState(item?.notes ?? "");
+  // 0.5.84 (A7): where a depreciating asset's cost sits in the books.
+  const [equipmentAccountId, setEquipmentAccountId] = useState<number | null>(item?.gl_account_id ?? null);
+  const [equipmentAccounts, setEquipmentAccounts] = useState<GlAccountRow[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -69,9 +75,22 @@ export default function InventoryItemModal({
   const selectedProject = projects.find((p) => p.id === teamProject.projectId) ?? null;
 
   const isDepreciating = assetType === "depreciating";
+  useEffect(() => {
+    if (!isDepreciating || equipmentAccounts) return;
+    let live = true;
+    fetch("/api/gl/accounts")
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (live && res.ok) setEquipmentAccounts((data.accounts as GlAccountRow[]).filter(isEquipmentAccount));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [isDepreciating, equipmentAccounts]);
   const liveDepreciatedValue =
     isDepreciating && purchaseCost !== "" && purchaseDate && usefulLifeMonths !== ""
-      ? computeDepreciatedValue(Number(purchaseCost), purchaseDate, Number(usefulLifeMonths))
+      ? computeDepreciatedValue(Number(purchaseCost), purchaseDate, Number(usefulLifeMonths), currency)
       : null;
 
   async function handleSubmit(e: React.FormEvent) {
@@ -101,6 +120,7 @@ export default function InventoryItemModal({
             ? null
             : Number(currentValue),
           usefulLifeMonths: isDepreciating && usefulLifeMonths !== "" ? Number(usefulLifeMonths) : null,
+          equipmentAccountId: isDepreciating ? equipmentAccountId : null,
           location,
           facilityId: facilityId === "" ? null : Number(facilityId),
           notes,
@@ -204,7 +224,7 @@ export default function InventoryItemModal({
             <label className="text-sm font-medium">Purchase cost</label>
             <input
               type="number"
-              step="0.01"
+              step={moneyStep(currency)}
               className={inputClass}
               value={purchaseCost}
               onChange={(e) => setPurchaseCost(e.target.value)}
@@ -242,7 +262,7 @@ export default function InventoryItemModal({
               <label className="text-sm font-medium">Current value</label>
               <input
                 type="number"
-                step="0.01"
+                step={moneyStep(currency)}
                 className={inputClass}
                 value={currentValue}
                 onChange={(e) => setCurrentValue(e.target.value)}
@@ -253,6 +273,36 @@ export default function InventoryItemModal({
 
         {isDepreciating && (
           <div className="space-y-1">
+            <label className="text-sm font-medium">Equipment account</label>
+            <select
+              className={inputClass}
+              value={equipmentAccountId ?? ""}
+              onChange={(e) => setEquipmentAccountId(Number(e.target.value) || null)}
+            >
+              <option value="" className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+                {equipmentAccounts ? "Choose where its cost sits in the books" : "Loading accounts…"}
+              </option>
+              {item?.gl_account_id && equipmentAccounts && !equipmentAccounts.some((a) => a.id === item.gl_account_id) && (
+                <option value={item.gl_account_id} className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+                  {item.gl_account_label ?? `Account #${item.gl_account_id}`}
+                </option>
+              )}
+              {(equipmentAccounts ?? []).map((a) => (
+                <option key={a.id} value={a.id} className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+                  {a.code} {a.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-black/50 dark:text-white/50">
+              {equipmentAccountId
+                ? "Its cost sits in this account, not in expenses, and reaches expenses through monthly depreciation."
+                : "Without one it isn't in the ledger's books: its purchase counts as an expense and nothing depreciates."}
+            </p>
+          </div>
+        )}
+
+        {isDepreciating && (
+          <div className="space-y-1">
             <label className="text-sm font-medium">Current value</label>
             <input
               type="text"
@@ -260,7 +310,7 @@ export default function InventoryItemModal({
               className={`${inputClass} opacity-60 cursor-not-allowed`}
               value={
                 liveDepreciatedValue !== null
-                  ? liveDepreciatedValue.toFixed(2)
+                  ? formatAmount(liveDepreciatedValue, currency)
                   : "Set purchase cost, date, and useful life to compute"
               }
             />

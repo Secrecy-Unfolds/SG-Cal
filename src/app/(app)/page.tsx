@@ -23,6 +23,13 @@ import SectionLabel from "@/components/hud/SectionLabel";
 import { HudFrame } from "@/components/hud/HudFrame";
 import StatTile from "@/components/hud/StatTile";
 import ErrorReportsPanel from "@/components/ErrorReportsPanel";
+import DashboardDirectoryPanel from "@/components/organization/DashboardDirectoryPanel";
+import { loadOrgSnapshot } from "@/lib/orgHierarchy";
+import { listDepartments } from "@/lib/org";
+import { listProjects, listTeams } from "@/lib/projects";
+import { canViewDashboard, dashboardViewer } from "@/lib/dashboardAccess";
+import { buildDashboardDirectory, isEmptyDirectory } from "@/lib/dashboardDirectory";
+import ApprovalsBanner from "@/components/approvals/ApprovalsBanner";
 
 type Tile = { icon: LucideIcon; value: string | number; label: string };
 
@@ -52,7 +59,7 @@ export default async function HomePage() {
   const todayKey = toMuscatDateInput(new Date());
   const sevenDaysOut = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  const [agenda, myLeaveRequests, myAttendanceToday, adminData, openErrorReports] = await Promise.all([
+  const [agenda, myLeaveRequests, myAttendanceToday, adminData, openErrorReports, orgData] = await Promise.all([
     listEventsForRecipient(new Date(), sevenDaysOut, uid, role),
     listLeaveRequestsForUser(uid),
     getAttendanceForDate(uid, todayKey),
@@ -70,7 +77,34 @@ export default async function HomePage() {
         ])
       : Promise.resolve(null),
     isSuperAdmin ? listOpenErrorReports(10) : Promise.resolve([]),
+    // 0.5.83: below Admin level, Organization (and its Dashboards tab) is
+    // closed, so "My dashboards" here is their way to their Director,
+    // Department, Project and Team dashboards (docs/erp-v6-roadmap.md,
+    // "Dashboards for leaders who aren't Admin-level", option b).
+    admin ? Promise.resolve(null) : Promise.all([loadOrgSnapshot(), listDepartments(), listProjects(), listTeams()]),
   ]);
+
+  // The same list Organization → Dashboards shows, by the same access rule
+  // (lib/dashboardAccess.ts), plus the CEO and Chief Officer overviews for
+  // anyone who may open one without holding it.
+  let myDashboards: { directory: ReturnType<typeof buildDashboardDirectory>; overviews: { href: string; label: string }[] } | null = null;
+  if (orgData) {
+    const [snapshot, departments, projects, teams] = orgData;
+    const viewer = dashboardViewer(session);
+    const directory = buildDashboardDirectory(snapshot, viewer, {
+      departments,
+      projects: projects.map((p) => ({ id: p.id, name: p.name, department_id: p.department_id })),
+      teams: teams.map((t) => ({ id: t.id, name: t.name, project_id: t.project_id })),
+    });
+    const overviews = [
+      ...(canViewDashboard(snapshot, viewer, { kind: "ceo" }) ? [{ href: "/ceo", label: "CEO overview" }] : []),
+      ...CHIEF_OFFICERS.filter((c) => canViewDashboard(snapshot, viewer, { kind: "chief_officer", position: c.title })).map((c) => ({
+        href: `/chief-officers/${c.slug}`,
+        label: c.title,
+      })),
+    ];
+    if (!isEmptyDirectory(directory) || overviews.length > 0) myDashboards = { directory, overviews };
+  }
 
   const myPendingLeave = myLeaveRequests.filter((r) => r.status === "pending").length;
   const attendanceLabel = !myAttendanceToday ? "Not in yet" : !myAttendanceToday.check_out_at ? "Checked in" : "Checked out";
@@ -176,6 +210,29 @@ export default async function HomePage() {
           <StatTile key={i} icon={tile.icon} value={tile.value} label={tile.label} />
         ))}
       </div>
+
+      {/* 0.5.88 (F6): what's waiting for this person's approval. */}
+      <ApprovalsBanner session={session} />
+
+      {myDashboards && (
+        <div className="mb-8">
+          <SectionLabel className="mb-2">My dashboards</SectionLabel>
+          {myDashboards.overviews.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              {myDashboards.overviews.map((o) => (
+                <Link
+                  key={o.href}
+                  href={o.href}
+                  className="px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 text-sm text-accent dark:text-blue-300 hover:bg-black/[0.03] dark:hover:bg-white/5"
+                >
+                  {o.label}
+                </Link>
+              ))}
+            </div>
+          )}
+          {!isEmptyDirectory(myDashboards.directory) && <DashboardDirectoryPanel directory={myDashboards.directory} />}
+        </div>
+      )}
 
       <SectionLabel className="mb-2">Upcoming</SectionLabel>
       <HudFrame

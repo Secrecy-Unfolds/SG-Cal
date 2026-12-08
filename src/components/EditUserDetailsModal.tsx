@@ -9,6 +9,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import ModalShell from "@/components/ModalShell";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { shrinkImageFile } from "@/lib/shrinkImage";
 
 export default function EditUserDetailsModal({
   user,
@@ -39,8 +40,13 @@ export default function EditUserDetailsModal({
     setPictureError(null);
     setUploadingPicture(true);
     try {
+      // Made small in the browser first — longest side 512 px, JPEG — the
+      // same as the Profile page (0.5.38, lib/shrinkImage.ts). If the browser
+      // can't read it, the original goes up as before; the route's own checks
+      // still apply. "Uploading…" covers this step too.
+      const upload = await shrinkImageFile(file);
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", upload);
       const res = await fetch(`/api/users/${user.id}/picture`, { method: "POST", body: formData });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

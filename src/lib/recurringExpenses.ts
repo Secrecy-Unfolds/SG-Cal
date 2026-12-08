@@ -1,4 +1,5 @@
 import { query, withTransaction } from "@/lib/db";
+import { postGlChanges } from "@/lib/gl/postings";
 import type { RecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { toMuscatDateInput } from "@/lib/time";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
@@ -13,6 +14,11 @@ export type RecurringExpenseRow = {
   frequency: RecurringExpenseFrequency;
   next_run_date: string; // "YYYY-MM-DD"
   active: boolean;
+  // 0.5.45: the ledger account each posted transaction gets.
+  gl_account_id: number | null;
+  // 0.5.65: the bank or cash account each posted transaction gets; null =
+  // Bank — main.
+  financial_account_id: number | null;
   project_id: number | null;
   project_name: string | null;
   team_id: number | null;
@@ -24,7 +30,7 @@ export type RecurringExpenseRow = {
 };
 
 const RECURRING_SELECT = `
-  SELECT r.id, r.description, r.category, r.amount, r.currency, r.frequency, r.next_run_date, r.active,
+  SELECT r.id, r.description, r.category, r.amount, r.currency, r.frequency, r.next_run_date, r.active, r.gl_account_id, r.financial_account_id,
          r.project_id, pr.name AS project_name, r.team_id, tm.name AS team_name,
          r.created_by, u.username AS created_by_username, r.created_at, r.updated_at
   FROM recurring_expenses r
@@ -78,10 +84,12 @@ export async function createRecurringExpense(input: {
   // wired to these yet (deliberately deferred to a later phase).
   projectId?: number | null;
   teamId?: number | null;
+  glAccountId?: number | null;
+  financialAccountId?: number | null;
 }): Promise<RecurringExpenseRow> {
   const res = await query<{ id: number }>(
-    `INSERT INTO recurring_expenses (description, category, amount, currency, frequency, next_run_date, created_by, project_id, team_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    `INSERT INTO recurring_expenses (description, category, amount, currency, frequency, next_run_date, created_by, project_id, team_id, gl_account_id, financial_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
     [
       input.description,
       input.category,
@@ -92,6 +100,8 @@ export async function createRecurringExpense(input: {
       input.createdBy,
       input.projectId ?? null,
       input.teamId ?? null,
+      input.glAccountId ?? null,
+      input.financialAccountId ?? null,
     ]
   );
   const created = await getRecurringExpenseById(res.rows[0].id);
@@ -109,13 +119,27 @@ export async function updateRecurringExpense(
     frequency: RecurringExpenseFrequency;
     nextRunDate: string;
     active: boolean;
+    glAccountId: number | null;
+    financialAccountId: number | null;
   }
 ): Promise<RecurringExpenseRow | null> {
   await query(
     `UPDATE recurring_expenses
-     SET description = $1, category = $2, amount = $3, currency = $4, frequency = $5, next_run_date = $6, active = $7, updated_at = now()
+     SET description = $1, category = $2, amount = $3, currency = $4, frequency = $5, next_run_date = $6, active = $7,
+         gl_account_id = $9, financial_account_id = $10, updated_at = now()
      WHERE id = $8`,
-    [input.description, input.category, input.amount, input.currency, input.frequency, input.nextRunDate, input.active, id]
+    [
+      input.description,
+      input.category,
+      input.amount,
+      input.currency,
+      input.frequency,
+      input.nextRunDate,
+      input.active,
+      id,
+      input.glAccountId,
+      input.financialAccountId,
+    ]
   );
   return getRecurringExpenseById(id);
 }
@@ -158,26 +182,32 @@ export async function processRecurringExpenses(): Promise<{ posted: number }> {
   // "posted, but the advance failed → posted again next sweep". Posts the
   // row's values as they stand at the claim (RETURNING), not the earlier read.
   let posted = 0;
+  const postedIds: number[] = [];
   for (const r of due.rows) {
     const claimed = await withTransaction(async (client) => {
-      const claim = await client.query<Pick<RecurringExpenseRow, "description" | "amount" | "currency" | "category">>(
+      const claim = await client.query<Pick<RecurringExpenseRow, "description" | "amount" | "currency" | "category" | "gl_account_id" | "financial_account_id">>(
         `UPDATE recurring_expenses
          SET next_run_date = next_run_date + ($1)::interval, updated_at = now()
          WHERE id = $2 AND active = true AND next_run_date = $3
-         RETURNING description, amount, currency, category`,
+         RETURNING description, amount, currency, category, gl_account_id, financial_account_id`,
         [FREQUENCY_INTERVAL[r.frequency], r.id, r.next_run_date]
       );
       const cur = claim.rows[0];
-      if (!cur) return false;
-      await client.query(
-        `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, recurring_expense_id, status)
-         VALUES ($1, $2, $3, $4, 'expense', $5, $6, 'approved')`,
-        [r.next_run_date, cur.description, cur.amount, cur.currency, cur.category, r.id]
+      if (!cur) return null;
+      const tx = await client.query<{ id: number }>(
+        `INSERT INTO accounting_transactions (date, description, amount, currency, type, category, recurring_expense_id, status, gl_account_id, financial_account_id)
+         VALUES ($1, $2, $3, $4, 'expense', $5, $6, 'approved', $7, $8) RETURNING id`,
+        [r.next_run_date, cur.description, cur.amount, cur.currency, cur.category, r.id, cur.gl_account_id, cur.financial_account_id]
       );
-      return true;
+      return tx.rows[0].id;
     });
-    if (claimed) posted++;
+    if (claimed !== null) {
+      posted++;
+      postedIds.push(claimed);
+    }
   }
 
+  // Each posted occurrence goes to the journal too (lib/gl/postings.ts).
+  await postGlChanges(postedIds.map((id) => ({ type: "transaction", id })));
   return { posted };
 }

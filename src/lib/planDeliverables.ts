@@ -1,6 +1,5 @@
 import { query } from "@/lib/db";
 import type { PoolClient } from "pg";
-import { del } from "@vercel/blob";
 
 // Single source of truth for the client-safe pieces lives in
 // planDeliverablesDisplay.ts (no server-only imports) — see its own
@@ -14,6 +13,7 @@ export type {
 export { isDeliverableKind, isDeliverableDefFilled, isDeliverableGateSatisfied } from "@/lib/planDeliverablesDisplay";
 
 import { isDeliverableKind, type DeliverableKind } from "@/lib/planDeliverablesDisplay";
+import { deleteStoredFile } from "@/lib/privateBlob";
 
 // Since 0.4.74 a deliverable belongs to a calendar item (event) — a
 // Strategy step's or a plain Calendar task's alike. The table is still
@@ -65,7 +65,7 @@ export async function deleteDeliverableDef(id: number): Promise<void> {
     [id]
   );
   await query(`DELETE FROM step_deliverable_defs WHERE id = $1`, [id]);
-  await Promise.all(filesRes.rows.map((f) => del(f.blob_url).catch(() => {})));
+  await Promise.all(filesRes.rows.map((f) => deleteStoredFile(f.blob_url)));
 }
 
 // Which event a def belongs to and what kind it is (null: no such def).
@@ -130,6 +130,14 @@ export async function addDeliverableFileVersion(input: {
 // The JSON array of one event's deliverable defs (with their file versions,
 // newest first), for a SELECT — `eventIdSql` is the outer query's column
 // holding the event id (e.g. "s.event_id", "e.id").
+//
+// Never the storage address (0.5.37): this JSON reaches the browser with
+// every step and calendar item (plan pages, the calendar's item view), and a
+// Blob address opens for anyone holding it. `blob_url` is always "" here;
+// files open through /api/files/deliverable/<id>, which checks permission
+// each time (lib/fileAccess.ts). Server code that needs the real addresses
+// (deleting the files) reads them from the table directly —
+// deliverableBlobUrlsForEvents() above.
 export function deliverableDefsJson(eventIdSql: string): string {
   return `COALESCE(
            (SELECT json_agg(json_build_object(
@@ -140,7 +148,7 @@ export function deliverableDefsJson(eventIdSql: string): string {
                'files', COALESCE(
                  (SELECT json_agg(json_build_object(
                      'id', f.id, 'deliverable_def_id', f.deliverable_def_id, 'version_number', f.version_number,
-                     'blob_url', f.blob_url, 'file_name', f.file_name, 'mime_type', f.mime_type,
+                     'blob_url', '', 'file_name', f.file_name, 'mime_type', f.mime_type,
                      'size_bytes', f.size_bytes, 'uploaded_by', f.uploaded_by,
                      'uploaded_by_username', uu.username, 'uploaded_at', f.uploaded_at
                    ) ORDER BY f.version_number DESC)

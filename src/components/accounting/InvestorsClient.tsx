@@ -18,17 +18,25 @@ import { formatMoney } from "@/lib/procurementDisplay";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import { AnimatePresence } from "motion/react";
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 export default function InvestorsClient({
   initial,
   investments,
   payouts,
+  bankAccounts,
   isAdmin,
+  isSuperAdmin = false,
 }: {
   initial: PaginatedResult<InvestorRow>;
   investments: InvestmentRow[];
   payouts: InvestmentPayoutRow[];
+  // 0.5.64: the bank and cash accounts its forms offer.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
+  // 0.5.91 (A3): only the Super Admin records a payout directly; others use
+  // a payment run.
+  isSuperAdmin?: boolean;
 }) {
   const router = useAppRouter();
   const [showCreateInvestor, setShowCreateInvestor] = useState(false);
@@ -51,8 +59,10 @@ export default function InvestorsClient({
         setError(data.error ?? "Failed to delete investor");
         return;
       }
+      // 0.5.100: kept in Investor & Government Relations, off this list.
+      const data = await res.json().catch(() => ({}));
       setDeletingInvestor(null);
-      router.refresh("Investor deleted", "neutral");
+      router.refresh(data.removed ? "Investor removed from Accounting" : "Investor deleted", "neutral");
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -244,13 +254,15 @@ export default function InvestorsClient({
                                     </option>
                                   ))}
                                 </select>
-                                <button
-                                  type="button"
-                                  onClick={() => setPayoutFor(inv)}
-                                  className="text-xs text-accent hover:underline"
-                                >
-                                  + Payout
-                                </button>
+                                {isSuperAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPayoutFor(inv)}
+                                    className="text-xs text-accent hover:underline"
+                                  >
+                                    + Payout
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setDeletingInvestment(inv)}
@@ -307,6 +319,7 @@ export default function InvestorsClient({
         {isAdmin && investingFor && (
           <InvestmentFormModal
             investor={investingFor}
+            bankAccounts={bankAccounts}
             onClose={() => setInvestingFor(null)}
             onSaved={() => {
               setInvestingFor(null);
@@ -319,6 +332,7 @@ export default function InvestorsClient({
         {isAdmin && payoutFor && (
           <PayoutFormModal
             investment={payoutFor}
+            bankAccounts={bankAccounts}
             onClose={() => setPayoutFor(null)}
             onSaved={() => {
               setPayoutFor(null);
@@ -331,7 +345,7 @@ export default function InvestorsClient({
         {deletingInvestor && (
           <ConfirmModal
             title="Delete investor"
-            message={`Delete "${deletingInvestor.name}"? This also removes their investments and payouts (the capital ledger entries stay).`}
+            message={`Delete "${deletingInvestor.name}"? Only an investor with no investments can be deleted.`}
             confirmLabel="Delete"
             loading={working}
             error={error}
@@ -344,7 +358,7 @@ export default function InvestorsClient({
         {deletingInvestment && (
           <ConfirmModal
             title="Delete investment"
-            message="Delete this investment? The capital ledger entry it posted stays."
+            message="Delete this investment? Only one with no payouts, and not in an open payment run, can be deleted. The capital ledger entry it posted stays."
             confirmLabel="Delete"
             loading={working}
             error={error}

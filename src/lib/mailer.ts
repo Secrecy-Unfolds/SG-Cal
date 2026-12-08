@@ -105,10 +105,40 @@ async function sendOne(to: string, subject: string, html: string, attachment?: E
   }
 }
 
+// Off production, only the Super Admin gets email (0.5.21, the user: "no
+// emails from dev except to the super admin"). `next dev` reads the live
+// relay settings from .env and the dev database holds real staff addresses,
+// so without this a local test (an import, a reminder, a form) emails real
+// people. EMAIL_TEST_MODE above only narrows the "everyone" broadcasts;
+// this covers every email. Production (NODE_ENV=production, as on Vercel)
+// is unchanged. Pure, for tests.
+export function devRecipients(
+  to: string[],
+  superAdminEmails: string[],
+  nodeEnv: string | undefined
+): { send: string[]; heldBack: string[] } {
+  if (nodeEnv === "production") return { send: to, heldBack: [] };
+  const allowed = new Set(superAdminEmails.map((e) => e.trim().toLowerCase()));
+  return {
+    send: to.filter((addr) => allowed.has(addr.trim().toLowerCase())),
+    heldBack: to.filter((addr) => !allowed.has(addr.trim().toLowerCase())),
+  };
+}
+
 export async function sendMail(opts: { to: string[]; subject: string; html: string; attachment?: EmailAttachment }) {
   if (opts.to.length === 0) return;
+  let to = opts.to;
+  if (process.env.NODE_ENV !== "production") {
+    const supers = await query<{ email: string }>(`SELECT email FROM users WHERE role = 'super_admin'`);
+    const { send, heldBack } = devRecipients(opts.to, supers.rows.map((r) => r.email), process.env.NODE_ENV);
+    if (heldBack.length > 0) {
+      console.info(`[mail] not production: held back "${opts.subject}" from ${heldBack.length} non-Super-Admin address(es)`);
+    }
+    to = send;
+    if (to.length === 0) return;
+  }
   // The relay's "to" field is a single address, so fire one request per recipient.
-  await Promise.all(opts.to.map((addr) => sendOne(addr, opts.subject, opts.html, opts.attachment)));
+  await Promise.all(to.map((addr) => sendOne(addr, opts.subject, opts.html, opts.attachment)));
 }
 
 // For interactive routes (create/update/delete an event): the Apps Script

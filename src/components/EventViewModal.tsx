@@ -30,6 +30,7 @@ import { FormError } from "@/components/FormError";
 import MinutesOfMeetingForm from "@/components/plans/MinutesOfMeetingForm";
 import DeliverableUploadWidget from "@/components/plans/DeliverableUploadWidget";
 import { HudLoader } from "@/components/hud/Spinner";
+import { fileHref } from "@/lib/storedFiles";
 
 export default function EventViewModal({
   event,
@@ -253,7 +254,7 @@ export default function EventViewModal({
                 {def.kind === "text" ? (
                   <span className="text-black/50 dark:text-white/50 truncate">{def.text_value?.trim() || "Not filled yet"}</span>
                 ) : def.files[0] ? (
-                  <a href={def.files[0].blob_url} target="_blank" rel="noreferrer" className="text-accent dark:text-blue-300 hover:underline truncate">
+                  <a href={fileHref("deliverable", def.files[0].id)} target="_blank" rel="noreferrer" className="text-accent dark:text-blue-300 hover:underline truncate">
                     {def.files[0].file_name}
                   </a>
                 ) : (

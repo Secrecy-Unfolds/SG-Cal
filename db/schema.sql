@@ -17,6 +17,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 -- page (src/middleware.ts) — see src/lib/session.ts's `mcp` claim.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS picture_url TEXT;
+-- 0.5.37: every login token carries the version it was signed with;
+-- getSession() (lib/auth.ts) refuses a token whose version is out of date. A
+-- password change or a Super Admin reset raises it, signing out the
+-- account's other open sessions at once instead of at the next midnight.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS events (
   id SERIAL PRIMARY KEY,
@@ -76,9 +81,9 @@ CREATE TABLE IF NOT EXISTS procurement_products (
   quantity_needed INTEGER NOT NULL DEFAULT 1,
   quantity_unit TEXT NOT NULL DEFAULT 'pcs',
   customs_notes TEXT NOT NULL DEFAULT '',
-  unit_price NUMERIC(12, 2),
-  shipping_cost NUMERIC(12, 2),
-  customs_cost NUMERIC(12, 2),
+  unit_price NUMERIC(13, 3),
+  shipping_cost NUMERIC(13, 3),
+  customs_cost NUMERIC(13, 3),
   currency TEXT NOT NULL DEFAULT 'OMR',
   purchase_date_expected DATE,
   expected_arrival DATE,
@@ -104,9 +109,9 @@ DO $$ BEGIN
   END IF;
 END $$;
 ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS customs_notes TEXT NOT NULL DEFAULT '';
-ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS unit_price NUMERIC(12, 2);
-ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS shipping_cost NUMERIC(12, 2);
-ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS customs_cost NUMERIC(12, 2);
+ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS unit_price NUMERIC(13, 3);
+ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS shipping_cost NUMERIC(13, 3);
+ALTER TABLE procurement_products ADD COLUMN IF NOT EXISTS customs_cost NUMERIC(13, 3);
 -- v2.1: per-product opt-out from the product/vendor-change emails every
 -- Admin-level account otherwise gets on every create/update/delete —
 -- narrowly scoped to Procurement Planning's own CRUD notifications, not
@@ -205,7 +210,7 @@ CREATE TABLE IF NOT EXISTS employee_details (
   position TEXT NOT NULL DEFAULT '',
   department TEXT NOT NULL DEFAULT '',
   join_date DATE,
-  salary NUMERIC(12, 2),
+  salary NUMERIC(13, 3),
   salary_currency TEXT NOT NULL DEFAULT 'OMR',
   emergency_contact_name TEXT NOT NULL DEFAULT '',
   emergency_contact_phone TEXT NOT NULL DEFAULT '',
@@ -447,7 +452,7 @@ CREATE TABLE IF NOT EXISTS projects (
     CHECK (status IN ('planning', 'active', 'on_hold', 'completed', 'cancelled')),
   start_date DATE,
   target_end_date DATE,
-  budget NUMERIC(14, 2),
+  budget NUMERIC(15, 3),
   currency TEXT NOT NULL DEFAULT 'OMR',
   department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE RESTRICT,
   project_head_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -521,9 +526,9 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   vendor_name TEXT NOT NULL,
   quantity INTEGER NOT NULL DEFAULT 1,
   quantity_unit TEXT NOT NULL DEFAULT 'pcs',
-  unit_price NUMERIC(12, 2),
-  shipping_cost NUMERIC(12, 2),
-  customs_cost NUMERIC(12, 2),
+  unit_price NUMERIC(13, 3),
+  shipping_cost NUMERIC(13, 3),
+  customs_cost NUMERIC(13, 3),
   currency TEXT NOT NULL DEFAULT 'OMR',
   pricing TEXT NOT NULL DEFAULT '',
   payment_terms TEXT NOT NULL DEFAULT '',
@@ -612,7 +617,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoices (
   purchase_order_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
   invoice_number TEXT NOT NULL DEFAULT '',
   invoice_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   due_date DATE,
   transaction_id INTEGER REFERENCES accounting_transactions(id) ON DELETE SET NULL,
@@ -627,8 +632,8 @@ CREATE INDEX IF NOT EXISTS vendor_invoices_po_idx ON vendor_invoices (purchase_o
 -- (invoice.amount - sum of its payments), never stored.
 CREATE TABLE IF NOT EXISTS vendor_payments (
   id SERIAL PRIMARY KEY,
-  vendor_invoice_id INTEGER NOT NULL REFERENCES vendor_invoices(id) ON DELETE CASCADE,
-  amount NUMERIC(12, 2) NOT NULL,
+  vendor_invoice_id INTEGER NOT NULL REFERENCES vendor_invoices(id) ON DELETE RESTRICT,
+  amount NUMERIC(13, 3) NOT NULL,
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   method TEXT NOT NULL DEFAULT '',
   reference TEXT NOT NULL DEFAULT '',
@@ -653,10 +658,10 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   asset_type TEXT NOT NULL DEFAULT 'consumable', -- fixed | depreciating | consumable
   quantity INTEGER NOT NULL DEFAULT 1,
   quantity_unit TEXT NOT NULL DEFAULT 'pcs',
-  purchase_cost NUMERIC(12, 2),
+  purchase_cost NUMERIC(13, 3),
   currency TEXT NOT NULL DEFAULT 'OMR',
   purchase_date DATE,
-  current_value NUMERIC(12, 2),
+  current_value NUMERIC(13, 3),
   location TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   purchase_order_id INTEGER REFERENCES purchase_orders(id) ON DELETE SET NULL,
@@ -690,7 +695,7 @@ CREATE TABLE IF NOT EXISTS accounting_transactions (
   id SERIAL PRIMARY KEY,
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   description TEXT NOT NULL DEFAULT '',
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   type TEXT NOT NULL, -- income | expense
   category TEXT NOT NULL DEFAULT '',
@@ -738,7 +743,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 CREATE TABLE IF NOT EXISTS capital_entries (
   id SERIAL PRIMARY KEY,
   source TEXT NOT NULL, -- owner | loan | investor | government | grant | other
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   description TEXT NOT NULL DEFAULT '',
@@ -765,9 +770,9 @@ CREATE TABLE IF NOT EXISTS investors (
 -- its lifecycle is exited (bought back/sold) or written_off (worthless).
 CREATE TABLE IF NOT EXISTS investments (
   id SERIAL PRIMARY KEY,
-  investor_id INTEGER NOT NULL REFERENCES investors(id) ON DELETE CASCADE,
+  investor_id INTEGER NOT NULL REFERENCES investors(id) ON DELETE RESTRICT,
   investment_type TEXT NOT NULL DEFAULT 'loan', -- equity | loan
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   terms TEXT NOT NULL DEFAULT '',
@@ -781,8 +786,8 @@ CREATE TABLE IF NOT EXISTS investments (
 -- money flowing back to the investor, logged the same way per investment.
 CREATE TABLE IF NOT EXISTS investment_payouts (
   id SERIAL PRIMARY KEY,
-  investment_id INTEGER NOT NULL REFERENCES investments(id) ON DELETE CASCADE,
-  amount NUMERIC(12, 2) NOT NULL,
+  investment_id INTEGER NOT NULL REFERENCES investments(id) ON DELETE RESTRICT,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -806,8 +811,8 @@ CREATE TABLE IF NOT EXISTS government_supporters (
 -- (see docs/erp-v2-roadmap.md) — the whole premise is nothing's owed back.
 CREATE TABLE IF NOT EXISTS government_support (
   id SERIAL PRIMARY KEY,
-  supporter_id INTEGER NOT NULL REFERENCES government_supporters(id) ON DELETE CASCADE,
-  amount NUMERIC(12, 2) NOT NULL,
+  supporter_id INTEGER NOT NULL REFERENCES government_supporters(id) ON DELETE RESTRICT,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   expectations TEXT,
@@ -831,7 +836,7 @@ CREATE TABLE IF NOT EXISTS capital_budgets (
   period_start DATE NOT NULL,
   period_end DATE NOT NULL,
   product_id INTEGER REFERENCES procurement_products(id) ON DELETE SET NULL,
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -861,7 +866,7 @@ CREATE TABLE IF NOT EXISTS expense_budgets (
   category TEXT NOT NULL DEFAULT '',
   period_start DATE NOT NULL,
   period_end DATE NOT NULL,
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -877,7 +882,7 @@ CREATE TABLE IF NOT EXISTS recurring_expenses (
   id SERIAL PRIMARY KEY,
   description TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT '',
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   frequency TEXT NOT NULL DEFAULT 'monthly', -- weekly | monthly | quarterly | yearly
   next_run_date DATE NOT NULL,
@@ -926,7 +931,7 @@ CREATE TABLE IF NOT EXISTS recurring_income (
   id SERIAL PRIMARY KEY,
   description TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT '',
-  amount NUMERIC(12, 2) NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL,
   currency TEXT NOT NULL DEFAULT 'OMR',
   frequency TEXT NOT NULL DEFAULT 'monthly', -- weekly | monthly | quarterly | yearly
   next_run_date DATE NOT NULL,
@@ -951,7 +956,7 @@ ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS attachment_url TEXT
 -- rather than recomputed on every read, same "snapshot, not live" intent.
 ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS taxable BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5, 2);
-ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS vat_amount NUMERIC(12, 2);
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS vat_amount NUMERIC(13, 3);
 
 -- Period closing — confirmed: an arbitrary period_start/period_end (not a
 -- fixed calendar-month/quarter concept), same period-as-date-range shape
@@ -999,7 +1004,7 @@ CREATE TABLE IF NOT EXISTS customers (
 -- the app's "compute live, don't store derived state" convention.
 CREATE TABLE IF NOT EXISTS issued_invoices (
   id SERIAL PRIMARY KEY,
-  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   invoice_number TEXT NOT NULL DEFAULT '',
   currency TEXT NOT NULL DEFAULT 'OMR',
   date DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -1026,8 +1031,8 @@ CREATE TABLE IF NOT EXISTS invoice_line_items (
   invoice_id INTEGER NOT NULL REFERENCES issued_invoices(id) ON DELETE CASCADE,
   description TEXT NOT NULL DEFAULT '',
   quantity NUMERIC(12, 2) NOT NULL DEFAULT 1,
-  unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
-  line_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  unit_price NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  line_amount NUMERIC(13, 3) NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS invoice_line_items_invoice_idx ON invoice_line_items (invoice_id);
@@ -1402,6 +1407,62 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_log_entity_idx ON audit_log (entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS audit_log_changed_at_idx ON audit_log (changed_at);
+-- 0.5.38: when a job or pay change took (or takes) effect, as HR entered it
+-- on the employee form ("Effective from"); changed_at stays the date it was
+-- saved. Only set on employee_details rows for job title, position,
+-- department and salary; null everywhere else and on older rows. Read by the
+-- Employee profile's career and salary history (lib/reports/profileExtras.ts).
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS effective_date DATE;
+
+-- Who opened or exported sensitive data (0.5.36; docs/erp-v6-roadmap.md
+-- "Access log for sensitive data"). audit_log records edits; this records
+-- reads: a file opened through /api/files (and refused attempts on a file
+-- that exists), and every report download. Written by
+-- lib/dataAccessLog.ts, seen on the Super Admin's Data access page, kept
+-- 2 years (the daily cron deletes older rows). No IP addresses, by design.
+--   kind       'file' | 'report'
+--   subject    the file kind (employee-document, vendor-document,
+--              transaction-receipt, deliverable) or the report key
+--   record_id  the file's row id (files only)
+--   allowed    false = a refused attempt (files only)
+--   details    JSON: format, filters, row count, attachments, file name
+CREATE TABLE IF NOT EXISTS data_access_log (
+  id SERIAL PRIMARY KEY,
+  accessed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL CHECK (kind IN ('file', 'report')),
+  subject TEXT NOT NULL,
+  record_id INTEGER,
+  allowed BOOLEAN NOT NULL DEFAULT true,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS data_access_log_accessed_at_idx ON data_access_log (accessed_at);
+
+-- Failed sign-ins, counted per address ("ip:<address>") and per account
+-- ("user:<username>") over 15 minutes (0.5.37; lib/loginRateLimit.ts), so the
+-- login lockout holds across every server copy. A successful sign-in clears
+-- its rows; the daily cron removes rows whose window ended a day ago.
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One-time codes that unlock a Super Admin account locked by wrong passwords
+-- (0.5.39; lib/loginUnlock.ts). Emailed to that account; stored only as a
+-- keyed hash; 10 minutes, single use, at most 5 tries per code.
+CREATE TABLE IF NOT EXISTS login_unlock_codes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_unlock_codes_user_idx ON login_unlock_codes (user_id, created_at);
+CREATE INDEX IF NOT EXISTS data_access_log_user_idx ON data_access_log (user_id);
 
 -- v4: per-record Team/Project narrowing (docs/erp-v4-roadmap.md's
 -- "Visibility & access control" — confirmed 2026-09-30). Both nullable —
@@ -1569,9 +1630,12 @@ END $$;
 -- (customers, issued_invoices); a sales order is what turns into an invoice.
 -- Draft -> confirmed -> invoiced, or cancelled from draft/confirmed. Invoicing
 -- posts a real issued invoice through createInvoice() and links it back here.
+-- (0.5.100: 'relations' added here too. This file is re-run whole, so this
+-- line must accept every module there is, or a re-run refuses the rows the
+-- 0.5.100 block seeds.)
 ALTER TABLE department_modules DROP CONSTRAINT IF EXISTS department_modules_module_key_check;
 ALTER TABLE department_modules ADD CONSTRAINT department_modules_module_key_check
-  CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales'));
+  CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales', 'relations'));
 
 CREATE TABLE IF NOT EXISTS sales_orders (
   id SERIAL PRIMARY KEY,
@@ -1595,8 +1659,8 @@ CREATE TABLE IF NOT EXISTS sales_order_items (
   order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
   description TEXT NOT NULL DEFAULT '',
   quantity NUMERIC(12, 2) NOT NULL DEFAULT 1,
-  unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
-  line_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  unit_price NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  line_amount NUMERIC(13, 3) NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sales_order_items_order_idx ON sales_order_items (order_id);
@@ -2074,3 +2138,1255 @@ END $$;
 -- not to when the manager got round to approving it. No backfill: there's
 -- no record of when existing items entered review.
 ALTER TABLE events ADD COLUMN IF NOT EXISTS review_requested_at TIMESTAMPTZ;
+
+-- 0.5.14 (docs/erp-v6-roadmap.md, "Imports"): one row per CSV import that
+-- was saved, written in the same transaction as the import itself, so it
+-- exists only if the rows went in. Scoped 2026-11-22: "same as the form, but
+-- there should be a record who did it". Shown on the /imports page (Admin
+-- sees all; everyone else their own).
+CREATE TABLE IF NOT EXISTS import_runs (
+  id SERIAL PRIMARY KEY,
+  import_type TEXT NOT NULL,
+  file_name TEXT NOT NULL DEFAULT '',
+  update_existing BOOLEAN NOT NULL DEFAULT false,
+  row_count INTEGER NOT NULL,
+  added_count INTEGER NOT NULL,
+  updated_count INTEGER NOT NULL,
+  imported_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  imported_by_username TEXT NOT NULL,
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS import_runs_imported_at_idx ON import_runs (imported_at DESC);
+
+-- 0.5.43 (docs/erp-v6-roadmap.md, "F4 build plan: the double-entry
+-- ledger", slice 1): the general ledger. Scoped 2026-11-28: accrual basis,
+-- the SeaGuard starter chart, convert all history (slice 3), Super Admin
+-- only edits the chart and posts manual journals until F1.
+--
+-- gl_accounts: the chart of accounts. A group (is_group) is a heading that
+-- takes no postings. system_key names the accounts the automatic postings
+-- look up by role (lib/gl/glDisplay.ts's GL_SYSTEM_KEYS). An account that has
+-- postings is never deleted, only made inactive.
+CREATE TABLE IF NOT EXISTS gl_accounts (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  account_type TEXT NOT NULL CHECK (account_type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+  parent_id INTEGER REFERENCES gl_accounts(id) ON DELETE RESTRICT,
+  is_group BOOLEAN NOT NULL DEFAULT false,
+  system_key TEXT UNIQUE,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One journal entry; its lines are in gl_journal_lines. source_type /
+-- source_id / source_event say what posted it (manual, a ledger transaction,
+-- an invoice being sent or paid ...; slice 2). A reversal is its own entry
+-- pointing at the one it reverses; an entry is reversed at most once.
+-- created_by is a plain id plus a username snapshot, not a foreign key: a
+-- deleted user must not try to rewrite posted entries (see the triggers).
+CREATE TABLE IF NOT EXISTS gl_journal_entries (
+  id SERIAL PRIMARY KEY,
+  entry_date DATE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  source_type TEXT NOT NULL DEFAULT 'manual',
+  source_id INTEGER,
+  source_event TEXT NOT NULL DEFAULT '',
+  reverses_entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT,
+  created_by INTEGER,
+  created_by_username TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gl_journal_entries_date_idx ON gl_journal_entries (entry_date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS gl_journal_entries_source_idx ON gl_journal_entries (source_type, source_id);
+CREATE UNIQUE INDEX IF NOT EXISTS gl_journal_entries_reversed_once_idx
+  ON gl_journal_entries (reverses_entry_id) WHERE reverses_entry_id IS NOT NULL;
+
+-- One line. Every line of an entry is in one currency: debit / credit are
+-- in that currency, debit_base / credit_base in the base currency (rial, 3
+-- decimals) at rate_to_base. Exactly one side is non-zero. The cost-center
+-- tags (A8) are plain ids, not foreign keys, for the same reason as
+-- created_by: deleting a Department, Project or Team must not rewrite
+-- posted lines.
+CREATE TABLE IF NOT EXISTS gl_journal_lines (
+  id SERIAL PRIMARY KEY,
+  entry_id INTEGER NOT NULL REFERENCES gl_journal_entries(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  account_id INTEGER NOT NULL REFERENCES gl_accounts(id) ON DELETE RESTRICT,
+  description TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL,
+  debit NUMERIC(15, 3) NOT NULL DEFAULT 0 CHECK (debit >= 0),
+  credit NUMERIC(15, 3) NOT NULL DEFAULT 0 CHECK (credit >= 0),
+  rate_to_base NUMERIC(18, 6) NOT NULL CHECK (rate_to_base > 0),
+  debit_base NUMERIC(16, 3) NOT NULL DEFAULT 0 CHECK (debit_base >= 0),
+  credit_base NUMERIC(16, 3) NOT NULL DEFAULT 0 CHECK (credit_base >= 0),
+  department_id INTEGER,
+  project_id INTEGER,
+  team_id INTEGER,
+  CHECK ((debit > 0) <> (credit > 0)),
+  UNIQUE (entry_id, line_no)
+);
+CREATE INDEX IF NOT EXISTS gl_journal_lines_account_idx ON gl_journal_lines (account_id);
+
+-- Enforced by the database, not only the app: when a transaction that wrote
+-- an entry or its lines commits, every entry it touched has at least two
+-- lines and balances in the base currency. Deferred, so the entry and its
+-- lines can be inserted one after the other.
+CREATE OR REPLACE FUNCTION gl_assert_entry_balanced(eid INTEGER) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  n INTEGER;
+  dr NUMERIC;
+  cr NUMERIC;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM gl_journal_entries WHERE id = eid) THEN
+    RETURN;
+  END IF;
+  SELECT COUNT(*), COALESCE(SUM(debit_base), 0), COALESCE(SUM(credit_base), 0)
+    INTO n, dr, cr FROM gl_journal_lines WHERE entry_id = eid;
+  IF n < 2 THEN
+    RAISE EXCEPTION 'Journal entry % needs at least two lines', eid USING ERRCODE = 'check_violation';
+  END IF;
+  IF dr <> cr THEN
+    RAISE EXCEPTION 'Journal entry % does not balance: debits % and credits %', eid, dr, cr
+      USING ERRCODE = 'check_violation';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION gl_check_entry_on_entry() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_assert_entry_balanced(NEW.id);
+  RETURN NULL;
+END $$;
+
+CREATE OR REPLACE FUNCTION gl_check_entry_on_line() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_assert_entry_balanced(NEW.entry_id);
+  RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS gl_journal_entries_balanced ON gl_journal_entries;
+CREATE CONSTRAINT TRIGGER gl_journal_entries_balanced AFTER INSERT ON gl_journal_entries
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gl_check_entry_on_entry();
+DROP TRIGGER IF EXISTS gl_journal_lines_balanced ON gl_journal_lines;
+CREATE CONSTRAINT TRIGGER gl_journal_lines_balanced AFTER INSERT ON gl_journal_lines
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gl_check_entry_on_line();
+
+-- Posted entries and lines are never edited or deleted: a mistake is
+-- corrected by a reversing entry. The one way past this is a transaction
+-- that first runs SET LOCAL gl.maintenance = 'on', for a deliberate,
+-- reviewed data repair, or a test removing only its own tagged rows.
+CREATE OR REPLACE FUNCTION gl_block_changes() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_setting('gl.maintenance', true) = 'on' THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  RAISE EXCEPTION 'Posted journal entries can''t be changed or deleted; reverse the entry instead'
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
+DROP TRIGGER IF EXISTS gl_journal_entries_immutable ON gl_journal_entries;
+CREATE TRIGGER gl_journal_entries_immutable BEFORE UPDATE OR DELETE ON gl_journal_entries
+  FOR EACH ROW EXECUTE FUNCTION gl_block_changes();
+DROP TRIGGER IF EXISTS gl_journal_lines_immutable ON gl_journal_lines;
+CREATE TRIGGER gl_journal_lines_immutable BEFORE UPDATE OR DELETE ON gl_journal_lines
+  FOR EACH ROW EXECUTE FUNCTION gl_block_changes();
+
+-- The SeaGuard starter chart, seeded once. Codes are four digits; a
+-- non-group account's parent is the nearest group whose code it starts
+-- with (1110 -> 1100 -> 1000), set by the UPDATE below. Kept in step with
+-- lib/gl/glDisplay.ts's GL_SYSTEM_KEYS by lib/gl/starterChart.test.ts.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'gl_starter_chart_v1') THEN
+    INSERT INTO gl_accounts (code, name, account_type, is_group, system_key) VALUES
+      ('1000', 'Assets', 'asset', true, NULL),
+      ('1100', 'Cash and bank', 'asset', true, NULL),
+      ('1110', 'Bank — main account', 'asset', false, 'bank_default'),
+      ('1120', 'Petty cash', 'asset', false, 'cash_default'),
+      ('1200', 'Receivables', 'asset', true, NULL),
+      ('1210', 'Trade receivables', 'asset', false, 'receivables'),
+      ('1220', 'Other receivables', 'asset', false, NULL),
+      ('1230', 'Staff advances', 'asset', false, 'staff_advances'),
+      ('1300', 'Inventory', 'asset', true, NULL),
+      ('1310', 'Raw materials and components', 'asset', false, 'inventory'),
+      ('1320', 'Work in progress', 'asset', false, NULL),
+      ('1330', 'Finished platforms', 'asset', false, NULL),
+      ('1340', 'Spare parts stock', 'asset', false, NULL),
+      ('1400', 'Prepayments and deposits', 'asset', true, NULL),
+      ('1410', 'Prepaid expenses', 'asset', false, NULL),
+      ('1420', 'Deposits and guarantees', 'asset', false, NULL),
+      ('1500', 'Tax receivable', 'asset', true, NULL),
+      ('1510', 'Input VAT recoverable', 'asset', false, 'vat_input'),
+      ('1600', 'Property, plant and equipment', 'asset', true, NULL),
+      ('1610', 'Machinery and workshop equipment', 'asset', false, NULL),
+      ('1620', 'Test and measurement equipment', 'asset', false, NULL),
+      ('1630', 'IT equipment', 'asset', false, NULL),
+      ('1640', 'Vehicles and boats', 'asset', false, NULL),
+      ('1650', 'Furniture and fittings', 'asset', false, NULL),
+      ('1690', 'Accumulated depreciation', 'asset', false, 'accumulated_depreciation'),
+      ('1700', 'Intangible assets', 'asset', true, NULL),
+      ('1710', 'Software licenses', 'asset', false, NULL),
+      ('1720', 'Capitalized development costs', 'asset', false, NULL),
+      ('1990', 'Suspense — to be cleared', 'asset', false, 'suspense'),
+      ('2000', 'Liabilities', 'liability', true, NULL),
+      ('2100', 'Payables', 'liability', true, NULL),
+      ('2110', 'Trade payables', 'liability', false, 'payables'),
+      ('2120', 'Accrued expenses', 'liability', false, NULL),
+      ('2130', 'Goods received not invoiced', 'liability', false, 'grni'),
+      ('2200', 'Taxes payable', 'liability', true, NULL),
+      ('2210', 'Output VAT payable', 'liability', false, 'vat_output'),
+      ('2220', 'Income tax payable', 'liability', false, NULL),
+      ('2300', 'Payroll liabilities', 'liability', true, NULL),
+      ('2310', 'Salaries payable', 'liability', false, 'salaries_payable'),
+      ('2320', 'Social insurance payable', 'liability', false, 'social_insurance_payable'),
+      ('2400', 'Customer advances and deferred revenue', 'liability', true, NULL),
+      ('2410', 'Customer advances', 'liability', false, NULL),
+      ('2420', 'Deferred subscription revenue', 'liability', false, NULL),
+      ('2500', 'Loans', 'liability', true, NULL),
+      ('2510', 'Investor loans', 'liability', false, 'investor_loans'),
+      ('2520', 'Bank loans', 'liability', false, 'bank_loans'),
+      ('3000', 'Equity', 'equity', true, NULL),
+      ('3100', 'Share capital', 'equity', false, 'share_capital'),
+      ('3200', 'Owner contributions', 'equity', false, 'owner_contributions'),
+      ('3300', 'Retained earnings', 'equity', false, 'retained_earnings'),
+      ('3400', 'Dividends and distributions', 'equity', false, 'distributions'),
+      ('4000', 'Income', 'income', true, NULL),
+      ('4100', 'Platform sales', 'income', false, NULL),
+      ('4200', 'Mission and customer configuration', 'income', false, NULL),
+      ('4300', 'Installation and deployment', 'income', false, NULL),
+      ('4400', 'Training services', 'income', false, NULL),
+      ('4500', 'Spare parts sales', 'income', false, NULL),
+      ('4600', 'Software subscriptions', 'income', false, NULL),
+      ('4700', 'AI services', 'income', false, NULL),
+      ('4800', 'Support and maintenance contracts', 'income', false, NULL),
+      ('4900', 'Other income', 'income', true, NULL),
+      ('4910', 'Government grants and support', 'income', false, 'government_grants'),
+      ('4920', 'Interest income', 'income', false, NULL),
+      ('4930', 'Foreign exchange gains', 'income', false, NULL),
+      ('4990', 'Sundry income', 'income', false, 'other_income'),
+      ('5000', 'Cost of sales', 'expense', true, NULL),
+      ('5100', 'Materials and components used', 'expense', false, 'materials_expense'),
+      ('5200', 'Direct labor', 'expense', false, NULL),
+      ('5300', 'Subcontracted work', 'expense', false, NULL),
+      ('5400', 'Freight and customs', 'expense', false, NULL),
+      ('6000', 'Operating expenses', 'expense', true, NULL),
+      ('6100', 'Salaries and wages', 'expense', false, 'salaries_expense'),
+      ('6110', 'Employer social insurance', 'expense', false, 'social_insurance_expense'),
+      ('6120', 'Staff benefits and allowances', 'expense', false, NULL),
+      ('6130', 'Recruitment and training', 'expense', false, NULL),
+      ('6200', 'Research and development', 'expense', false, NULL),
+      ('6210', 'Prototype and test materials', 'expense', false, NULL),
+      ('6220', 'Sea trials and field testing', 'expense', false, NULL),
+      ('6300', 'Rent and facilities', 'expense', false, NULL),
+      ('6310', 'Utilities', 'expense', false, NULL),
+      ('6320', 'Repairs and maintenance', 'expense', false, NULL),
+      ('6400', 'IT, software and subscriptions', 'expense', false, NULL),
+      ('6500', 'Travel and accommodation', 'expense', false, NULL),
+      ('6600', 'Professional fees', 'expense', false, NULL),
+      ('6700', 'Marketing, exhibitions and tenders', 'expense', false, NULL),
+      ('6800', 'Insurance', 'expense', false, NULL),
+      ('6810', 'Bank charges', 'expense', false, 'bank_charges'),
+      ('6820', 'Depreciation', 'expense', false, 'depreciation'),
+      ('6830', 'Foreign exchange losses', 'expense', false, NULL),
+      ('6900', 'General and administrative', 'expense', false, 'general_expense'),
+      ('6950', 'Miscellaneous expenses', 'expense', false, NULL),
+      ('7000', 'Finance costs', 'expense', true, NULL),
+      ('7100', 'Interest on loans', 'expense', false, 'interest_expense')
+    ON CONFLICT (code) DO NOTHING;
+    UPDATE gl_accounts c SET parent_id = (
+      SELECT p.id FROM gl_accounts p
+      WHERE p.is_group AND p.code <> c.code
+        AND p.code IN (left(c.code, 3) || '0', left(c.code, 2) || '00', left(c.code, 1) || '000')
+      ORDER BY length(rtrim(p.code, '0')) DESC
+      LIMIT 1
+    )
+    WHERE c.parent_id IS NULL AND c.code NOT LIKE '_000';
+    INSERT INTO one_time_migrations (key) VALUES ('gl_starter_chart_v1');
+  END IF;
+END $$;
+
+-- 0.5.45 (docs/erp-v6-roadmap.md, "F4 build plan", slice 2 part 1): the
+-- app's own ledger transactions post to the journal automatically.
+--
+-- The ledger account a transaction (or a recurring template, copied onto
+-- each transaction it posts) belongs to: chosen on the form. Rows without
+-- one (older rows) post to Suspense for the accountant to clear.
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS gl_account_id INTEGER REFERENCES gl_accounts(id) ON DELETE SET NULL;
+ALTER TABLE recurring_expenses ADD COLUMN IF NOT EXISTS gl_account_id INTEGER REFERENCES gl_accounts(id) ON DELETE SET NULL;
+ALTER TABLE recurring_income ADD COLUMN IF NOT EXISTS gl_account_id INTEGER REFERENCES gl_accounts(id) ON DELETE SET NULL;
+
+-- Each bank or cash account (Accounting → Accounts) has its own ledger
+-- account under "Cash and bank", codes 1130-1189, made with it.
+ALTER TABLE financial_accounts ADD COLUMN IF NOT EXISTS gl_account_id INTEGER UNIQUE REFERENCES gl_accounts(id) ON DELETE SET NULL;
+
+CREATE OR REPLACE FUNCTION gl_next_bank_code() RETURNS TEXT LANGUAGE sql AS $$
+  SELECT c::text FROM generate_series(1130, 1189) AS c
+  WHERE NOT EXISTS (SELECT 1 FROM gl_accounts a WHERE a.code = c::text)
+  ORDER BY c LIMIT 1
+$$;
+
+-- Accounts that existed before this, and any whose ledger account was
+-- removed: given one now. Re-runnable; touches only unlinked accounts.
+DO $$
+DECLARE
+  fa RECORD;
+  grp INTEGER;
+  next_code TEXT;
+  new_id INTEGER;
+BEGIN
+  SELECT parent_id INTO grp FROM gl_accounts WHERE system_key = 'bank_default';
+  IF grp IS NULL THEN
+    RETURN;
+  END IF;
+  FOR fa IN SELECT id, name FROM financial_accounts WHERE gl_account_id IS NULL ORDER BY id LOOP
+    next_code := gl_next_bank_code();
+    EXIT WHEN next_code IS NULL;
+    INSERT INTO gl_accounts (code, name, account_type, parent_id, is_group, description)
+    VALUES (next_code, left(fa.name, 120), 'asset', grp, false,
+            'The ledger account of a bank or cash account in Accounting → Accounts.')
+    RETURNING id INTO new_id;
+    UPDATE financial_accounts SET gl_account_id = new_id WHERE id = fa.id;
+  END LOOP;
+END $$;
+
+-- The posting queue (an outbox). Every change to a source record queues it,
+-- by trigger, in the same transaction as the change, so no code path can
+-- forget to post. lib/gl/postings.ts then makes the journal match the
+-- record: posts it, or reverses the old entry and posts the new one. A row
+-- stays while it can't post (no exchange rate for that month, a closed
+-- period), with the reason: the "Waiting to post" list. seq is bumped on
+-- every change, so a change made while a sync runs keeps its row queued.
+CREATE SEQUENCE IF NOT EXISTS gl_outbox_seq;
+CREATE TABLE IF NOT EXISTS gl_outbox (
+  source_type TEXT NOT NULL,
+  source_id INTEGER NOT NULL,
+  seq BIGINT NOT NULL,
+  queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  last_attempt_at TIMESTAMPTZ,
+  PRIMARY KEY (source_type, source_id)
+);
+
+CREATE OR REPLACE FUNCTION gl_queue_source(stype TEXT, sid INTEGER) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO gl_outbox (source_type, source_id, seq) VALUES (stype, sid, nextval('gl_outbox_seq'))
+  ON CONFLICT (source_type, source_id) DO UPDATE SET seq = EXCLUDED.seq, queued_at = now()
+$$;
+
+CREATE OR REPLACE FUNCTION gl_queue_transaction() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM gl_queue_source('transaction', OLD.id);
+  ELSE
+    PERFORM gl_queue_source('transaction', NEW.id);
+  END IF;
+  RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS accounting_transactions_gl_queue ON accounting_transactions;
+CREATE TRIGGER accounting_transactions_gl_queue AFTER INSERT OR UPDATE OR DELETE ON accounting_transactions
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_transaction();
+
+-- When automatic posting started. A source from before then is history:
+-- the live sync leaves it alone until slice 3 converts it deliberately
+-- (mapping, preview), so touching an old record (deleting a bank account
+-- clears its transactions' link, say) never posts history piecemeal. An
+-- old pending expense approved after this counts as new.
+INSERT INTO one_time_migrations (key) VALUES ('gl_live_postings_v1') ON CONFLICT (key) DO NOTHING;
+
+-- 0.5.46 (slice 2 part 2): customer and vendor invoices, vendor payments and
+-- capital post to the journal too (lib/gl/postingRules.ts).
+--
+-- The income account a customer invoice's revenue goes to, chosen on the
+-- invoice form. An invoice without one (from a sales order, or older)
+-- posts its revenue to Suspense.
+ALTER TABLE issued_invoices ADD COLUMN IF NOT EXISTS gl_account_id INTEGER REFERENCES gl_accounts(id) ON DELETE SET NULL;
+
+-- A loan in the capital ledger posts to Bank loans; the seed above names it
+-- for new databases, this for ones seeded before.
+UPDATE gl_accounts SET system_key = 'bank_loans'
+WHERE code = '2520' AND system_key IS NULL
+  AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'bank_loans');
+
+-- Queue triggers, like accounting_transactions' above. A document that
+-- posts a ledger row's money itself (a customer invoice's payment, a vendor
+-- invoice's expense) also queues that row, so the row's own posting is
+-- re-checked when the link appears or goes (never counted twice).
+CREATE OR REPLACE FUNCTION gl_queue_invoice() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    PERFORM gl_queue_source('invoice', OLD.id);
+    IF OLD.transaction_id IS NOT NULL THEN PERFORM gl_queue_source('transaction', OLD.transaction_id); END IF;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    PERFORM gl_queue_source('invoice', NEW.id);
+    IF NEW.transaction_id IS NOT NULL THEN PERFORM gl_queue_source('transaction', NEW.transaction_id); END IF;
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS issued_invoices_gl_queue ON issued_invoices;
+CREATE TRIGGER issued_invoices_gl_queue AFTER INSERT OR UPDATE OR DELETE ON issued_invoices
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_invoice();
+
+CREATE OR REPLACE FUNCTION gl_queue_invoice_line() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_queue_source('invoice', CASE WHEN TG_OP = 'DELETE' THEN OLD.invoice_id ELSE NEW.invoice_id END);
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS invoice_line_items_gl_queue ON invoice_line_items;
+CREATE TRIGGER invoice_line_items_gl_queue AFTER INSERT OR UPDATE OR DELETE ON invoice_line_items
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_invoice_line();
+
+CREATE OR REPLACE FUNCTION gl_queue_vendor_invoice() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    PERFORM gl_queue_source('vendor_invoice', OLD.id);
+    IF OLD.transaction_id IS NOT NULL THEN PERFORM gl_queue_source('transaction', OLD.transaction_id); END IF;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    PERFORM gl_queue_source('vendor_invoice', NEW.id);
+    IF NEW.transaction_id IS NOT NULL THEN PERFORM gl_queue_source('transaction', NEW.transaction_id); END IF;
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS vendor_invoices_gl_queue ON vendor_invoices;
+CREATE TRIGGER vendor_invoices_gl_queue AFTER INSERT OR UPDATE OR DELETE ON vendor_invoices
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_vendor_invoice();
+
+CREATE OR REPLACE FUNCTION gl_queue_vendor_payment() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_queue_source('vendor_payment', CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END);
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS vendor_payments_gl_queue ON vendor_payments;
+CREATE TRIGGER vendor_payments_gl_queue AFTER INSERT OR UPDATE OR DELETE ON vendor_payments
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_vendor_payment();
+
+CREATE OR REPLACE FUNCTION gl_queue_capital_entry() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_queue_source('capital_entry', CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END);
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS capital_entries_gl_queue ON capital_entries;
+CREATE TRIGGER capital_entries_gl_queue AFTER INSERT OR UPDATE OR DELETE ON capital_entries
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_capital_entry();
+
+-- An investment decides whether its capital entry is equity or a loan.
+CREATE OR REPLACE FUNCTION gl_queue_investment() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' AND OLD.capital_entry_id IS NOT NULL THEN
+    PERFORM gl_queue_source('capital_entry', OLD.capital_entry_id);
+  END IF;
+  IF TG_OP <> 'DELETE' AND NEW.capital_entry_id IS NOT NULL THEN
+    PERFORM gl_queue_source('capital_entry', NEW.capital_entry_id);
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS investments_gl_queue ON investments;
+CREATE TRIGGER investments_gl_queue AFTER INSERT OR UPDATE OR DELETE ON investments
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_investment();
+
+CREATE OR REPLACE FUNCTION gl_queue_payout() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM gl_queue_source('payout', CASE WHEN TG_OP = 'DELETE' THEN OLD.id ELSE NEW.id END);
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS investment_payouts_gl_queue ON investment_payouts;
+CREATE TRIGGER investment_payouts_gl_queue AFTER INSERT OR UPDATE OR DELETE ON investment_payouts
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_payout();
+
+-- ---------------------------------------------------------------------------
+-- 0.5.47: F4 slice 3, converting history (docs/erp-v6-roadmap.md "F4 build
+-- plan").
+-- Where a free-text category posts when its ledger row has no account of its
+-- own: rows from before the ledger account picker, and rows other paths save
+-- without one (imports). Matched on the trimmed, lower-cased category and
+-- the row's type. lib/gl/postings.ts reads it at sync time, so changing a
+-- mapping re-posts the rows it covers (lib/gl/history.ts queues them).
+-- An unmapped category posts to Suspense (1990), as before.
+CREATE TABLE IF NOT EXISTS gl_category_map (
+  id SERIAL PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
+  category_key TEXT NOT NULL,
+  category TEXT NOT NULL,
+  gl_account_id INTEGER NOT NULL REFERENCES gl_accounts(id) ON DELETE RESTRICT,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (kind, category_key)
+);
+-- Converting history starts when a Super Admin first runs it: the key
+-- gl_history_converted_v1 in one_time_migrations, written by the app
+-- (lib/gl/history.ts), not here. Until then records from before
+-- gl_live_postings_v1 stay out of the journal.
+
+-- ---------------------------------------------------------------------------
+-- 0.5.49: a loan's payouts are interest, an expense (the user, 2026-12-01:
+-- "expense"), not repayments of the loan. "Interest on loans" (7100) under a
+-- new "Finance costs" heading (7000), system key interest_expense. The
+-- starter chart above has them for a new database; this adds them where the
+-- chart was seeded before (the dev branch).
+INSERT INTO gl_accounts (code, name, account_type, is_group, system_key)
+VALUES ('7000', 'Finance costs', 'expense', true, NULL)
+ON CONFLICT (code) DO NOTHING;
+INSERT INTO gl_accounts (code, name, account_type, parent_id, is_group, system_key)
+SELECT '7100', 'Interest on loans', 'expense', p.id, false, 'interest_expense'
+FROM gl_accounts p
+WHERE p.code = '7000' AND p.is_group
+  AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'interest_expense')
+ON CONFLICT (code) DO NOTHING;
+-- Loan payouts already posted against Investor loans post again as interest.
+SELECT gl_queue_source('payout', p.id)
+FROM investment_payouts p JOIN investments i ON i.id = p.investment_id
+WHERE i.investment_type = 'loan';
+
+-- ---------------------------------------------------------------------------
+-- 0.5.50 (the user, 2026-12-01): purchases are an expense when bought, not
+-- stock. A vendor invoice, and a purchase-order expense with no account,
+-- post to "Materials and components used" (5100, system key
+-- materials_expense) instead of inventory, until inventory usage is
+-- tracked and can post materials as they're used. Also a "Miscellaneous
+-- expenses" account (6950). The starter chart above has both for a new
+-- database; this brings an existing chart (the dev branch) in line.
+UPDATE gl_accounts SET system_key = 'materials_expense', updated_at = now()
+WHERE code = '5100' AND system_key IS NULL AND NOT is_group
+  AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'materials_expense');
+INSERT INTO gl_accounts (code, name, account_type, parent_id, is_group)
+SELECT '6950', 'Miscellaneous expenses', 'expense', p.id, false
+FROM gl_accounts p WHERE p.code = '6000' AND p.is_group
+ON CONFLICT (code) DO NOTHING;
+-- What already posted to inventory posts again to the expense.
+SELECT gl_queue_source('vendor_invoice', id) FROM vendor_invoices;
+SELECT gl_queue_source('transaction', id) FROM accounting_transactions
+WHERE purchase_order_id IS NOT NULL AND type = 'expense' AND gl_account_id IS NULL;
+
+-- ---------------------------------------------------------------------------
+-- 0.5.57: money to the baisa. The Omani rial has 1,000 baisa, so 12.345 OMR
+-- is an everyday price, but every money column held 2 decimals and rounded
+-- it to 12.35. Each one widens to 3 decimals and one more digit, so the
+-- largest amount it holds is unchanged (NUMERIC(12, 2) -> (13, 3),
+-- (14, 2) -> (15, 3)) and no stored value changes. The tables above already
+-- say so for a new database; this converts an existing one. Only columns
+-- still at 2 decimals are touched, so re-running is a no-op. Quantities
+-- (invoice and sales-order lines) stay at 2 decimals: they aren't money.
+-- Changing a column's type fires no row triggers, so the journal's "never
+-- edited" guard isn't involved.
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT c.table_name, c.column_name, c.numeric_precision
+    FROM information_schema.columns c
+    WHERE c.table_schema = current_schema()
+      AND c.data_type = 'numeric'
+      AND c.numeric_scale = 2
+      AND (c.table_name, c.column_name) IN (VALUES
+        ('procurement_products', 'unit_price'), ('procurement_products', 'shipping_cost'),
+        ('procurement_products', 'customs_cost'),
+        ('employee_details', 'salary'),
+        ('projects', 'budget'),
+        ('purchase_orders', 'unit_price'), ('purchase_orders', 'shipping_cost'),
+        ('purchase_orders', 'customs_cost'),
+        ('vendor_invoices', 'amount'), ('vendor_payments', 'amount'),
+        ('inventory_items', 'purchase_cost'), ('inventory_items', 'current_value'),
+        ('accounting_transactions', 'amount'), ('accounting_transactions', 'vat_amount'),
+        ('capital_entries', 'amount'), ('investments', 'amount'), ('investment_payouts', 'amount'),
+        ('government_support', 'amount'), ('capital_budgets', 'amount'), ('expense_budgets', 'amount'),
+        ('recurring_expenses', 'amount'), ('recurring_income', 'amount'),
+        ('invoice_line_items', 'unit_price'), ('invoice_line_items', 'line_amount'),
+        ('sales_order_items', 'unit_price'), ('sales_order_items', 'line_amount'),
+        ('gl_journal_lines', 'debit'), ('gl_journal_lines', 'credit')
+      )
+  LOOP
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE NUMERIC(%s, 3)', r.table_name, r.column_name, r.numeric_precision + 1);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 0.5.63: a vendor payment records the bank or cash account it was paid
+-- from, so it posts to that account's ledger account instead of "Bank —
+-- main" and shows on Accounting → Accounts (docs/erp-v6-roadmap.md, "most
+-- money never reaches a bank account"). Optional: none = Bank — main, as
+-- before. A customer invoice's payment already had a place for it (the
+-- "paid" transaction's financial_account_id); Mark paid now fills it in.
+ALTER TABLE vendor_payments ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+
+-- 0.5.64: capital entries (including the ones investments and government
+-- support write) record the bank or cash account the money came into, and
+-- investor payouts the one it was paid from, the same way as vendor
+-- payments (0.5.63). Optional: none = Bank — main.
+ALTER TABLE capital_entries ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+ALTER TABLE investment_payouts ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+
+-- 0.5.65: a recurring expense or income remembers the bank or cash account
+-- it's paid from / into, and each transaction it posts carries it, so it
+-- reaches that account on Accounting → Accounts. Payroll runs put theirs on
+-- each salary's transaction (accounting_transactions.financial_account_id
+-- already exists). Optional: none = Bank — main.
+ALTER TABLE recurring_expenses ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+ALTER TABLE recurring_income ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+
+-- 0.5.69 (A4 part 1, docs/erp-v6-roadmap.md): customer invoices can be paid
+-- in parts. Each payment is an income ledger row (accounting_transactions,
+-- so the ledger list, its totals and the dashboards still count it) linked
+-- to its invoice here, with the bank or cash account it came into. It posts
+-- the bank against receivables (lib/gl/postingRules.ts). An invoice with
+-- payments can't be deleted (RESTRICT) or edited (lib/invoices.ts).
+ALTER TABLE accounting_transactions ADD COLUMN IF NOT EXISTS customer_invoice_id INTEGER REFERENCES issued_invoices(id) ON DELETE RESTRICT;
+CREATE INDEX IF NOT EXISTS accounting_transactions_customer_invoice_idx
+  ON accounting_transactions (customer_invoice_id) WHERE customer_invoice_id IS NOT NULL;
+
+-- 0.5.72 (A6 part 1, docs/erp-v6-roadmap.md): VAT on customer invoices. Each
+-- line has a VAT rate (the form fills in 5%, Oman's standard rate; 0 for a
+-- zero-rated or exempt line) and its VAT, worked out when saved and stored
+-- like accounting_transactions.vat_amount. line_amount stays the price
+-- before VAT; an invoice's total due is its lines plus their VAT
+-- (lib/invoiceSql.ts). Older lines get 0, so nothing about them changes.
+ALTER TABLE invoice_line_items ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5, 2) NOT NULL DEFAULT 0;
+ALTER TABLE invoice_line_items ADD COLUMN IF NOT EXISTS vat_amount NUMERIC(13, 3) NOT NULL DEFAULT 0;
+
+-- 0.5.73 (A6 part 2): a VAT type on each invoice line, since the VAT return
+-- keeps zero-rated and exempt supplies apart and leaves out what's outside
+-- its scope. The rate follows from it: standard 5%, the others 0%. Lines
+-- from before VAT on invoices (rate 0) are outside scope; a standard line
+-- always has a rate, so re-running the UPDATE changes nothing.
+ALTER TABLE invoice_line_items ADD COLUMN IF NOT EXISTS vat_type TEXT NOT NULL DEFAULT 'standard'
+  CHECK (vat_type IN ('standard', 'zero_rated', 'exempt', 'out_of_scope'));
+UPDATE invoice_line_items SET vat_type = 'out_of_scope' WHERE vat_type = 'standard' AND vat_rate = 0;
+
+-- 0.5.74 (A6 part 3): VAT on vendor invoices, so purchases through POs
+-- count as input VAT on the return. `amount` stays the price before VAT;
+-- what's owed is amount + vat_amount. Older invoices recorded no VAT, so
+-- they're outside scope with none; new ones default to standard on the form.
+ALTER TABLE vendor_invoices ADD COLUMN IF NOT EXISTS vat_type TEXT NOT NULL DEFAULT 'out_of_scope'
+  CHECK (vat_type IN ('standard', 'zero_rated', 'exempt', 'out_of_scope'));
+ALTER TABLE vendor_invoices ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5, 2) NOT NULL DEFAULT 0;
+ALTER TABLE vendor_invoices ADD COLUMN IF NOT EXISTS vat_amount NUMERIC(13, 3) NOT NULL DEFAULT 0;
+
+-- 0.5.75 (A6 part 4): tax invoice details, from the Tax Authority's sample
+-- tax invoice: a customer's VAT registration number (VATIN, for a business
+-- customer), and an invoice's date of supply when it isn't the invoice
+-- date. SeaGuard's own VATIN is an app setting (company_vatin).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS vatin TEXT NOT NULL DEFAULT '';
+ALTER TABLE issued_invoices ADD COLUMN IF NOT EXISTS supply_date DATE;
+
+-- 0.5.77 (A5 part 1, docs/erp-v6-roadmap.md): bank statement import, for
+-- reconciliation. A bank or cash account's CSV column mapping is remembered;
+-- each imported statement keeps its lines (money in > 0, out < 0). A line
+-- is matched to one journal line on the account's own ledger account (A5
+-- part 2), and a reconciled statement locks its matches (part 4).
+CREATE TABLE IF NOT EXISTS bank_statement_mappings (
+  financial_account_id INTEGER PRIMARY KEY REFERENCES financial_accounts(id) ON DELETE CASCADE,
+  mapping JSONB NOT NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS bank_statements (
+  id SERIAL PRIMARY KEY,
+  financial_account_id INTEGER NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+  file_name TEXT NOT NULL DEFAULT '',
+  period_start DATE NOT NULL,
+  period_end DATE NOT NULL,
+  opening_balance NUMERIC(15, 3),
+  closing_balance NUMERIC(15, 3),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reconciled')),
+  imported_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  imported_by_username TEXT NOT NULL DEFAULT '',
+  imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reconciled_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reconciled_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS bank_statements_account_idx ON bank_statements (financial_account_id, period_end DESC);
+CREATE TABLE IF NOT EXISTS bank_statement_lines (
+  id SERIAL PRIMARY KEY,
+  statement_id INTEGER NOT NULL REFERENCES bank_statements(id) ON DELETE CASCADE,
+  line_no INTEGER NOT NULL,
+  date DATE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  reference TEXT NOT NULL DEFAULT '',
+  amount NUMERIC(15, 3) NOT NULL CHECK (amount <> 0),
+  balance NUMERIC(15, 3),
+  matched_line_id INTEGER REFERENCES gl_journal_lines(id) ON DELETE SET NULL,
+  matched_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  matched_at TIMESTAMPTZ,
+  UNIQUE (statement_id, line_no)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bank_statement_lines_matched_idx
+  ON bank_statement_lines (matched_line_id) WHERE matched_line_id IS NOT NULL;
+
+-- 0.5.82 (docs/erp-v6-roadmap.md "Year-end close to retained earnings"):
+-- each year's close: its entry (income and expenses to Retained earnings,
+-- dated 31 December), the closed period it made, and, once reopened, the
+-- reversal. One live close per year; history kept.
+CREATE TABLE IF NOT EXISTS gl_year_closings (
+  id SERIAL PRIMARY KEY,
+  year INTEGER NOT NULL CHECK (year BETWEEN 1900 AND 2200),
+  entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT,
+  closed_period_id INTEGER NOT NULL REFERENCES closed_periods(id) ON DELETE RESTRICT,
+  profit NUMERIC(16, 3) NOT NULL DEFAULT 0,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  closed_by_username TEXT NOT NULL DEFAULT '',
+  closed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reopened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reopened_by_username TEXT,
+  reopened_at TIMESTAMPTZ,
+  reversal_entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS gl_year_closings_live_idx ON gl_year_closings (year) WHERE reopened_at IS NULL;
+
+-- 0.5.84 (A7, docs/erp-v6-roadmap.md "A7: depreciation"; the user's answers
+-- 2026-12-06, "1 1 1 1"). A depreciating inventory item names the
+-- equipment account its cost sits in; buying one posts its cost there, not
+-- to expenses, and it reaches expenses month by month through depreciation.
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS gl_account_id INTEGER REFERENCES gl_accounts(id) ON DELETE SET NULL;
+
+-- What the books hold for each asset: the opening (an asset already owned
+-- when depreciation started: the cost brought in, 0 when its purchase is
+-- already in the ledger, and the depreciation already used up), then each
+-- month's depreciation. A month's amount is the schedule's total to date
+-- less what's here, so a later change to cost or life catches up.
+CREATE TABLE IF NOT EXISTS asset_book_entries (
+  id SERIAL PRIMARY KEY,
+  inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('opening', 'depreciation')),
+  period_end DATE NOT NULL,
+  currency TEXT NOT NULL,
+  cost NUMERIC(15, 3) NOT NULL DEFAULT 0,
+  depreciation NUMERIC(15, 3) NOT NULL DEFAULT 0,
+  entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS asset_book_entries_opening_idx ON asset_book_entries (inventory_item_id) WHERE kind = 'opening';
+CREATE UNIQUE INDEX IF NOT EXISTS asset_book_entries_month_idx ON asset_book_entries (inventory_item_id, period_end) WHERE kind = 'depreciation';
+
+-- Each month-end the nightly job has dealt with (posted, nothing to post,
+-- or skipped because the month was closed: the next month catches up).
+CREATE TABLE IF NOT EXISTS depreciation_runs (
+  period_end DATE PRIMARY KEY,
+  status TEXT NOT NULL CHECK (status IN ('posted', 'nothing', 'skipped_closed')),
+  note TEXT NOT NULL DEFAULT '',
+  run_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- An inventory item on a purchase order decides where that purchase's cost
+-- posts, so changing its type, account, cost or currency re-queues the
+-- order's ledger row and vendor invoices (like the queue triggers above).
+CREATE OR REPLACE FUNCTION gl_queue_purchase_order(po INTEGER) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF po IS NULL THEN RETURN; END IF;
+  PERFORM gl_queue_source('transaction', t.id) FROM accounting_transactions t WHERE t.purchase_order_id = po;
+  PERFORM gl_queue_source('vendor_invoice', v.id) FROM vendor_invoices v WHERE v.purchase_order_id = po;
+END $$;
+
+CREATE OR REPLACE FUNCTION gl_queue_inventory_item() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  old_po INTEGER;
+  new_po INTEGER;
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.purchase_order_id IS NOT DISTINCT FROM OLD.purchase_order_id
+     AND NEW.asset_type IS NOT DISTINCT FROM OLD.asset_type
+     AND NEW.gl_account_id IS NOT DISTINCT FROM OLD.gl_account_id
+     AND NEW.purchase_cost IS NOT DISTINCT FROM OLD.purchase_cost
+     AND NEW.currency IS NOT DISTINCT FROM OLD.currency THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP <> 'INSERT' THEN old_po := OLD.purchase_order_id; END IF;
+  IF TG_OP <> 'DELETE' THEN new_po := NEW.purchase_order_id; END IF;
+  PERFORM gl_queue_purchase_order(old_po);
+  IF new_po IS DISTINCT FROM old_po THEN PERFORM gl_queue_purchase_order(new_po); END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS inventory_items_gl_queue ON inventory_items;
+CREATE TRIGGER inventory_items_gl_queue AFTER INSERT OR UPDATE OR DELETE ON inventory_items
+  FOR EACH ROW EXECUTE FUNCTION gl_queue_inventory_item();
+
+-- 0.5.87 (F1, phase a; docs/erp-v6-roadmap.md "F1 + F6 with A2 / A3"; the
+-- user's answers 2026-12-06, "1 1 1 1 1"): permission levels per module.
+-- A Department's modules now carry a level (view / edit / approve; the rows
+-- so far are view), and the Super Admin can grant a person more on top.
+-- A person's level is the highest of their Departments' and their own
+-- grant; Admin-level keeps full access.
+ALTER TABLE department_modules ADD COLUMN IF NOT EXISTS level TEXT NOT NULL DEFAULT 'view';
+ALTER TABLE department_modules DROP CONSTRAINT IF EXISTS department_modules_level_check;
+ALTER TABLE department_modules ADD CONSTRAINT department_modules_level_check CHECK (level IN ('view', 'edit', 'approve'));
+CREATE TABLE IF NOT EXISTS user_module_grants (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  module_key TEXT NOT NULL CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales')),
+  level TEXT NOT NULL CHECK (level IN ('view', 'edit', 'approve')),
+  granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, module_key)
+);
+
+-- 0.5.88 (F6 phase b; docs/erp-v6-roadmap.md "F1 + F6 with A2 / A3"): the
+-- steps a document needs before it counts, in order: the person's manager,
+-- then the CEO or the Super Admin (lib/approvalsDisplay.ts plannedSteps).
+-- Thresholds per document type live in app_settings
+-- (approval_<type>_manager_above / _executive_above).
+CREATE TABLE IF NOT EXISTS approval_steps (
+  id SERIAL PRIMARY KEY,
+  document_type TEXT NOT NULL,
+  document_id INTEGER NOT NULL,
+  step_no INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('manager', 'executive')),
+  approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'approved', 'rejected', 'cancelled')),
+  comment TEXT NOT NULL DEFAULT '',
+  decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_by_username TEXT,
+  decided_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (document_type, document_id, step_no)
+);
+CREATE INDEX IF NOT EXISTS approval_steps_waiting_idx ON approval_steps (document_type, document_id) WHERE status = 'waiting';
+
+-- 0.5.89 (A2, phase c): a staff entry's last step is the accountant's check.
+ALTER TABLE approval_steps DROP CONSTRAINT IF EXISTS approval_steps_kind_check;
+ALTER TABLE approval_steps ADD CONSTRAINT approval_steps_kind_check CHECK (kind IN ('manager', 'executive', 'accountant'));
+
+-- 0.5.90 (A2, phase c): a vendor bill a staff member records waits, with its
+-- ledger row, for approval and the accountant's check; only an approved one
+-- posts, is owed, counts for VAT, or can be paid. Existing bills: approved.
+ALTER TABLE vendor_invoices ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE vendor_invoices DROP CONSTRAINT IF EXISTS vendor_invoices_status_check;
+ALTER TABLE vendor_invoices ADD CONSTRAINT vendor_invoices_status_check CHECK (status IN ('approved', 'pending', 'rejected'));
+
+-- 0.5.91 (A3, phase d; docs/erp-v6-roadmap.md "F1 + F6 with A2 / A3"; the
+-- user: "the accountant puts approved items into a payment run; the CEO or
+-- the Super Admin releases it; only then is it recorded and posted"). A run
+-- is paid from one bank or cash account (one currency) on one date; its
+-- items are approved vendor bills and investor payouts. Releasing it
+-- creates the payments (vendor_payments, investment_payouts), which post.
+CREATE TABLE IF NOT EXISTS payment_runs (
+  id SERIAL PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'released', 'cancelled')),
+  financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL,
+  currency TEXT NOT NULL,
+  pay_date DATE NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  return_comment TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_username TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  submitted_at TIMESTAMPTZ,
+  released_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  released_by_username TEXT,
+  released_at TIMESTAMPTZ,
+  cancelled_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS payment_run_items (
+  id SERIAL PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES payment_runs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('vendor_bill', 'investor_payout')),
+  vendor_invoice_id INTEGER REFERENCES vendor_invoices(id) ON DELETE CASCADE,
+  investment_id INTEGER REFERENCES investments(id) ON DELETE CASCADE,
+  amount NUMERIC(15, 3) NOT NULL CHECK (amount > 0),
+  vendor_payment_id INTEGER REFERENCES vendor_payments(id) ON DELETE SET NULL,
+  payout_id INTEGER REFERENCES investment_payouts(id) ON DELETE SET NULL,
+  CHECK ((kind = 'vendor_bill' AND vendor_invoice_id IS NOT NULL) OR (kind = 'investor_payout' AND investment_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS payment_run_items_run_idx ON payment_run_items (run_id);
+
+-- 0.5.92 (payroll, phase e part 1; docs/erp-v6-roadmap.md "Phase (e): the
+-- payroll flow", the user's answers 2026-12-06 "1 1 1 1 1").
+-- A leave request's type: only unpaid leave is deducted from pay, and only
+-- annual leave counts against the annual allowance. Existing ones: annual.
+ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS leave_type TEXT NOT NULL DEFAULT 'annual';
+ALTER TABLE leave_requests DROP CONSTRAINT IF EXISTS leave_requests_leave_type_check;
+ALTER TABLE leave_requests ADD CONSTRAINT leave_requests_leave_type_check CHECK (leave_type IN ('annual', 'sick', 'unpaid'));
+-- A person's bank account for salaries, kept apart from the HR record:
+-- seen only by HR, the accountant and the releaser (lib/payroll.ts).
+CREATE TABLE IF NOT EXISTS employee_pay_details (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  bank_name TEXT NOT NULL DEFAULT '',
+  iban TEXT NOT NULL DEFAULT '',
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Fixed monthly allowances (housing, transport …), added every month.
+CREATE TABLE IF NOT EXISTS employee_allowances (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  amount NUMERIC(13, 3) NOT NULL CHECK (amount > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS employee_allowances_user_idx ON employee_allowances (user_id);
+-- The accounts payroll posts to, by role.
+UPDATE gl_accounts SET system_key = 'social_insurance_payable'
+WHERE code = '2320' AND system_key IS NULL AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'social_insurance_payable');
+UPDATE gl_accounts SET system_key = 'social_insurance_expense'
+WHERE code = '6110' AND system_key IS NULL AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'social_insurance_expense');
+UPDATE gl_accounts SET system_key = 'staff_advances'
+WHERE code = '1230' AND system_key IS NULL AND NOT EXISTS (SELECT 1 FROM gl_accounts WHERE system_key = 'staff_advances');
+
+-- 0.5.93 (payroll, phase e part 2): the monthly batch. A payroll_runs row
+-- with a status is a batch (older one-click runs have none): HR prepares it
+-- (draft), submits, the accountant verifies (or returns it), the CEO or the
+-- Super Admin releases it (or returns it), which posts the month's salaries
+-- and their payment. One live batch per month.
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS status TEXT;
+ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS payroll_runs_status_check;
+ALTER TABLE payroll_runs ADD CONSTRAINT payroll_runs_status_check CHECK (status IS NULL OR status IN ('draft', 'submitted', 'verified', 'released', 'cancelled'));
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS currency TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS financial_account_id INTEGER REFERENCES financial_accounts(id) ON DELETE SET NULL;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS pay_date DATE;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS prepared_by_username TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS verified_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS verified_by_username TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS released_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS released_by_username TEXT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS released_at TIMESTAMPTZ;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS return_comment TEXT NOT NULL DEFAULT '';
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS accrual_entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT;
+ALTER TABLE payroll_runs ADD COLUMN IF NOT EXISTS payment_entry_id INTEGER REFERENCES gl_journal_entries(id) ON DELETE RESTRICT;
+-- A cancelled batch frees its month.
+ALTER TABLE payroll_runs DROP CONSTRAINT IF EXISTS payroll_runs_run_month_key;
+CREATE UNIQUE INDEX IF NOT EXISTS payroll_runs_month_live_idx ON payroll_runs (run_month) WHERE status IS NULL OR status <> 'cancelled';
+-- One person's line: what HR set (basic, allowances, unpaid days, Omani,
+-- one-offs), and once released the figures as paid (for the payslip).
+CREATE TABLE IF NOT EXISTS payroll_lines (
+  id SERIAL PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT NOT NULL,
+  department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+  basic NUMERIC(13, 3) NOT NULL,
+  allowances NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  unpaid_days NUMERIC(5, 1) NOT NULL DEFAULT 0,
+  omani BOOLEAN NOT NULL,
+  gross NUMERIC(13, 3),
+  si_employee NUMERIC(13, 3),
+  si_employer NUMERIC(13, 3),
+  net NUMERIC(13, 3),
+  employer_cost NUMERIC(13, 3),
+  transaction_id INTEGER REFERENCES accounting_transactions(id) ON DELETE SET NULL,
+  UNIQUE (run_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS payroll_line_items (
+  id SERIAL PRIMARY KEY,
+  line_id INTEGER NOT NULL REFERENCES payroll_lines(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('bonus', 'overtime', 'other_addition', 'advance_repayment', 'other_deduction')),
+  label TEXT NOT NULL DEFAULT '',
+  amount NUMERIC(13, 3) NOT NULL CHECK (amount > 0)
+);
+
+-- 0.5.97 (gap audit; the user: "1"): a record with others under it is no
+-- longer deleted along with them. Deleting a customer deleted their invoices
+-- (paid ones too), an investor their investments, an investment its
+-- payouts, a supporter their support records, a vendor bill its payments,
+-- and took those out of the ledger. The app now refuses first and names
+-- what's there (lib/inUse.ts); here the database refuses too, as a
+-- backstop. (A payment run's items still go with a bill or investment: the
+-- app refuses while the run is open; a cancelled run just loses the line.)
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('issued_invoices', 'issued_invoices_customer_id_fkey', 'customer_id', 'customers'),
+    ('investments', 'investments_investor_id_fkey', 'investor_id', 'investors'),
+    ('investment_payouts', 'investment_payouts_investment_id_fkey', 'investment_id', 'investments'),
+    ('government_support', 'government_support_supporter_id_fkey', 'supporter_id', 'government_supporters'),
+    ('vendor_payments', 'vendor_payments_vendor_invoice_id_fkey', 'vendor_invoice_id', 'vendor_invoices')
+  ) AS t(tbl, con, col, parent)
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = r.con AND conrelid = r.tbl::regclass AND confdeltype = 'c') THEN
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES %I(id) ON DELETE RESTRICT', r.tbl, r.con, r.col, r.parent);
+    END IF;
+  END LOOP;
+END $$;
+
+-- 0.5.99 (gap audit; the user: "1"): scheduled jobs watched
+-- (lib/jobSteps.ts). One row per step ("sweep.gl") with its last success
+-- and last error, and one per job ("sweep.run") with when it last ran,
+-- which the other jobs watch; `alerted_on` is the Muscat day the Super Admin
+-- was last emailed about it (at most once a day each).
+CREATE TABLE IF NOT EXISTS job_steps (
+  step TEXT PRIMARY KEY,
+  last_ok_at TIMESTAMPTZ,
+  last_error TEXT,
+  last_error_at TIMESTAMPTZ,
+  alerted_on DATE
+);
+
+-- 0.5.100 (docs/erp-v6-roadmap.md "Investor & Government Relations", part 1;
+-- the user's answers 2026-12-08): the Investor & Government Relations module.
+-- It works on the same investor and government-body lists Accounting uses
+-- (one list, no duplicates), and keeps the relationship itself here.
+--
+-- The user: "accounting staff should not see the list". So the shared lists
+-- get `in_accounting`: rows already there (entered in Accounting) keep true;
+-- a body the Relations team adds starts false, and Accounting's lists,
+-- forms and routes don't show it until it's handed over (a button now; on
+-- Committed / Approved in later parts). The profile, contact people and
+-- everything else live in relation_* tables, which only the Relations
+-- module reads.
+ALTER TABLE department_modules DROP CONSTRAINT IF EXISTS department_modules_module_key_check;
+ALTER TABLE department_modules ADD CONSTRAINT department_modules_module_key_check
+  CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales', 'relations'));
+ALTER TABLE user_module_grants DROP CONSTRAINT IF EXISTS user_module_grants_module_key_check;
+ALTER TABLE user_module_grants ADD CONSTRAINT user_module_grants_module_key_check
+  CHECK (module_key IN ('procurement', 'inventory', 'accounting', 'hr', 'sales', 'relations'));
+
+ALTER TABLE investors ADD COLUMN IF NOT EXISTS in_accounting BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE government_supporters ADD COLUMN IF NOT EXISTS in_accounting BOOLEAN NOT NULL DEFAULT true;
+
+-- One relationship profile per investor or government body (exactly one of
+-- the two references), made by the triggers below whichever side adds it.
+CREATE TABLE IF NOT EXISTS relation_orgs (
+  id SERIAL PRIMARY KEY,
+  investor_id INTEGER UNIQUE REFERENCES investors(id) ON DELETE CASCADE,
+  supporter_id INTEGER UNIQUE REFERENCES government_supporters(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'prospect' CHECK (status IN ('prospect', 'engaged', 'active', 'dormant', 'declined')),
+  priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('high', 'medium', 'low')),
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  website TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  nda_signed_on DATE,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((investor_id IS NULL) <> (supporter_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS relation_orgs_owner_idx ON relation_orgs (owner_id);
+CREATE INDEX IF NOT EXISTS relation_orgs_status_idx ON relation_orgs (status);
+
+-- The people we deal with at each one.
+CREATE TABLE IF NOT EXISTS relation_contacts (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES relation_orgs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  is_primary BOOLEAN NOT NULL DEFAULT false,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS relation_contacts_org_idx ON relation_contacts (org_id);
+-- At most one primary contact per organization.
+CREATE UNIQUE INDEX IF NOT EXISTS relation_contacts_primary_idx ON relation_contacts (org_id) WHERE is_primary;
+
+-- A body added in Accounting is one that put money in ("active"); one the
+-- Relations team adds starts as a prospect (the app then sets its fields).
+CREATE OR REPLACE FUNCTION relation_org_for_investor() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO relation_orgs (investor_id, status)
+    VALUES (NEW.id, CASE WHEN NEW.in_accounting THEN 'active' ELSE 'prospect' END)
+    ON CONFLICT (investor_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS investors_relation_org ON investors;
+CREATE TRIGGER investors_relation_org AFTER INSERT ON investors
+  FOR EACH ROW EXECUTE FUNCTION relation_org_for_investor();
+
+CREATE OR REPLACE FUNCTION relation_org_for_supporter() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO relation_orgs (supporter_id, status)
+    VALUES (NEW.id, CASE WHEN NEW.in_accounting THEN 'active' ELSE 'prospect' END)
+    ON CONFLICT (supporter_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS government_supporters_relation_org ON government_supporters;
+CREATE TRIGGER government_supporters_relation_org AFTER INSERT ON government_supporters
+  FOR EACH ROW EXECUTE FUNCTION relation_org_for_supporter();
+
+-- The ones that already exist: active if money was recorded, else prospect.
+INSERT INTO relation_orgs (investor_id, status)
+  SELECT i.id, CASE WHEN EXISTS (SELECT 1 FROM investments x WHERE x.investor_id = i.id) THEN 'active' ELSE 'prospect' END
+  FROM investors i
+  ON CONFLICT (investor_id) DO NOTHING;
+INSERT INTO relation_orgs (supporter_id, status)
+  SELECT s.id, CASE WHEN EXISTS (SELECT 1 FROM government_support x WHERE x.supporter_id = s.id) THEN 'active' ELSE 'prospect' END
+  FROM government_supporters s
+  ON CONFLICT (supporter_id) DO NOTHING;
+
+-- The Investor & Government Relations Department gets the module at Edit
+-- (its members do the work; the Super Admin can change it in Organization).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'relations_module_seed') THEN
+    INSERT INTO department_modules (department_id, module_key, level)
+      SELECT id, 'relations', 'edit' FROM departments WHERE lower(name) = 'investor & government relations'
+    ON CONFLICT DO NOTHING;
+    INSERT INTO one_time_migrations (key) VALUES ('relations_module_seed');
+  END IF;
+END $$;
+
+-- 0.5.101 (docs/erp-v6-roadmap.md "Investor & Government Relations", part 2;
+-- the user's "go" on the defaults, 2026-12-08): meetings and follow-ups.
+-- Every meeting, call, email, visit or documents sent, with who took part
+-- (our staff, their people), notes and the next step. A follow-up date
+-- emails the relationship owner (or, with no owner, whoever logged it) on
+-- the morning it's due (the reminder sweep). A future meeting, call or visit
+-- can go on the Calendar for our attendees (calendar_event_id); the Calendar
+-- shows a meeting only to its attendees, those above them and Admin-level.
+CREATE TABLE IF NOT EXISTS relation_interactions (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES relation_orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('meeting', 'call', 'email', 'visit', 'documents', 'other')),
+  happened_at TIMESTAMPTZ NOT NULL,
+  duration_minutes INTEGER CHECK (duration_minutes IS NULL OR duration_minutes BETWEEN 5 AND 1440),
+  subject TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  next_step TEXT NOT NULL DEFAULT '',
+  follow_up_on DATE,
+  follow_up_done_at TIMESTAMPTZ,
+  follow_up_done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  follow_up_reminded_at TIMESTAMPTZ,
+  calendar_event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS relation_interactions_org_idx ON relation_interactions (org_id, happened_at DESC);
+CREATE INDEX IF NOT EXISTS relation_interactions_open_follow_up_idx ON relation_interactions (follow_up_on)
+  WHERE follow_up_on IS NOT NULL AND follow_up_done_at IS NULL;
+
+-- Who took part: our staff, and their people.
+CREATE TABLE IF NOT EXISTS relation_interaction_users (
+  interaction_id INTEGER NOT NULL REFERENCES relation_interactions(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (interaction_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS relation_interaction_contacts (
+  interaction_id INTEGER NOT NULL REFERENCES relation_interactions(id) ON DELETE CASCADE,
+  contact_id INTEGER NOT NULL REFERENCES relation_contacts(id) ON DELETE CASCADE,
+  PRIMARY KEY (interaction_id, contact_id)
+);
+
+-- 0.5.102 (docs/erp-v6-roadmap.md "Investor & Government Relations", part 3;
+-- the user's "go" on the first options, 2026-12-08): funding rounds.
+-- A round (equity or loan, as Accounting records investments) with a target,
+-- and for equity the pre-money valuation and % offered. Each investor in it
+-- moves through stages; Committed hands the investor to Accounting and tells
+-- the accountant, who records the money when it arrives (Accounting →
+-- Capital); the Relations team then links that investment, which makes the
+-- entry Invested. Every stage change is kept.
+CREATE TABLE IF NOT EXISTS funding_rounds (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  round_type TEXT NOT NULL CHECK (round_type IN ('equity', 'loan')),
+  target_amount NUMERIC(13, 3) NOT NULL CHECK (target_amount > 0),
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  pre_money_valuation NUMERIC(15, 3) CHECK (pre_money_valuation IS NULL OR pre_money_valuation > 0),
+  equity_offered_pct NUMERIC(6, 3) CHECK (equity_offered_pct IS NULL OR (equity_offered_pct > 0 AND equity_offered_pct <= 100)),
+  opens_on DATE,
+  closes_on DATE,
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'open', 'closed', 'cancelled')),
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS round_investors (
+  id SERIAL PRIMARY KEY,
+  round_id INTEGER NOT NULL REFERENCES funding_rounds(id) ON DELETE CASCADE,
+  org_id INTEGER NOT NULL REFERENCES relation_orgs(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL DEFAULT 'identified' CHECK (stage IN
+    ('identified', 'contacted', 'meeting', 'materials', 'due_diligence', 'term_sheet', 'committed', 'invested', 'declined')),
+  expected_amount NUMERIC(13, 3) CHECK (expected_amount IS NULL OR expected_amount > 0),
+  committed_amount NUMERIC(13, 3) CHECK (committed_amount IS NULL OR committed_amount > 0),
+  committed_on DATE,
+  declined_reason TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  -- The investment the accountant recorded for it (one entry per investment).
+  investment_id INTEGER UNIQUE REFERENCES investments(id) ON DELETE SET NULL,
+  stage_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (round_id, org_id)
+);
+CREATE INDEX IF NOT EXISTS round_investors_org_idx ON round_investors (org_id);
+
+CREATE TABLE IF NOT EXISTS round_investor_stages (
+  id SERIAL PRIMARY KEY,
+  round_investor_id INTEGER NOT NULL REFERENCES round_investors(id) ON DELETE CASCADE,
+  from_stage TEXT,
+  to_stage TEXT NOT NULL,
+  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS round_investor_stages_entry_idx ON round_investor_stages (round_investor_id, changed_at);
+
+-- 0.5.103 (docs/erp-v6-roadmap.md "Investor & Government Relations", part 4;
+-- the user's "go" on the first options, 2026-12-08): government requests,
+-- and the conditions and reporting duties that come with support or
+-- investment.
+-- A request to a government body (grant, in-kind support, endorsement,
+-- MOU, approval or licence, pilot project, other) moves Preparing →
+-- Submitted → Under review → Approved / Rejected → Received. Approved with an
+-- amount hands the body to Accounting and tells the accountant; Received is
+-- reached only by linking the support record the accountant made
+-- (Accounting → Capital → Government support), as for investments.
+CREATE TABLE IF NOT EXISTS government_requests (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES relation_orgs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('grant', 'in_kind', 'endorsement', 'mou', 'approval', 'pilot', 'other')),
+  title TEXT NOT NULL,
+  reference TEXT NOT NULL DEFAULT '',
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  amount_requested NUMERIC(13, 3) CHECK (amount_requested IS NULL OR amount_requested > 0),
+  amount_approved NUMERIC(13, 3) CHECK (amount_approved IS NULL OR amount_approved > 0),
+  stage TEXT NOT NULL DEFAULT 'preparing' CHECK (stage IN ('preparing', 'submitted', 'under_review', 'approved', 'rejected', 'received')),
+  submitted_on DATE,
+  decided_on DATE,
+  decision_notes TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  support_id INTEGER UNIQUE REFERENCES government_support(id) ON DELETE SET NULL,
+  stage_changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS government_requests_org_idx ON government_requests (org_id);
+CREATE INDEX IF NOT EXISTS government_requests_stage_idx ON government_requests (stage);
+
+CREATE TABLE IF NOT EXISTS government_request_stages (
+  id SERIAL PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES government_requests(id) ON DELETE CASCADE,
+  from_stage TEXT,
+  to_stage TEXT NOT NULL,
+  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS government_request_stages_request_idx ON government_request_stages (request_id, changed_at);
+
+-- What we owe in return (item 8): a milestone, a report or a condition, with
+-- a due date, on an investor or a government body, optionally tied to one
+-- request or one place in a funding round. Its owner (else the relationship
+-- owner, else whoever added it) is emailed a week before it's due and on the
+-- day, until it's marked done.
+CREATE TABLE IF NOT EXISTS relation_obligations (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES relation_orgs(id) ON DELETE CASCADE,
+  request_id INTEGER REFERENCES government_requests(id) ON DELETE CASCADE,
+  round_investor_id INTEGER REFERENCES round_investors(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('report', 'milestone', 'condition')),
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  due_on DATE,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  done_at TIMESTAMPTZ,
+  done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  early_reminded_at TIMESTAMPTZ,
+  due_reminded_at TIMESTAMPTZ,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (request_id IS NULL OR round_investor_id IS NULL)
+);
+CREATE INDEX IF NOT EXISTS relation_obligations_org_idx ON relation_obligations (org_id);
+CREATE INDEX IF NOT EXISTS relation_obligations_open_idx ON relation_obligations (due_on) WHERE done_at IS NULL AND due_on IS NOT NULL;

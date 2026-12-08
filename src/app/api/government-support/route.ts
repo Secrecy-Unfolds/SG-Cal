@@ -1,3 +1,4 @@
+import { todayMuscat } from "@/lib/time";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
@@ -5,6 +6,10 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createGovernmentSupport, listGovernmentSupport } from "@/lib/governmentSupport";
 import { goneMessage } from "@/lib/notFound";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
+import { bankAccountError, parseBankAccountId } from "@/lib/financialAccounts";
+import { closedPeriodError } from "@/lib/periodClosing";
 
 export const runtime = "nodejs";
 
@@ -35,7 +40,7 @@ export const POST = withSaveKey("government-support", async (req: NextRequest) =
   const supporterId = typeof body?.supporterId === "number" ? body.supporterId : NaN;
   const amount = typeof body?.amount === "number" ? body.amount : NaN;
   const currency = typeof body?.currency === "string" && body.currency.trim() ? body.currency.trim() : "OMR";
-  const date = typeof body?.date === "string" && body.date ? body.date : new Date().toISOString().slice(0, 10);
+  const date = typeof body?.date === "string" && body.date ? body.date : todayMuscat();
   const expectations = typeof body?.expectations === "string" && body.expectations.trim() ? body.expectations.trim() : null;
 
   if (!Number.isInteger(supporterId) || supporterId <= 0) {
@@ -44,9 +49,17 @@ export const POST = withSaveKey("government-support", async (req: NextRequest) =
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
+  // 0.5.64: the bank or cash account it moved through (optional).
+  const financialAccountId = parseBankAccountId(body?.financialAccountId);
+  const accountError = await bankAccountError(financialAccountId, currency);
+  if (accountError) return NextResponse.json({ error: accountError }, { status: 400 });
+  const periodError = await closedPeriodError(date);
+  if (periodError) return NextResponse.json({ error: periodError }, { status: 400 });
 
   try {
-    const record = await createGovernmentSupport({ supporterId, amount, currency, date, expectations, createdBy: session.uid });
+    const record = await withGlPosting(glActor(session), () => createGovernmentSupport({ supporterId, amount, currency, date, expectations, createdBy: session.uid, financialAccountId }));
     return NextResponse.json({ record }, { status: 201 });
   } catch (err: any) {
     if (err?.message === "Supporter not found") {

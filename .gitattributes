@@ -1,0 +1,15 @@
+# Binary files: Git must never change their line endings or diff them as
+# text. This repo is worked on from Windows with core.autocrlf=true, and a
+# font changed that way would be damaged (docs/erp-v6-roadmap.md, "The
+# Arabic PDF font must never break a PDF").
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary

@@ -14,6 +14,7 @@ import {
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { preferredVendorChangedEmail, productDeletedEmail, productUpdatedEmail } from "@/lib/procurementEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export const runtime = "nodejs";
 
@@ -103,6 +104,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!input.name) {
     return NextResponse.json({ error: "Product name is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(input.currency, {
+    "Unit price": input.unitPrice,
+    "Shipping cost": input.shippingCost,
+    "Customs cost": input.customsCost,
+  });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
 
   if (input.preferredVendorId !== null) {
     const linked = await productHasVendor(id, input.preferredVendorId);

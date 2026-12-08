@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import ApprovalsBanner from "@/components/approvals/ApprovalsBanner";
 import { listUsers } from "@/lib/users";
 import { listDepartments } from "@/lib/org";
 import { listPurchaseOrders } from "@/lib/purchaseOrders";
@@ -140,5 +141,12 @@ export default async function CeoOverviewPage() {
     salesOrdersChart,
   };
 
-  return <CeoOverviewView data={data} />;
+  // 0.5.88 (F6): the CEO lands here, not the home page, so the approvals
+  // waiting for them show here too.
+  return (
+    <>
+      <ApprovalsBanner session={session} />
+      <CeoOverviewView data={data} />
+    </>
+  );
 }

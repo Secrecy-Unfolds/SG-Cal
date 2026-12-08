@@ -1,4 +1,4 @@
-import { toMuscatDateInput } from "@/lib/time";
+import { todayMuscat } from "@/lib/time";
 
 // Client-safe (no server-only imports) helpers for the start-date
 // hierarchy: Strategy.start_date <= Milestone.start_date <= Stage.start_date
@@ -7,9 +7,8 @@ import { toMuscatDateInput } from "@/lib/time";
 // names which ancestor set it, for error messages ("Stage \"X\"").
 export type StartFloor = { date: string; label: string } | null;
 
-export function todayMuscat(): string {
-  return toMuscatDateInput(new Date());
-}
+// Moved to lib/time (0.5.96); still importable from here.
+export { todayMuscat };
 
 // What a brand-new child's start date pre-fills with: today, unless the
 // parent hasn't started yet, in which case the parent's own start — never

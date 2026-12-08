@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteCapitalBudget, updateCapitalBudget } from "@/lib/capitalBudgets";
 import { goneMessage } from "@/lib/notFound";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export const runtime = "nodejs";
 
@@ -38,6 +39,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
 
   const budget = await updateCapitalBudget(id, { label, periodStart, periodEnd, productId, amount, currency });
   if (!budget) return NextResponse.json({ error: goneMessage("capital budget") }, { status: 404 });

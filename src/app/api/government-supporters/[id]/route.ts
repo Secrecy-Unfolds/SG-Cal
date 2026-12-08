@@ -1,9 +1,11 @@
+import { refusedDeleteMessage } from "@/lib/inUse";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteGovernmentSupporter, updateGovernmentSupporter } from "@/lib/governmentSupport";
 import { isSupporterType } from "@/lib/governmentSupportDisplay";
 import { goneMessage } from "@/lib/notFound";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
 
 export const runtime = "nodejs";
 
@@ -44,6 +46,16 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteGovernmentSupporter(id);
-  return NextResponse.json({ ok: true });
+  let outcome: Awaited<ReturnType<typeof deleteGovernmentSupporter>>;
+  try {
+    outcome = await withGlPosting(glActor(session), () => deleteGovernmentSupporter(id));
+  } catch (err) {
+    // Records still under it (0.5.97, lib/inUse.ts).
+    const refused = refusedDeleteMessage(err, "supporter");
+    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
+    throw err;
+  }
+  if (outcome === "gone") return NextResponse.json({ error: goneMessage("supporter") }, { status: 404 });
+  // "removed": Investor & Government Relations keeps it (0.5.100).
+  return NextResponse.json({ ok: true, removed: outcome === "removed" });
 }

@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import ConfirmModal from "@/components/ConfirmModal";
 import FinancialAccountFormModal from "@/components/accounting/FinancialAccountFormModal";
-import type { FinancialAccountRow } from "@/lib/financialAccounts";
+import type { BankLedgerStatus, FinancialAccountRow } from "@/lib/financialAccounts";
 import type { PaginatedResult } from "@/lib/pagination";
 import { FINANCIAL_ACCOUNT_TYPE_LABELS } from "@/lib/accountingDisplay";
 import { formatMoney } from "@/lib/procurementDisplay";
@@ -14,9 +14,13 @@ import { AnimatePresence } from "motion/react";
 
 export default function FinancialAccountsClient({
   initial,
+  bankStatus,
   isAdmin,
 }: {
   initial: PaginatedResult<FinancialAccountRow>;
+  // 0.5.62: balances come from the General Ledger; this says what isn't on
+  // any account yet, and what isn't in the ledger yet.
+  bankStatus: BankLedgerStatus;
   isAdmin: boolean;
 }) {
   const router = useAppRouter();
@@ -114,6 +118,49 @@ export default function FinancialAccountsClient({
         </div>
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
+
+      {bankStatus.unassigned.length > 0 && (
+        <HudFrame
+          corners="tl-br"
+          className="mt-4 bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/30 rounded-xl p-4"
+        >
+          <div className="text-sm font-semibold">Bank — main (not on a bank or cash account)</div>
+          <p className="text-xs text-black/60 dark:text-white/60 mt-1">
+            Money the ledger holds without a bank or cash account: invoice payments, payroll, recurring entries,
+            capital, payouts and vendor payments, and transactions saved as &quot;Unassigned&quot;.
+          </p>
+          <div className="flex flex-wrap gap-x-6 gap-y-1 mt-2">
+            {bankStatus.unassigned.map((u) => (
+              <span
+                key={u.currency}
+                className={`text-lg font-semibold ${parseFloat(u.balance) < 0 ? "text-red-600 dark:text-red-400" : ""}`}
+              >
+                {formatMoney(u.balance, u.currency)}
+              </span>
+            ))}
+          </div>
+        </HudFrame>
+      )}
+
+      {(bankStatus.historyToConvert > 0 || bankStatus.waitingToPost > 0) && (
+        <div className="mt-4 space-y-1 text-xs text-black/60 dark:text-white/60">
+          <p>Balances are what the General Ledger holds.</p>
+          {bankStatus.historyToConvert > 0 && (
+            <p>
+              {bankStatus.historyToConvert} older record{bankStatus.historyToConvert === 1 ? " isn't" : "s aren't"} in
+              the ledger yet, so {bankStatus.historyToConvert === 1 ? "it doesn't" : "they don't"} count here. A Super
+              Admin can add them under General Ledger → Convert history.
+            </p>
+          )}
+          {bankStatus.waitingToPost > 0 && (
+            <p>
+              {bankStatus.waitingToPost} record{bankStatus.waitingToPost === 1 ? " is" : "s are"} waiting to post to the
+              ledger (General Ledger → Waiting to post) and {bankStatus.waitingToPost === 1 ? "isn't" : "aren't"} counted
+              yet.
+            </p>
+          )}
+        </div>
+      )}
 
       <AnimatePresence>
         {isAdmin && showCreate && (

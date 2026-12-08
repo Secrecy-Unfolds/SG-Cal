@@ -17,6 +17,7 @@ import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
 import { AnimatePresence } from "motion/react";
+import { LEAVE_TYPE_LABELS } from "@/lib/payrollDisplay";
 
 type PendingDecision = { request: LeaveRequestRow; status: "approved" | "rejected" };
 
@@ -104,6 +105,11 @@ export default function LeaveRequestsAdminClient({
                   >
                     {LEAVE_STATUS_LABELS[r.status]}
                   </span>
+                  {r.leave_type && r.leave_type !== "annual" && (
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 bg-black/5 dark:bg-white/10">
+                      {LEAVE_TYPE_LABELS[r.leave_type]}
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-black/50 dark:text-white/50">
                   {formatDateOnly(r.start_date)}

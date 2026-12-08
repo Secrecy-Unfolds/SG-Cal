@@ -13,8 +13,10 @@ import { CHIEF_OFFICERS, type DepartmentRow, type FacilityRow, type JobTitleRow,
 import type { TeamRow } from "@/lib/projectDisplay";
 import type { PaginatedResult } from "@/lib/pagination";
 import TabFade from "@/components/hud/TabFade";
+import DashboardDirectoryPanel from "@/components/organization/DashboardDirectoryPanel";
+import type { DashboardDirectory } from "@/lib/dashboardDirectory";
 
-type Tab = "departments" | "titles" | "facilities" | "teams" | "chart";
+type Tab = "dashboards" | "departments" | "titles" | "facilities" | "teams" | "chart";
 
 export default function OrganizationTabs({
   departmentsInitial,
@@ -26,6 +28,8 @@ export default function OrganizationTabs({
   roots,
   unplaced,
   dashboardLinks,
+  directory,
+  isSuperAdmin = false,
 }: {
   departmentsInitial: PaginatedResult<DepartmentRow>;
   titles: JobTitleRow[];
@@ -37,11 +41,19 @@ export default function OrganizationTabs({
   unplaced: OrgChartNode[];
   // The CEO / Chief Officer dashboards this viewer may open.
   dashboardLinks: { ceo: boolean; chiefOfficerSlugs: string[] };
+  // The Division / Director / Department / Project / Team dashboards this
+  // viewer may open (lib/dashboardDirectory.ts) — the sidebar's old picker.
+  directory: DashboardDirectory;
+  // 0.5.87 (F1): only the Super Admin sets a Department's module levels.
+  isSuperAdmin?: boolean;
 }) {
   const chiefLinks = CHIEF_OFFICERS.filter((c) => dashboardLinks.chiefOfficerSlugs.includes(c.slug));
-  const [tab, setTab] = useState<Tab>("departments");
+  // Dashboards first (0.5.40): picking a Department's dashboard happens
+  // here now, not in the sidebar.
+  const [tab, setTab] = useState<Tab>("dashboards");
 
   const tabs: { key: Tab; label: string }[] = [
+    { key: "dashboards", label: "Dashboards" },
     { key: "departments", label: "Departments" },
     { key: "titles", label: "Job Titles" },
     { key: "facilities", label: "Facilities" },
@@ -78,7 +90,8 @@ export default function OrganizationTabs({
       )}
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
       <TabFade tabKey={tab}>
-        {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} />}
+        {tab === "dashboards" && <DashboardDirectoryPanel directory={directory} />}
+        {tab === "departments" && <DepartmentsClient initial={departmentsInitial} users={users} isSuperAdmin={isSuperAdmin} />}
         {tab === "titles" && <JobTitlesClient titles={titles} />}
         {tab === "facilities" && <FacilitiesClient facilities={facilities} />}
         {tab === "teams" && <TeamsManager teams={teams} projects={projects} users={users} isAdmin />}

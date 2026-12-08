@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { putSensitiveFile } from "@/lib/privateBlob";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { addEmployeeDocument, getEmployeeDetailsForViewer, listEmployeeDocuments } from "@/lib/hr";
@@ -33,7 +33,11 @@ export async function GET(_req: NextRequest, { params }: { params: { userId: str
       { status: view.reason === "not_found" ? 404 : 403 }
     );
   }
-  return NextResponse.json({ documents: await listEmployeeDocuments(userId) });
+  // The storage address never leaves the server: the page opens each file
+  // through /api/files/employee-document/<id>, which checks permission
+  // every time (lib/fileAccess.ts, 0.5.31).
+  const documents = (await listEmployeeDocuments(userId)).map((d) => ({ ...d, blob_url: "" }));
+  return NextResponse.json({ documents });
 }
 
 // Admin-level only — uploading/editing an employee's record (and its
@@ -75,20 +79,18 @@ export async function POST(req: NextRequest, { params }: { params: { userId: str
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-  const blob = await put(`hr/employees/${userId}-${docType}-${Date.now()}-${safeName}`, file, {
-    access: "public",
-    addRandomSuffix: true,
-  });
+  // Private store when connected, else public as before (lib/privateBlob.ts, 0.5.33).
+  const storedUrl = await putSensitiveFile(`hr/employees/${userId}-${docType}-${Date.now()}-${safeName}`, file, file.type || undefined);
 
   const document = await addEmployeeDocument({
     userId,
     docType,
-    blobUrl: blob.url,
+    blobUrl: storedUrl,
     fileName: file.name,
     mimeType: file.type,
     sizeBytes: file.size,
     uploadedBy: session.uid,
   });
 
-  return NextResponse.json({ document }, { status: 201 });
+  return NextResponse.json({ document: { ...document, blob_url: "" } }, { status: 201 });
 }

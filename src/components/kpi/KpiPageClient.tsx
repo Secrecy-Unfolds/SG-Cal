@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import PageHeader from "@/components/hud/PageHeader";
+import ImportButton from "@/components/imports/ImportButton";
 import FolderTabs from "@/components/hud/FolderTabs";
 import type { KpiPeriodRow } from "@/lib/kpi";
 import KpiPeriodsPanel from "@/components/kpi/KpiPeriodsPanel";
@@ -78,7 +79,10 @@ export default function KpiPageClient({
 
   return (
     <div>
-      <PageHeader label="HR" title="KPIs" />
+      <PageHeader label="HR" title="KPIs">
+        {/* This page is for Admin-level and managers, the same as the KPI import. */}
+        <ImportButton type="kpis" />
+      </PageHeader>
       <FolderTabs tabs={tabs} active={tab} onChange={setTab} />
       <TabFade tabKey={tab}>
         {tab === "team" && <KpiTeamSummaryPanel periods={periods} periodId={periodId} onPeriodIdChange={setPeriodId} onView={viewEmployee} />}

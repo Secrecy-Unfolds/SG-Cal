@@ -4,6 +4,10 @@ import { isAdminLevel } from "@/lib/users";
 import { deleteRecurringIncome, updateRecurringIncome } from "@/lib/recurringIncome";
 import { isRecurringExpenseFrequency } from "@/lib/accountingDisplay";
 import { goneMessage } from "@/lib/notFound";
+import { checkPostingAccountChoice } from "@/lib/gl/accounts";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
+import { bankAccountError, parseBankAccountId } from "@/lib/financialAccounts";
+import { closedPeriodError } from "@/lib/periodClosing";
 
 export const runtime = "nodejs";
 
@@ -38,8 +42,28 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "A positive amount is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { Amount: amount });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
+  // 0.5.65: the bank or cash account it's paid from / into (optional).
+  const financialAccountId = parseBankAccountId(body?.financialAccountId);
+  const bankError = await bankAccountError(financialAccountId, currency);
+  if (bankError) return NextResponse.json({ error: bankError }, { status: 400 });
+  const periodError = await closedPeriodError(nextRunDate);
+  if (periodError) return NextResponse.json({ error: periodError }, { status: 400 });
+  const account = await checkPostingAccountChoice(body?.glAccountId, "income");
+  if (!account.ok) return NextResponse.json({ error: account.error }, { status: 400 });
 
-  const recurring = await updateRecurringIncome(id, { description, category, amount, currency, frequency, nextRunDate, active });
+  const recurring = await updateRecurringIncome(id, {
+    description,
+    category,
+    amount,
+    currency,
+    frequency,
+    nextRunDate,
+    active,
+    glAccountId: account.id,
+    financialAccountId,
+  });
   if (!recurring) return NextResponse.json({ error: goneMessage("recurring income entry") }, { status: 404 });
   return NextResponse.json({ recurring });
 }

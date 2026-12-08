@@ -1,9 +1,11 @@
+import { refusedDeleteMessage } from "@/lib/inUse";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteInvestment, getInvestmentById, updateInvestmentStatus } from "@/lib/investors";
 import { isValidStatusForType } from "@/lib/investorsDisplay";
 import { goneMessage } from "@/lib/notFound";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
 
 export const runtime = "nodejs";
 
@@ -50,6 +52,13 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteInvestment(id);
+  try {
+    await withGlPosting(glActor(session), () => deleteInvestment(id));
+  } catch (err) {
+    // Records still under it (0.5.97, lib/inUse.ts).
+    const refused = refusedDeleteMessage(err, "investment");
+    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }

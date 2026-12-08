@@ -14,6 +14,7 @@ import { countLeaveDays, countLeaveDaysInYear } from "@/lib/hrDisplay";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { leaveRequestSubmittedEmail } from "@/lib/hrEmailTemplates";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { isLeaveType } from "@/lib/payrollDisplay";
 
 export const runtime = "nodejs";
 
@@ -59,6 +60,9 @@ export const POST = withSaveKey("leave-request", async (req: NextRequest) => {
   const startDate = typeof body?.startDate === "string" ? body.startDate : "";
   const endDate = typeof body?.endDate === "string" ? body.endDate : "";
   const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  // 0.5.92 (payroll): annual unless said otherwise; unpaid is deducted from pay.
+  const leaveType = body?.leaveType === undefined ? "annual" : body.leaveType;
+  if (!isLeaveType(leaveType)) return NextResponse.json({ error: "Choose the leave type" }, { status: 400 });
 
   if (!startDate || !endDate) {
     return NextResponse.json({ error: "Start and end date are required" }, { status: 400 });
@@ -87,9 +91,9 @@ export const POST = withSaveKey("leave-request", async (req: NextRequest) => {
   const year = Number(startDate.slice(0, 4));
   const balance = await getLeaveBalance(session.uid, year);
   const daysInYear = countLeaveDaysInYear(startDate, endDate, holidayDates, year);
-  const exceedsBalance = balance.remaining !== null && daysInYear > balance.remaining;
+  const exceedsBalance = leaveType === "annual" && balance.remaining !== null && daysInYear > balance.remaining;
 
-  const request = await createLeaveRequest({ userId: session.uid, startDate, endDate, reason });
+  const request = await createLeaveRequest({ userId: session.uid, startDate, endDate, reason, leaveType });
 
   const recipients = await getAdminLevelRecipientEmails("hr");
   const { subject, html } = leaveRequestSubmittedEmail(request, { days, remaining: balance.remaining, exceedsBalance });

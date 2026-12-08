@@ -62,6 +62,14 @@ export function getMuscatNowParts(): { dateKey: string; hhmm: string; weekday: n
 }
 
 // "YYYY-MM-DD" / "HH:mm" for pre-filling <input type="date"/"time"> in Muscat local time.
+// Today's date in Muscat, "YYYY-MM-DD" (0.5.96: moved here from
+// planTiming). Never today's ISO string cut to its date: that's the UTC
+// date, yesterday between midnight and 4 am in Muscat (lib/muscatToday.test.ts
+// keeps it out of the code).
+export function todayMuscat(): string {
+  return toMuscatDateInput(new Date());
+}
+
 export function toMuscatDateInput(date: Date): string {
   const y = formatMuscat(date, { year: "numeric" });
   const m = formatMuscat(date, { month: "2-digit" });

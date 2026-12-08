@@ -9,7 +9,7 @@ import {
   type DeliverableKind,
 } from "@/lib/planDeliverables";
 import { minutesOfMeetingJson } from "@/lib/planMinutesOfMeeting";
-import { del } from "@vercel/blob";
+import { deleteStoredFile } from "@/lib/privateBlob";
 
 export type EventType = "meeting" | "task";
 
@@ -356,7 +356,7 @@ export async function updateEvent(
 export async function deleteEvent(id: number): Promise<void> {
   const blobUrls = await deliverableBlobUrlsForEvents([id]);
   await query(`DELETE FROM events WHERE id = $1`, [id]);
-  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
+  await Promise.all(blobUrls.map((url) => deleteStoredFile(url)));
 }
 
 // An item's work — deliverables and minutes — plus, for a Strategy step,

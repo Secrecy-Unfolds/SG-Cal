@@ -7,7 +7,22 @@ import { getAppBaseUrl } from "@/lib/url";
 const ACCENT = "#0d1b2a";
 
 function invoiceCard(invoice: IssuedInvoiceRow, lineItems: InvoiceLineItemRow[]): string {
-  const total = lineItems.reduce((sum, li) => sum + parseFloat(li.line_amount), 0);
+  // 0.5.72 (A6 part 1): the total due includes the lines' VAT.
+  const subtotal = lineItems.reduce((sum, li) => sum + parseFloat(li.line_amount), 0);
+  const vat = lineItems.reduce((sum, li) => sum + (parseFloat(li.vat_amount ?? "0") || 0), 0);
+  const total = subtotal + vat;
+  const vatRows =
+    vat > 0
+      ? `
+            <tr>
+              <td colspan="2" style="padding-top:8px; font-size:13px; color:#4b5563; text-align:right;">Subtotal (before VAT)</td>
+              <td style="padding-top:8px; font-size:13px; color:#4b5563; text-align:right;">${escapeHtml(formatMoney(subtotal, invoice.currency))}</td>
+            </tr>
+            <tr>
+              <td colspan="2" style="padding-top:4px; font-size:13px; color:#4b5563; text-align:right;">VAT</td>
+              <td style="padding-top:4px; font-size:13px; color:#4b5563; text-align:right;">${escapeHtml(formatMoney(vat, invoice.currency))}</td>
+            </tr>`
+      : "";
   const rows = lineItems
     .map(
       (li) => `
@@ -35,9 +50,9 @@ function invoiceCard(invoice: IssuedInvoiceRow, lineItems: InvoiceLineItemRow[])
             ${escapeHtml(invoice.date)}${invoice.due_date ? ` &middot; due ${escapeHtml(invoice.due_date)}` : ""}
           </div>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px; border-top:1px solid #eef0f2;">
-            ${rows}
+            ${rows}${vatRows}
             <tr>
-              <td colspan="2" style="padding-top:8px; font-size:13px; font-weight:700; color:#111827; text-align:right;">Total</td>
+              <td colspan="2" style="padding-top:8px; font-size:13px; font-weight:700; color:#111827; text-align:right;">${vat > 0 ? "Total due" : "Total"}</td>
               <td style="padding-top:8px; font-size:13px; font-weight:700; color:#111827; text-align:right;">
                 ${escapeHtml(formatMoney(total, invoice.currency))}
               </td>
@@ -63,7 +78,7 @@ export function invoiceEmail(invoice: IssuedInvoiceRow, lineItems: InvoiceLineIt
     html: wrap(
       `Invoice ${invoice.invoice_number} from us`,
       "Invoice",
-      introText(`Dear ${escapeHtml(customer.name)}, please find your invoice below.`) + invoiceCard(invoice, lineItems)
+      introText(`Dear ${customer.name}, please find your invoice below.`) + invoiceCard(invoice, lineItems)
     ),
   };
 }

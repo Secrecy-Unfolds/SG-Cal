@@ -71,7 +71,7 @@ function eventCard(e: EventRow): string {
 }
 
 export function eventCreatedEmail(e: EventRow): { subject: string; html: string } {
-  const who = e.created_by_username ? escapeHtml(e.created_by_username) : "Someone";
+  const who = e.created_by_username || "Someone";
   const label = typeLabel(e).toLowerCase();
   return {
     subject: `New ${label}: ${e.title}`,
@@ -85,38 +85,35 @@ export function eventCreatedEmail(e: EventRow): { subject: string; html: string 
 
 export function eventUpdatedEmail(e: EventRow, who: string): { subject: string; html: string } {
   const label = typeLabel(e).toLowerCase();
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Updated ${label}: ${e.title}`,
     html: wrap(
-      `${whoSafe} updated "${e.title}"`,
+      `${who} updated "${e.title}"`,
       `${typeLabel(e)} updated`,
-      introText(`${whoSafe} made changes to this ${label}. Here are the current details:`) + eventCard(e)
+      introText(`${who} made changes to this ${label}. Here are the current details:`) + eventCard(e)
     ),
   };
 }
 
 export function meetingAttendeeRemovedEmail(e: EventRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Removed from meeting: ${e.title}`,
     html: wrap(
-      `${whoSafe} removed you from "${e.title}"`,
+      `${who} removed you from "${e.title}"`,
       "Removed from meeting",
-      introText(`${whoSafe} removed you as an attendee of this meeting:`) + eventCard(e)
+      introText(`${who} removed you as an attendee of this meeting:`) + eventCard(e)
     ),
   };
 }
 
 export function eventCanceledEmail(e: EventRow, who: string): { subject: string; html: string } {
   const label = typeLabel(e).toLowerCase();
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Canceled ${label}: ${e.title}`,
     html: wrap(
-      `${whoSafe} canceled "${e.title}"`,
+      `${who} canceled "${e.title}"`,
       `${typeLabel(e)} canceled`,
-      introText(`${whoSafe} removed this ${label} from the calendar. It was scheduled for:`) + eventCard(e)
+      introText(`${who} removed this ${label} from the calendar. It was scheduled for:`) + eventCard(e)
     ),
   };
 }
@@ -124,14 +121,13 @@ export function eventCanceledEmail(e: EventRow, who: string): { subject: string;
 // A meeting set to Cancelled (0.4.82) — unlike eventCanceledEmail (the
 // meeting was deleted), it stays on the calendar, marked Cancelled.
 export function meetingCancelledEmail(e: EventRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   return {
     subject: `Cancelled: ${e.title}`,
     html: wrap(
-      `${whoSafe} cancelled "${e.title}"`,
+      `${who} cancelled "${e.title}"`,
       "Meeting cancelled",
       introText(
-        `${whoSafe} cancelled this meeting — it won't take place. It stays on the calendar, marked Cancelled. It was scheduled for:`
+        `${who} cancelled this meeting — it won't take place. It stays on the calendar, marked Cancelled. It was scheduled for:`
       ) + eventCard(e)
     ),
   };
@@ -206,6 +202,48 @@ export function taskDueSoonEmail(e: EventRow): { subject: string; html: string }
       `"${e.title}" is due in about 3 hours`,
       "Task due soon",
       introText("Heads up — this task is due in about 3 hours:") + eventCard(e)
+    ),
+  };
+}
+
+// A CSV import's summary for one person (0.5.15, docs/erp-v6-roadmap.md
+// "Imports"): scoped 2026-11-22, "one mail per attendee with the summary and
+// details (even if he has 200 meetings)", never one email per row. Every
+// meeting and task the import added, changed or took them off, with each
+// one's full card.
+export type ImportedEventChange = "added" | "updated" | "removed";
+export type ImportedEventNotice = { event: EventRow; change: ImportedEventChange };
+
+const IMPORT_SECTIONS: { change: ImportedEventChange; heading: string }[] = [
+  { change: "added", heading: "Added for you" },
+  { change: "updated", heading: "Changed" },
+  { change: "removed", heading: "You were taken off" },
+];
+
+export function importedEventsEmail(who: string, notices: ImportedEventNotice[]): { subject: string; html: string } {
+  const count = (c: ImportedEventChange) => notices.filter((n) => n.change === c).length;
+  const parts = [
+    count("added") && `${count("added")} added`,
+    count("updated") && `${count("updated")} changed`,
+    count("removed") && `${count("removed")} removed`,
+  ].filter(Boolean);
+  const total = notices.length;
+  const byStart = (a: ImportedEventNotice, b: ImportedEventNotice) =>
+    new Date(a.event.start_at).getTime() - new Date(b.event.start_at).getTime();
+  const sections = IMPORT_SECTIONS.map(({ change, heading }) => {
+    const items = notices.filter((n) => n.change === change).sort(byStart);
+    if (items.length === 0) return "";
+    return (
+      `<div style="margin:18px 0 8px; font-size:12px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:#6b7280;">${heading} (${items.length})</div>` +
+      items.map((n) => eventCard(n.event)).join("")
+    );
+  }).join("");
+  return {
+    subject: `Calendar: ${total} item${total === 1 ? "" : "s"} from ${who}'s import`,
+    html: wrap(
+      `${who} imported calendar items that involve you: ${parts.join(", ")}`,
+      "Calendar import",
+      introText(`${who} imported a file of meetings and tasks. These involve you (${parts.join(", ")}):`) + sections
     ),
   };
 }

@@ -1,44 +1,28 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { useAppRouter } from "@/components/useAppRouter";
+import { useCallback } from "react";
 import type { PayrollRunRow } from "@/lib/accounting";
 import type { PaginatedResult } from "@/lib/pagination";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
-import BusyLabel from "@/components/hud/BusyLabel";
-import ConfirmModal from "@/components/ConfirmModal";
-import { AnimatePresence } from "motion/react";
-import { useSaveKey } from "@/components/useSaveKey";
-
-function currentMonthInput(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
+import type { BankAccountOption } from "@/lib/financialAccounts";
 
 function formatRunMonth(runMonth: string): string {
   const d = new Date(runMonth);
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+// Accounting → Payroll: the past runs, and (0.5.93) a link to the Payroll
+// page where HR prepares, the accountant verifies and the CEO or the Super
+// Admin releases. The one-click run is gone.
 export default function PayrollRunsClient({
   initial,
-  isAdmin,
 }: {
   initial: PaginatedResult<PayrollRunRow>;
+  // 0.5.65: the "Paid from" choices.
+  bankAccounts: BankAccountOption[];
   isAdmin: boolean;
 }) {
-  const saveKey = useSaveKey();
-  const router = useAppRouter();
-  const [month, setMonth] = useState(currentMonthInput());
-  const [running, setRunning] = useState(false);
-  // Run payroll asks first (0.4.66): a month can only be run once, and the
-  // run posts one salary expense per paid employee straight to the ledger.
-  // A refusal (already run, closed period, network) shows inside the dialog.
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
   const fetchPage = useCallback(async (page: number, pageSize: number) => {
     const res = await fetch(`/api/accounting/payroll-runs?page=${page}&pageSize=${pageSize}`);
     if (!res.ok) throw new Error("fetch failed");
@@ -56,62 +40,24 @@ export default function PayrollRunsClient({
     error: pageError,
   } = useServerPagination(initial, fetchPage);
 
-  async function handleRunPayroll() {
-    setRunning(true);
-    setError(null);
-    setSuccessMessage(null);
-    try {
-      const runMonth = `${month}-01`;
-      const res = await saveKey.post("/api/accounting/payroll-runs", { runMonth });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? "Failed to run payroll");
-        return;
-      }
-      setConfirming(false);
-      setSuccessMessage(`Payroll run — ${data.transactionsCreated} employee${data.transactionsCreated === 1 ? "" : "s"} paid.`);
-      router.refresh();
-    } catch {
-      setError("Network error — check your connection and try again.");
-    } finally {
-      setRunning(false);
-    }
-  }
-
   return (
     <div>
-      {isAdmin && (
-        <HudFrame
-          corners="all"
-          className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 mb-4 flex flex-wrap items-end gap-3"
-        >
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Month</label>
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              className="rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm dark:[color-scheme:dark]"
-            />
-          </div>
-          <span className="btn-glow inline-block">
-            <button
-              onClick={() => {
-                setError(null);
-                setSuccessMessage(null);
-                setConfirming(true);
-              }}
-              disabled={running || !month}
-              className="bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium disabled:opacity-50"
-            >
-              <BusyLabel busy={running} label="Running...">Run payroll</BusyLabel>
-            </button>
-          </span>
-        </HudFrame>
-      )}
+      {/* 0.5.93 (payroll phase e): payroll is prepared by HR, verified by the
+          accountant and released by the CEO or the Super Admin on its own
+          page; the one-click run is gone. Past runs stay listed below. */}
+      <HudFrame
+        corners="all"
+        className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 mb-4 flex flex-wrap items-center justify-between gap-3 text-sm"
+      >
+        <span className="text-black/60 dark:text-white/60">
+          Payroll is prepared by HR, verified by the accountant and released by the CEO or the Super Admin.
+        </span>
+        <a href="/payroll" className="text-accent hover:underline">
+          Open Payroll →
+        </a>
+      </HudFrame>
 
       {pageError && <p className="text-sm text-red-600 dark:text-red-400 mb-3">{pageError}</p>}
-      {successMessage && <p className="text-sm text-green-600 dark:text-green-400 mb-3">{successMessage}</p>}
 
       <h2 className="font-heading font-semibold text-sm uppercase tracking-wide mb-2">Past runs</h2>
       {totalCount === 0 ? (
@@ -134,20 +80,6 @@ export default function PayrollRunsClient({
       )}
       <PaginationControls page={page} totalPages={totalPages} onChange={setPage} loading={loading} />
 
-      <AnimatePresence>
-        {isAdmin && confirming && (
-          <ConfirmModal
-            title="Run payroll"
-            message={`Run payroll for ${formatRunMonth(`${month}-01`)}? This posts one salary expense for every employee with a salary set, dated the 1st of that month. A month can only be run once.`}
-            confirmLabel="Run payroll"
-            danger={false}
-            loading={running}
-            error={error}
-            onConfirm={handleRunPayroll}
-            onCancel={() => setConfirming(false)}
-          />
-        )}
-      </AnimatePresence>
     </div>
   );
 }

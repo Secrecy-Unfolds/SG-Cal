@@ -11,6 +11,8 @@ export const ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   financial_account: "Financial Account",
   payroll_run: "Payroll Run",
   employee_details: "Employee Details",
+  gl_account: "Ledger Account",
+  gl_category_map: "Ledger Category Mapping",
 };
 
 const FIELD_LABEL_OVERRIDES: Record<string, string> = {

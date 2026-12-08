@@ -1,12 +1,13 @@
-import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import type { VendorRow } from "@/lib/procurement";
 import { computeCapitalNeeded, formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { PDF_MUTED, PDF_TEXT } from "@/lib/pdf/theme";
-import { ItemizedTable, LabeledValue, Letterhead, PdfFooter } from "@/lib/pdf/primitives";
+import { renderPdfSafely } from "@/lib/pdf/fonts";
+import { ItemizedTable, LabeledValue, Letterhead, PdfPage, externalStamp } from "@/lib/pdf/primitives";
 
 const styles = StyleSheet.create({
-  page: { padding: 40, fontSize: 10, color: PDF_TEXT },
+  page: { fontSize: 10, color: PDF_TEXT },
   detailsRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 16 },
   totalRow: { flexDirection: "row", justifyContent: "flex-end", marginTop: 8 },
   totalLabel: { fontSize: 11, fontWeight: 700, marginRight: 12 },
@@ -17,7 +18,9 @@ const styles = StyleSheet.create({
 // Procurement's outbound PO document — v2 Procurement workflow PDFs.
 // Vendor contact details (Phase 1) are shown when present, since this is
 // the actual document that would be sent to that vendor.
-export function PurchaseOrderDocument({ po, vendor }: { po: PurchaseOrderRow; vendor: VendorRow | null }) {
+// Goes to the vendor, so the footer shows when it was made but no staff
+// name (internal PDFs only show who, 2026-11-24).
+export function PurchaseOrderDocument({ po, vendor, at }: { po: PurchaseOrderRow; vendor: VendorRow | null; at: Date }) {
   const amount = computeCapitalNeeded({
     unitPrice: po.unit_price,
     quantityNeeded: po.quantity,
@@ -27,7 +30,7 @@ export function PurchaseOrderDocument({ po, vendor }: { po: PurchaseOrderRow; ve
 
   return (
     <Document>
-      <Page size="A4" style={styles.page}>
+      <PdfPage size="A4" style={styles.page} stamp={externalStamp(at)}>
         <Letterhead title="Purchase Order" subtitle={`PO #${po.id}`} />
 
         <View style={styles.detailsRow}>
@@ -76,13 +79,11 @@ export function PurchaseOrderDocument({ po, vendor }: { po: PurchaseOrderRow; ve
         )}
 
         <Text style={styles.note}>Please confirm receipt of this purchase order.</Text>
-
-        <PdfFooter />
-      </Page>
+      </PdfPage>
     </Document>
   );
 }
 
-export async function renderPurchaseOrderPdf(po: PurchaseOrderRow, vendor: VendorRow | null): Promise<Buffer> {
-  return renderToBuffer(<PurchaseOrderDocument po={po} vendor={vendor} />);
+export async function renderPurchaseOrderPdf(po: PurchaseOrderRow, vendor: VendorRow | null, at = new Date()): Promise<Buffer> {
+  return renderPdfSafely(() => <PurchaseOrderDocument po={po} vendor={vendor} at={at} />);
 }

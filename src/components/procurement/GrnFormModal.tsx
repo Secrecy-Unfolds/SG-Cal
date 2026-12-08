@@ -1,5 +1,6 @@
 "use client";
 
+import { todayMuscat } from "@/lib/time";
 import { useState } from "react";
 import type { PurchaseOrderRow } from "@/lib/purchaseOrders";
 import { FormError } from "@/components/FormError";
@@ -19,7 +20,7 @@ export default function GrnFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [dateReceived, setDateReceived] = useState(new Date().toISOString().slice(0, 10));
+  const [dateReceived, setDateReceived] = useState(todayMuscat());
   const [quantityReceived, setQuantityReceived] = useState(po.quantity);
   const [conditionNotes, setConditionNotes] = useState("");
   const saveKey = useSaveKey();

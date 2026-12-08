@@ -1,8 +1,10 @@
 "use client";
 
+import { todayMuscat } from "@/lib/time";
 import { useState } from "react";
 import DepartmentPicker, { type DepartmentOption } from "@/components/organization/DepartmentPicker";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { formatAmount, moneyStep } from "@/lib/moneyPrecision";
 
 export type FormLine = { description: string; quantity: string; unitPrice: string };
 
@@ -20,7 +22,7 @@ export type OrderFormValues = {
 export const EMPTY_LINE: FormLine = { description: "", quantity: "1", unitPrice: "0" };
 
 export function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayMuscat();
 }
 
 const inputClass =
@@ -132,14 +134,14 @@ export default function SalesOrderForm({
                 className={`${inputClass} col-span-4 sm:col-span-2`}
                 type="number"
                 min="0"
-                step="any"
+                step={moneyStep(values.currency)}
                 placeholder="Unit price"
                 value={line.unitPrice}
                 onChange={(e) => setLine(i, { unitPrice: e.target.value })}
                 required
               />
               <div className="col-span-3 sm:col-span-1 text-right text-sm tabular-nums">
-                {((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)).toFixed(2)}
+                {formatAmount((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), values.currency)}
               </div>
               <button
                 type="button"
@@ -160,7 +162,7 @@ export default function SalesOrderForm({
           + Add line
         </button>
         <div className="mt-3 text-right text-sm">
-          Total: <span className="font-semibold tabular-nums">{total.toFixed(2)} {values.currency}</span>
+          Total: <span className="font-semibold tabular-nums">{formatAmount(total, values.currency)} {values.currency}</span>
         </div>
       </div>
 

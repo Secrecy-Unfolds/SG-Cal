@@ -12,6 +12,7 @@ import { formatFileSize } from "@/lib/procurementDisplay";
 import { formatMuscat } from "@/lib/time";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { fileHref } from "@/lib/storedFiles";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx";
 const optionClass = "bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100";
@@ -131,7 +132,7 @@ export default function EmployeeDocumentsPanel({
                       </span>
                     )}
                     <a
-                      href={doc.blob_url}
+                      href={fileHref("employee-document", doc.id)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm font-medium truncate hover:underline"

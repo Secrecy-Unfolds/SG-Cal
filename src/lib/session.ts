@@ -20,6 +20,11 @@ export type SessionPayload = {
   // from the DB, which covers a session that was already open when the
   // reset happened.
   mcp?: boolean;
+  // Session version (0.5.37): users.session_version when this token was
+  // signed. getSession() refuses the token once the account's version has
+  // moved on (a password change or reset). Missing = 0, so tokens from
+  // before 0.5.37 keep working until the account's first change.
+  sv?: number;
 };
 
 // Sessions expire at the next midnight (Asia/Muscat), not on a rolling
@@ -56,6 +61,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
       username: payload.username,
       role: payload.role,
       ...(payload.mcp === true ? { mcp: true } : {}),
+      ...(typeof payload.sv === "number" ? { sv: payload.sv } : {}),
     };
   } catch {
     return null;

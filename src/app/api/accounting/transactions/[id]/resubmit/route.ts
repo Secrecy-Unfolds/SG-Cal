@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
-import { resubmitRejectedTransaction } from "@/lib/accounting";
+import { resubmitRejectedTransaction, transactionForBrowser } from "@/lib/accounting";
 import { getSuperAdminRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { expenseApprovalNeededEmail } from "@/lib/accountingEmailTemplates";
 import { goneMessage } from "@/lib/notFound";
@@ -49,5 +49,6 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   const { subject, html } = expenseApprovalNeededEmail(result.transaction, session.username);
   sendMailInBackground({ to: recipients, subject, html });
 
-  return NextResponse.json({ transaction: result.transaction });
+  // Receipt as the checked link, never the storage address (0.5.37).
+  return NextResponse.json({ transaction: transactionForBrowser(result.transaction) });
 }

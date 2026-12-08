@@ -9,6 +9,7 @@ import { PaginationControls, useServerPagination } from "@/components/Pagination
 import type { PaginatedResult } from "@/lib/pagination";
 import { AnimatePresence } from "motion/react";
 import BusyLabel from "@/components/hud/BusyLabel";
+import ImportButton from "@/components/imports/ImportButton";
 import { useSaveKey } from "@/components/useSaveKey";
 
 const inputClass =
@@ -140,6 +141,8 @@ export default function PublicHolidaysClient({
             <BusyLabel busy={saving} label="Adding...">+ Add</BusyLabel>
           </button>
         </span>
+        {/* Shown with the form: managing holidays is Admin-level only, the same as the import. */}
+        <ImportButton type="holidays" />
       </form>
       )}
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}

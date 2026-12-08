@@ -66,6 +66,9 @@ export type DepartmentRow = {
   // Organization structure Phase 4 — the ERP modules this Department's
   // plain (non-Admin-level) members get VIEW-only access to.
   module_keys: import("@/lib/orgModulesDisplay").ModuleKey[];
+  // 0.5.87 (F1): each of those modules' level for its members (view / edit
+  // / approve).
+  module_levels: Partial<Record<import("@/lib/orgModulesDisplay").ModuleKey, import("@/lib/orgModulesDisplay").GrantLevel>>;
 };
 
 // "HR Manager" / "IT Officer" for a department-qualified title held by
@@ -105,6 +108,31 @@ export function chiefOfficerBySlug(slug: string) {
 
 export function isChiefOfficerPosition(position: string): boolean {
   return CHIEF_OFFICERS.some((c) => c.title === position);
+}
+
+// The two "divisions" (docs/erp-v6-roadmap.md, "Sidebar: Engineering and
+// Software & AI as one entry each"): every Department under one of these
+// Chief Officer positions shows in the sidebar as ONE entry, which opens one
+// page (/divisions/[slug]) with that division's people, inventory and
+// projects, instead of 27 Department rows and 7 Director groups. Matched by
+// `departments.chief_officer`, never by name, so a renamed Department stays
+// in its division. The Departments themselves, their Managers, Directors and
+// pages are unchanged.
+export const DIVISIONS = [
+  { slug: "engineering", label: "Engineering", chiefOfficer: "Head of Engineering" },
+  { slug: "software-ai", label: "Software & AI", chiefOfficer: "Chief Technology Officer" },
+] as const;
+
+export type Division = (typeof DIVISIONS)[number];
+export type DivisionSlug = Division["slug"];
+
+export function divisionBySlug(slug: string): Division | null {
+  return DIVISIONS.find((d) => d.slug === slug) ?? null;
+}
+
+// The division a Department belongs to (by its chief_officer), or null.
+export function divisionForChiefOfficer(chiefOfficer: string | null): Division | null {
+  return chiefOfficer === null ? null : DIVISIONS.find((d) => d.chiefOfficer === chiefOfficer) ?? null;
 }
 
 // The CEO's position — the one option for that job title.

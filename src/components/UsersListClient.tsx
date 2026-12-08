@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAppRouter } from "@/components/useAppRouter";
 import { Search, User as UserIcon, UserPlus } from "lucide-react";
 import AddUserForm from "@/components/AddUserForm";
+import ImportButton from "@/components/imports/ImportButton";
 import ConfirmModal from "@/components/ConfirmModal";
 import EditUserDetailsModal from "@/components/EditUserDetailsModal";
 import EmployeeDetailsModal from "@/components/hr/EmployeeDetailsModal";
+import ModuleAccessModal from "@/components/hr/ModuleAccessModal";
+import PayDetailsModal from "@/components/hr/PayDetailsModal";
 import { HudFrame } from "@/components/hud/HudFrame";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
@@ -231,6 +234,10 @@ export default function UsersListClient({
   const [editingRole, setEditingRole] = useState<UserSummary | null>(null);
   const [editingDetails, setEditingDetails] = useState<UserSummary | null>(null);
   const [editingHr, setEditingHr] = useState<EmployeeDetails | null>(null);
+  // 0.5.87 (F1): the Super Admin's per-person module grants.
+  const [editingAccess, setEditingAccess] = useState<UserSummary | null>(null);
+  // 0.5.92 (payroll): a person's bank account and fixed allowances.
+  const [editingPay, setEditingPay] = useState<UserSummary | null>(null);
   const [resettingId, setResettingId] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [confirmingReset, setConfirmingReset] = useState<UserSummary | null>(null);
@@ -281,16 +288,20 @@ export default function UsersListClient({
           Admins and Super Admins can see this page. Admins can only add/promote User accounts; only the Super Admin
           can add Admins.
         </p>
-        <span className="btn-glow shrink-0 inline-block">
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="flex items-center gap-2 bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
-          >
-            <UserPlus size={16} />
-            Add User
-          </button>
-        </span>
+        <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
+          {/* This page is Admin-level only, the same as the Employees import. */}
+          <ImportButton type="employees" />
+          <span className="btn-glow shrink-0 inline-block">
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="flex items-center gap-2 bg-accent text-ink btn-skew px-4 py-2 text-sm font-medium"
+            >
+              <UserPlus size={16} />
+              Add User
+            </button>
+          </span>
+        </div>
       </div>
 
       <div className="relative mb-4">
@@ -404,6 +415,26 @@ export default function UsersListClient({
                       </button>
                     </span>
                   )}
+                  <span className="btn-glow inline-block">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPay(u)}
+                      className="text-xs btn-skew border border-black/10 dark:border-white/10 px-3 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/5"
+                    >
+                      Pay details
+                    </button>
+                  </span>
+                  {actorRole === "super_admin" && u.role === "user" && (
+                    <span className="btn-glow inline-block">
+                      <button
+                        type="button"
+                        onClick={() => setEditingAccess(u)}
+                        className="text-xs btn-skew border border-black/10 dark:border-white/10 px-3 py-1.5 hover:bg-black/[0.03] dark:hover:bg-white/5"
+                      >
+                        Module access
+                      </button>
+                    </span>
+                  )}
                   {canResetPassword && (
                     <span className="btn-glow inline-block">
                       <button
@@ -439,6 +470,30 @@ export default function UsersListClient({
             onSaved={() => {
               setEditingDetails(null);
               router.refresh("User details saved");
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editingPay && (
+          <PayDetailsModal
+            user={editingPay}
+            onClose={() => setEditingPay(null)}
+            onSaved={() => {
+              setEditingPay(null);
+              setActionMessage({ type: "success", text: `Pay details saved for ${editingPay.username}` });
+            }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {editingAccess && (
+          <ModuleAccessModal
+            user={editingAccess}
+            onClose={() => setEditingAccess(null)}
+            onSaved={() => {
+              setEditingAccess(null);
+              setActionMessage({ type: "success", text: `Module access saved for ${editingAccess.username}` });
             }}
           />
         )}

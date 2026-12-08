@@ -6,6 +6,7 @@ import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
 import { useSaveKey } from "@/components/useSaveKey";
+import { LEAVE_TYPES, LEAVE_TYPE_LABELS, type LeaveType } from "@/lib/payrollDisplay";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -25,6 +26,9 @@ export default function LeaveRequestModal({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [reason, setReason] = useState("");
+  // 0.5.92 (payroll): unpaid leave is deducted from pay; sick and unpaid
+  // don't use the annual allowance.
+  const [leaveType, setLeaveType] = useState<LeaveType>("annual");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +39,7 @@ export default function LeaveRequestModal({
   const year = startDate ? Number(startDate.slice(0, 4)) : null;
   const daysInYear = validRange && year ? countLeaveDaysInYear(startDate, endDate, holidays, year) : 0;
   const remaining = balance && year === balance.year ? balance.remaining : null;
-  const exceeds = remaining !== null && daysInYear > remaining;
+  const exceeds = leaveType === "annual" && (remaining !== null && daysInYear > remaining);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -54,7 +58,7 @@ export default function LeaveRequestModal({
     }
     setSaving(true);
     try {
-      const res = await saveKey.post("/api/hr/leave-requests", { startDate, endDate, reason: reason.trim() });
+      const res = await saveKey.post("/api/hr/leave-requests", { startDate, endDate, reason: reason.trim(), leaveType });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to submit request");
@@ -79,6 +83,24 @@ export default function LeaveRequestModal({
         >
           ✕
         </button>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">Type</label>
+        <select
+          className={inputClass}
+          value={leaveType}
+          onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+        >
+          {LEAVE_TYPES.map((t) => (
+            <option key={t} value={t} className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+              {LEAVE_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+        {leaveType === "unpaid" && (
+          <p className="text-xs text-black/50 dark:text-white/50">Unpaid leave is deducted from that month&apos;s pay (basic ÷ 30 per day).</p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

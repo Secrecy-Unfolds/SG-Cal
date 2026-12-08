@@ -39,12 +39,24 @@ export const POST = withSaveKey("financial-account", async (req: NextRequest) =>
 
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
-  const account = await createFinancialAccount({
-    name,
-    accountType,
-    currency,
-    createdBy: session.uid,
-    createdByUsername: session.username,
-  });
+  let account;
+  try {
+    account = await createFinancialAccount({
+      name,
+      accountType,
+      currency,
+      createdBy: session.uid,
+      createdByUsername: session.username,
+    });
+  } catch (err) {
+    // Each account gets a ledger account coded 1130-1189 (0.5.45).
+    if (err instanceof Error && err.message === "NO_LEDGER_CODE") {
+      return NextResponse.json(
+        { error: "Every ledger code for bank and cash accounts (1130-1189) is in use. Delete an unused account first." },
+        { status: 409 }
+      );
+    }
+    throw err;
+  }
   return NextResponse.json({ account }, { status: 201 });
 });

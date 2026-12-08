@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { canAccessModule } from "@/lib/orgModules";
-import { createPurchaseOrderFromProduct, listPurchaseOrders, listPurchaseOrdersPage } from "@/lib/purchaseOrders";
+import { createPurchaseOrderFromProduct, listPurchaseOrdersPage, listPurchaseOrdersScoped } from "@/lib/purchaseOrders";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { sendMailInBackground, getAdminLevelRecipientEmails } from "@/lib/mailer";
 import { purchaseOrderCreatedEmail } from "@/lib/purchaseOrderEmailTemplates";
@@ -25,16 +25,17 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const pageParam = searchParams.get("page");
-  if (pageParam === null) {
-    return NextResponse.json({ orders: await listPurchaseOrders() });
-  }
-  const page = Number(pageParam) || 1;
-  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
   // v4 per-record narrowing (lib/orgScope.ts) — Admin-level sees
   // everything; a plain viewer's scope depends on their Team/Project role.
+  // Both forms apply it (0.5.29: the full list used to skip it).
   const scope: RecordScope = isAdminLevel(session.role)
     ? { kind: "all" }
     : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  if (pageParam === null) {
+    return NextResponse.json({ orders: await listPurchaseOrdersScoped(scope) });
+  }
+  const page = Number(pageParam) || 1;
+  const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
   const { rows, total } = await listPurchaseOrdersPage(scope, page, pageSize);
   return NextResponse.json({ orders: rows, total });
 }

@@ -14,9 +14,11 @@ import {
   type JobTitleRow,
 } from "@/lib/orgDisplay";
 import { isExpatCountry } from "@/lib/hrDisplay";
+import { toMuscatDateInput } from "@/lib/time";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { moneyStep } from "@/lib/moneyPrecision";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -50,6 +52,10 @@ export default function EmployeeDetailsModal({
   const [joinDate, setJoinDate] = useState(employee.join_date ?? "");
   const [salary, setSalary] = useState(employee.salary ?? "");
   const [salaryCurrency, setSalaryCurrency] = useState(employee.salary_currency);
+  // When a job or pay change takes effect (0.5.38): asked only when one is
+  // being changed, defaulting to today; saved on those change-log rows and
+  // used by the Employee profile's career and salary history.
+  const [effectiveDate, setEffectiveDate] = useState(() => toMuscatDateInput(new Date()));
   const [emergencyContactName, setEmergencyContactName] = useState(employee.emergency_contact_name);
   const [emergencyContactPhone, setEmergencyContactPhone] = useState(employee.emergency_contact_phone);
   const [annualLeaveDays, setAnnualLeaveDays] = useState(employee.annual_leave_days ?? "");
@@ -112,6 +118,18 @@ export default function EmployeeDetailsModal({
     ? departments.find((d) => d.director_id === employee.user_id && d.chief_officer)?.chief_officer ?? null
     : null;
   const showVisa = isExpatCountry(country);
+  // Is a job or pay change being saved? Compared the way the save sends them
+  // (a locked title or managed department doesn't count as a change).
+  const sentDepartmentId = isManager ? employee.managed_department_id : departmentId;
+  const sentJobTitleId = titleLocked ? employee.job_title_id : jobTitleId;
+  const sentSalary = salary === "" ? null : Number(salary);
+  const savedSalary = employee.salary === null ? null : Number(employee.salary);
+  const jobOrPayChanged =
+    position.trim() !== employee.position.trim() ||
+    sentDepartmentId !== employee.department_id ||
+    sentJobTitleId !== employee.job_title_id ||
+    sentSalary !== savedSalary ||
+    salaryCurrency !== employee.salary_currency;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -148,6 +166,7 @@ export default function EmployeeDetailsModal({
           yearsExperience: yearsExperience === "" ? null : Number(yearsExperience),
           recommendedBy,
           usualFacilityId,
+          effectiveDate: jobOrPayChanged ? effectiveDate || null : null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -276,7 +295,7 @@ export default function EmployeeDetailsModal({
           <label className="text-sm font-medium">Salary</label>
           <input
             type="number"
-            step="0.01"
+            step={moneyStep(salaryCurrency)}
             className={inputClass}
             value={salary}
             onChange={(e) => setSalary(e.target.value)}
@@ -287,6 +306,16 @@ export default function EmployeeDetailsModal({
           <CurrencySelect className={inputClass} value={salaryCurrency} onChange={setSalaryCurrency} />
         </div>
       </div>
+
+      {jobOrPayChanged && (
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Effective from</label>
+          <input type="date" className={dateClass} value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
+          <p className="text-xs text-black/40 dark:text-white/40">
+            When this job or pay change takes (or took) effect. The profile&apos;s career and salary history uses this date.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">

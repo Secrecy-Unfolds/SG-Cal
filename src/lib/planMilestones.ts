@@ -1,4 +1,4 @@
-import { del } from "@vercel/blob";
+import { deleteStoredFile } from "@/lib/privateBlob";
 import { query, withTransaction } from "@/lib/db";
 import { earliestStartUnderMilestone, getFloorForMilestone, getFloorForStage } from "@/lib/planStartRules";
 import { startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
@@ -154,7 +154,9 @@ export async function deleteMilestone(id: number): Promise<void> {
     }
     await client.query(`DELETE FROM milestones WHERE id = $1`, [id]);
   });
-  await Promise.all(blobUrls.map((url) => del(url).catch(() => {})));
+  // Deliverables are sensitive files: private once the private store is on
+  // (0.5.33), so deleteStoredFile picks the store each address is on (0.5.44).
+  await Promise.all(blobUrls.map((url) => deleteStoredFile(url)));
 }
 
 // A Stage IS a plan_type='process' row with parent_milestone_id set — not

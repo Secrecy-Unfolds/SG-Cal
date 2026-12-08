@@ -10,6 +10,9 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts"],
   },
+  // Same JSX runtime as Next (no `import React` in .tsx files), so a test can
+  // call server-side code written in JSX, e.g. lib/pdf/'s PDF renderers.
+  esbuild: { jsx: "automatic" },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

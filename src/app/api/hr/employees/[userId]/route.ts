@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { getEmployeeDetailsForViewer, upsertEmployeeDetails } from "@/lib/hr";
+import { isValidIsoDate } from "@/lib/imports/cells";
 import { goneMessage } from "@/lib/notFound";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
 
 export const runtime = "nodejs";
 
@@ -88,6 +90,13 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
   }
   const recommendedBy = str("recommendedBy");
   const usualFacilityId = typeof body?.usualFacilityId === "number" ? body.usualFacilityId : null;
+  // "Effective from" for a job or pay change (0.5.38): optional, a real date.
+  const effectiveDate = dateOrNull("effectiveDate");
+  if (effectiveDate !== null && !isValidIsoDate(effectiveDate)) {
+    return NextResponse.json({ error: "Effective from must be a valid date" }, { status: 400 });
+  }
+  const decimalsError = moneyDecimalsError(salaryCurrency, { Salary: salary });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
 
   const result = await upsertEmployeeDetails(userId, {
     position,
@@ -116,6 +125,7 @@ export async function PUT(req: NextRequest, { params }: { params: { userId: stri
     yearsExperience,
     recommendedBy,
     usualFacilityId,
+    effectiveDate,
   }, { id: session.uid, username: session.username });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.notFound ? 404 : 400 });
   return NextResponse.json({ employee: result.employee });

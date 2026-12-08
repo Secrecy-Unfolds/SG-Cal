@@ -18,6 +18,7 @@ import {
   type EventWorkView,
 } from "@/lib/eventDisplay";
 import PageHeader from "@/components/hud/PageHeader";
+import ImportButton from "@/components/imports/ImportButton";
 import SectionLabel from "@/components/hud/SectionLabel";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import { AnimatePresence } from "motion/react";
@@ -163,6 +164,8 @@ export default function CalendarView({
     <div>
       <PageHeader label="CALENDAR" title="Calendar" className="flex-wrap mb-6">
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Anyone can import tasks & meetings, the same as the + buttons. */}
+          <ImportButton type="calendar" />
           <span className="btn-glow inline-block">
             <button
               onClick={() => setModalState({ mode: "create", date: new Date(), type: "meeting" })}

@@ -117,6 +117,11 @@ function ContainerNode({ data }: NodeProps<FlowNode>) {
           {node.typeLabel}
         </span>
         <span className="text-sm font-medium truncate">{node.title}</span>
+        {node.badge && (
+          <span className={`shrink-0 text-[10px] rounded-full px-2 py-0.5 font-medium ${node.badge.className}`}>
+            {node.badge.label}
+          </span>
+        )}
         {node.progress !== undefined && (
           <span className="ml-auto text-[10px] text-black/50 dark:text-white/50 tabular-nums">{node.progress}%</span>
         )}
@@ -156,11 +161,16 @@ export default function PlanHierarchyGraph({
   frames = [],
   onSelectNode,
   emptyMessage = "Nothing to show yet.",
+  caption = "Dashed boxes show the Strategy / Milestone / Stage each item sits inside. Arrows point from a prerequisite to what waits on it. Click a card or a box header to open it.",
+  heightClass = "h-[70vh] min-h-[420px]",
 }: {
   nodes: TreeNode[];
   frames?: GraphFrame[];
   onSelectNode: (node: TreeNode) => void;
   emptyMessage?: string;
+  // The import preview (0.5.20) has nothing to click through to.
+  caption?: string;
+  heightClass?: string;
 }) {
   const [colorMode, setColorMode] = useState<"light" | "dark">("light");
 
@@ -242,7 +252,7 @@ export default function PlanHierarchyGraph({
 
   return (
     <div>
-      <div className="h-[70vh] min-h-[420px] rounded-2xl border border-black/5 dark:border-white/10 overflow-hidden">
+      <div className={`${heightClass} rounded-2xl border border-black/5 dark:border-white/10 overflow-hidden`}>
         <ReactFlow
           // Remount when the set of drawn nodes changes (depth toggled) so
           // fitView re-frames the new layout instead of keeping the old viewport.
@@ -262,10 +272,7 @@ export default function PlanHierarchyGraph({
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
-      <p className="text-xs text-black/40 dark:text-white/40 mt-2">
-        Dashed boxes show the Strategy / Milestone / Stage each item sits inside. Arrows point from a prerequisite to
-        what waits on it. Click a card or a box header to open it.
-      </p>
+      <p className="text-xs text-black/40 dark:text-white/40 mt-2">{caption}</p>
     </div>
   );
 }

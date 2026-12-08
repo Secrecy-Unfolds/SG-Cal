@@ -14,6 +14,8 @@ type DigestSettings = {
   saturdayDigestWeekday: number | null;
   baseCurrency: string;
   standardShiftStartTime: string;
+  // 0.5.75: SeaGuard's VAT registration number, for tax invoices.
+  companyVatin: string;
 };
 
 const WEEKDAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -35,6 +37,7 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
   );
   const [baseCurrency, setBaseCurrency] = useState(initialSettings.baseCurrency);
   const [standardShiftStartTime, setStandardShiftStartTime] = useState(initialSettings.standardShiftStartTime);
+  const [companyVatin, setCompanyVatin] = useState(initialSettings.companyVatin);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -56,6 +59,7 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
           saturdayDigestWeekday: Number(saturdayDigestWeekday),
           baseCurrency,
           standardShiftStartTime,
+          companyVatin,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -188,6 +192,24 @@ export default function SettingsForm({ initialSettings }: { initialSettings: Dig
         <div className="max-w-[200px] space-y-1">
           <label className="text-sm font-medium">Base currency</label>
           <CurrencySelect className={inputClass} value={baseCurrency} onChange={setBaseCurrency} />
+        </div>
+      </div>
+
+      <div className="space-y-3 pt-2 border-t border-black/5 dark:border-white/10">
+        <h3 className="text-sm font-medium">VAT registration</h3>
+        <p className="text-xs text-black/40 dark:text-white/40">
+          SeaGuard&rsquo;s VAT registration number (VATIN), printed on every invoice that carries VAT, which is then
+          titled &ldquo;Tax Invoice&rdquo;. Leave it empty until you have one.
+        </p>
+        <div className="max-w-[260px] space-y-1">
+          <label className="text-sm font-medium">VATIN</label>
+          <input
+            className={inputClass}
+            value={companyVatin}
+            onChange={(e) => setCompanyVatin(e.target.value)}
+            placeholder="e.g. OM1100000000"
+            maxLength={30}
+          />
         </div>
       </div>
 

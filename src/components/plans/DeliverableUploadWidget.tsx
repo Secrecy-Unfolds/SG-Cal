@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { DeliverableDefRow } from "@/lib/planDeliverablesDisplay";
 import { formatMuscatDateTime } from "@/lib/time";
 import BusyLabel from "@/components/hud/BusyLabel";
+import { fileHref } from "@/lib/storedFiles";
 
 const inputClass =
   "w-full rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent";
@@ -106,7 +107,7 @@ export default function DeliverableUploadWidget({
         <div className="space-y-1.5">
           {currentFile ? (
             <a
-              href={currentFile.blob_url}
+              href={fileHref("deliverable", currentFile.id)}
               target="_blank"
               rel="noreferrer"
               className="text-xs text-accent dark:text-blue-300 hover:underline break-all"
@@ -138,7 +139,7 @@ export default function DeliverableUploadWidget({
                   {olderFiles.map((f) => (
                     <li key={f.id}>
                       <a
-                        href={f.blob_url}
+                        href={fileHref("deliverable", f.id)}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-black/50 dark:text-white/50 hover:underline break-all"

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { DepartmentRow } from "@/lib/orgDisplay";
-import { MODULE_KEYS, MODULE_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
+import { type GrantLevel, MODULE_KEYS, MODULE_LABELS, MODULE_LEVEL_LABELS, type ModuleKey } from "@/lib/orgModulesDisplay";
 import { FormError } from "@/components/FormError";
 import ModalShell from "@/components/ModalShell";
 import BusyLabel from "@/components/hud/BusyLabel";
@@ -18,8 +18,11 @@ export default function DepartmentFormModal({
   users,
   onClose,
   onSaved,
+  isSuperAdmin = false,
 }: {
   department?: DepartmentRow;
+  // 0.5.87 (F1): only the Super Admin sets a module's level above view.
+  isSuperAdmin?: boolean;
   users: { id: number; username: string }[];
   onClose: () => void;
   onSaved: () => void;
@@ -31,6 +34,7 @@ export default function DepartmentFormModal({
   const [managerId, setManagerId] = useState<number | null>(department?.manager_id ?? null);
   const [directorId, setDirectorId] = useState<number | null>(department?.director_id ?? null);
   const [moduleKeys, setModuleKeys] = useState<ModuleKey[]>(department?.module_keys ?? []);
+  const [moduleLevels, setModuleLevels] = useState<Partial<Record<ModuleKey, GrantLevel>>>(department?.module_levels ?? {});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,7 +51,7 @@ export default function DepartmentFormModal({
     }
     setSaving(true);
     try {
-      const res = await saveKey.send(isEdit ? `/api/org/departments/${department!.id}` : "/api/org/departments", isEdit ? "PUT" : "POST", { name: name.trim(), description, managerId, directorId, moduleKeys });
+      const res = await saveKey.send(isEdit ? `/api/org/departments/${department!.id}` : "/api/org/departments", isEdit ? "PUT" : "POST", { name: name.trim(), description, managerId, directorId, moduleKeys, moduleLevels });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save");
@@ -134,25 +138,44 @@ export default function DepartmentFormModal({
       </div>
 
       <div className="space-y-1">
-        <label className="text-sm font-medium">Modules this department&rsquo;s plain users can view</label>
-        <div className="flex flex-wrap gap-3">
+        <label className="text-sm font-medium">Modules for this department&rsquo;s plain users</label>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
           {MODULE_KEYS.map((key) => (
-            <label key={key} className="flex items-center gap-1.5 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={moduleKeys.includes(key)}
-                onChange={(e) =>
-                  setModuleKeys((prev) => (e.target.checked ? [...prev, key] : prev.filter((k) => k !== key)))
-                }
-              />
-              {MODULE_LABELS[key]}
-            </label>
+            <div key={key} className="flex items-center gap-1.5 text-sm">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={moduleKeys.includes(key)}
+                  onChange={(e) =>
+                    setModuleKeys((prev) => (e.target.checked ? [...prev, key] : prev.filter((k) => k !== key)))
+                  }
+                />
+                {MODULE_LABELS[key]}
+              </label>
+              {moduleKeys.includes(key) &&
+                (isSuperAdmin ? (
+                  <select
+                    className="rounded border border-black/10 dark:border-white/10 bg-transparent px-1 py-0.5 text-xs"
+                    value={moduleLevels[key] ?? "view"}
+                    onChange={(e) => setModuleLevels((prev) => ({ ...prev, [key]: e.target.value as GrantLevel }))}
+                  >
+                    {(["view", "edit", "approve"] as const).map((l) => (
+                      <option key={l} value={l} className="bg-white text-ink dark:bg-neutral-900 dark:text-neutral-100">
+                        {MODULE_LEVEL_LABELS[l]}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-xs text-black/40 dark:text-white/40">({MODULE_LEVEL_LABELS[moduleLevels[key] ?? "view"].toLowerCase()})</span>
+                ))}
+            </div>
           ))}
         </div>
         <p className="text-xs text-black/40 dark:text-white/40">
-          A plain (non-Admin-level) person in this department can VIEW these modules — every create/edit/delete
-          still needs Admin-level. Leave all unchecked and they only keep Calendar, Profile, Dashboard and any
-          plans shared with them.
+          A plain (non-Admin-level) person in this department gets the level shown for each ticked module. View is
+          view-only; Edit and Approve take effect module by module as their screens adopt them (expense claims and
+          vendor bills first), and only a Super Admin sets them. Leave all unchecked and they only keep Calendar,
+          Profile, Dashboard and any plans shared with them.
         </p>
       </div>
 

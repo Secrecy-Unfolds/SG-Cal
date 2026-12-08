@@ -5,7 +5,9 @@ import { canAccessModule } from "@/lib/orgModules";
 import { getVendorInvoiceById } from "@/lib/vendorInvoices";
 import { getPurchaseOrderById } from "@/lib/purchaseOrders";
 import { renderVendorInvoicePdf } from "@/lib/pdf/vendorInvoicePdf";
+import { pdfStamp } from "@/lib/pdf/stamp";
 import { goneMessage } from "@/lib/notFound";
+import { canViewScopedRecord, outsideYourTeams } from "@/lib/recordAccess";
 
 export const runtime = "nodejs";
 
@@ -29,8 +31,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!invoice) return NextResponse.json({ error: goneMessage("vendor invoice") }, { status: 404 });
   const po = await getPurchaseOrderById(invoice.purchase_order_id);
   if (!po) return NextResponse.json({ error: goneMessage("purchase order") }, { status: 404 });
+  // A vendor invoice belongs to its purchase order's team or project.
+  if (!(await canViewScopedRecord(session, po))) return outsideYourTeams("vendor invoice");
 
-  const buffer = await renderVendorInvoicePdf(invoice, po);
+  const buffer = await renderVendorInvoicePdf(invoice, po, await pdfStamp(session.uid, session.username));
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,

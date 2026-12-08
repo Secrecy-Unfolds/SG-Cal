@@ -3,14 +3,14 @@ import type { ErrorReportRow } from "@/lib/errorReports";
 import { formatMuscatDateTime } from "@/lib/time";
 
 export function errorReportEmail(report: ErrorReportRow): { subject: string; html: string } {
-  const who = report.reported_by_username ? escapeHtml(report.reported_by_username) : "An unknown user";
+  const who = report.reported_by_username || "An unknown user";
 
   const row = (label: string, value: string) =>
     `<tr><td style="padding:3px 0; width:110px; color:#6b7280; vertical-align:top;">${label}</td><td style="padding:3px 0; color:#111827;">${value}</td></tr>`;
 
   const details = `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px; font-size:13px;">
-      ${row("Reported by", who)}
+      ${row("Reported by", escapeHtml(who))}
       ${row("Page", escapeHtml(report.path ?? "—"))}
       ${row("Error", escapeHtml(report.error_message))}
       ${report.error_digest ? row("Ref", `<span style="font-family:monospace;">${escapeHtml(report.error_digest)}</span>`) : ""}

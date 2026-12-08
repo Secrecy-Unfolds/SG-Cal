@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { maybeSendWeeklyDigest } from "@/lib/digests";
 import { isAuthorizedCronRequest } from "@/lib/cronAuth";
+import { markRun, runStep } from "@/lib/jobSteps";
 
 export const runtime = "nodejs";
 
@@ -12,6 +13,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const result = await maybeSendWeeklyDigest();
+  // 0.5.99: recorded and watched (lib/jobSteps.ts).
+  await markRun("morning");
+  const result = await runStep("morning.weekly_digest", maybeSendWeeklyDigest, null);
   return NextResponse.json({ ok: true, ...result });
 }

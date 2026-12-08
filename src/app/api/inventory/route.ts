@@ -5,18 +5,20 @@ import { canAccessModule } from "@/lib/orgModules";
 import { createInventoryItem, isAssetType, listInventoryItems, listInventoryItemsPage } from "@/lib/inventory";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { loadOrgSnapshot } from "@/lib/orgHierarchy";
-import { getRecordScopeForUser, type RecordScope } from "@/lib/orgScope";
+import { getRecordScopeForUser, isRecordInScope, type RecordScope } from "@/lib/orgScope";
 import { getAdminLevelRecipientEmails, sendMailInBackground } from "@/lib/mailer";
 import { inventoryItemCreatedEmail } from "@/lib/inventoryEmailTemplates";
 import { withSaveKey } from "@/lib/saveKeyServer";
+import { moneyDecimalsError } from "@/lib/moneyPrecision";
+import { equipmentAccountError } from "@/lib/fixedAssets";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
 
 export const runtime = "nodejs";
 
 // Dual-purpose, mirroring GET /api/projects: no `page` param (today no
 // known caller, but kept future-proof/consistent with the other Group A
-// list routes) returns the full unpaginated array, deliberately unscoped
-// like listInventoryItems() itself (a cross-module aggregate shape, not
-// this module's own list view); `page`/`pageSize` backs the Inventory
+// list routes) returns the full unpaginated array, narrowed to the viewer's scope like
+// the paginated form (0.5.31); `page`/`pageSize` backs the Inventory
 // page's own paginated table and IS scoped (v4 per-record narrowing,
 // lib/orgScope.ts).
 export async function GET(req: NextRequest) {
@@ -28,12 +30,14 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const pageParam = searchParams.get("page");
-  if (pageParam === null) {
-    return NextResponse.json({ items: await listInventoryItems() });
-  }
+  // v4 per-record narrowing for both forms (0.5.31: the full list used to
+  // skip it, so anyone with the module could fetch every team's items).
   const scope: RecordScope = isAdminLevel(session.role)
     ? { kind: "all" }
     : getRecordScopeForUser(await loadOrgSnapshot(), session.uid);
+  if (pageParam === null) {
+    return NextResponse.json({ items: (await listInventoryItems()).filter((i) => isRecordInScope(scope, i)) });
+  }
   const page = Number(pageParam) || 1;
   const pageSize = Number(searchParams.get("pageSize")) || DEFAULT_PAGE_SIZE;
   const { rows, total } = await listInventoryItemsPage(scope, page, pageSize);
@@ -62,6 +66,9 @@ export const POST = withSaveKey("inventory-item", async (req: NextRequest) => {
   const location = typeof body?.location === "string" ? body.location.trim() : "";
   const facilityId = Number.isFinite(body?.facilityId) ? Number(body.facilityId) : null;
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
+  // 0.5.84 (A7): a depreciating asset's equipment account; left out, kept.
+  const equipmentAccountId =
+    body?.equipmentAccountId === undefined ? undefined : Number.isInteger(body.equipmentAccountId) && body.equipmentAccountId > 0 ? (body.equipmentAccountId as number) : null;
   // v4 per-record narrowing (lib/orgScope.ts) — optional, no picker UI yet
   // (a later phase); a future picker has something to call.
   const projectId = Number.isFinite(body?.projectId) ? Number(body.projectId) : null;
@@ -71,8 +78,16 @@ export const POST = withSaveKey("inventory-item", async (req: NextRequest) => {
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
+  const decimalsError = moneyDecimalsError(currency, { "Purchase cost": purchaseCost, "Current value": currentValue });
+  if (decimalsError) return NextResponse.json({ error: decimalsError }, { status: 400 });
+  if (assetType === "depreciating" && equipmentAccountId) {
+    const accountError = await equipmentAccountError(equipmentAccountId);
+    if (accountError) return NextResponse.json({ error: accountError }, { status: 400 });
+  }
 
-  const item = await createInventoryItem({
+  // 0.5.84 (A7): an item on a purchase order decides where that purchase's
+  // cost posts (lib/gl/postingRules.ts purchaseDebits); post the change now.
+  const item = await withGlPosting(glActor(session), () => createInventoryItem({
     name,
     assetType,
     quantity,
@@ -85,10 +100,11 @@ export const POST = withSaveKey("inventory-item", async (req: NextRequest) => {
     location,
     facilityId,
     notes,
+    equipmentAccountId,
     projectId,
     teamId,
     departmentId,
-  });
+  }));
 
   const recipients = await getAdminLevelRecipientEmails("inventory");
   const { subject, html } = inventoryItemCreatedEmail(item, session.username);

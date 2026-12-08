@@ -1,8 +1,11 @@
+import { refusedDeleteMessage } from "@/lib/inUse";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteCustomer, updateCustomer } from "@/lib/customers";
 import { goneMessage } from "@/lib/notFound";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
+import { normalizeVatin } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -26,10 +29,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const contact = typeof body?.contact === "string" ? body.contact.trim() : "";
   const email = typeof body?.email === "string" ? body.email.trim() : "";
   const address = typeof body?.address === "string" ? body.address.trim() : "";
+  // 0.5.75: the customer's VATIN (optional).
+  const vatin = normalizeVatin(body?.vatin);
+  if (vatin === null) {
+    return NextResponse.json({ error: "The VAT number can have letters, digits, spaces and hyphens, up to 30" }, { status: 400 });
+  }
 
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
 
-  const customer = await updateCustomer(id, { name, contact, email, address });
+  const customer = await updateCustomer(id, { name, contact, email, address, vatin });
   if (!customer) return NextResponse.json({ error: goneMessage("customer") }, { status: 404 });
   return NextResponse.json({ customer });
 }
@@ -44,6 +52,13 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteCustomer(id);
+  try {
+    await withGlPosting(glActor(session), () => deleteCustomer(id));
+  } catch (err) {
+    // Records still under it (0.5.97, lib/inUse.ts).
+    const refused = refusedDeleteMessage(err, "customer");
+    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }

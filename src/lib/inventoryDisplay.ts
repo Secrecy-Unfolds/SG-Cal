@@ -1,5 +1,7 @@
 // Client-safe Inventory constants/types — no server-only imports.
 
+import { roundMoney } from "@/lib/moneyPrecision";
+
 export type AssetType = "fixed" | "depreciating" | "consumable";
 
 export const ASSET_TYPES: AssetType[] = ["fixed", "depreciating", "consumable"];
@@ -27,10 +29,14 @@ export function isAssetType(value: unknown): value is AssetType {
 // Returns null when there isn't enough data to compute (no purchase cost/
 // date/useful life set yet) — callers should fall back to the stored
 // current_value in that case, not assume 0.
+//
+// 0.5.57: rounded to the item's currency's decimals (the baisa, for the
+// rial); with no currency, to 3 decimals, what the column holds.
 export function computeDepreciatedValue(
   purchaseCost: number,
   purchaseDateISO: string,
-  usefulLifeMonths: number
+  usefulLifeMonths: number,
+  currency?: string
 ): number | null {
   if (!Number.isFinite(purchaseCost) || usefulLifeMonths <= 0) return null;
   const purchaseDate = new Date(purchaseDateISO);
@@ -45,5 +51,6 @@ export function computeDepreciatedValue(
 
   const depreciationPerMonth = purchaseCost / usefulLifeMonths;
   const value = purchaseCost - depreciationPerMonth * clampedMonths;
-  return Math.max(0, Math.round(value * 100) / 100);
+  const rounded = currency === undefined ? Math.round(value * 1000) / 1000 : roundMoney(value, currency);
+  return Math.max(0, rounded);
 }

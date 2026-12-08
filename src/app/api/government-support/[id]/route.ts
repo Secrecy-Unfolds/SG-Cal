@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isAdminLevel } from "@/lib/users";
 import { deleteGovernmentSupport } from "@/lib/governmentSupport";
+import { glActor, withGlPosting } from "@/lib/gl/postings";
 
 export const runtime = "nodejs";
 
@@ -20,6 +21,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  await deleteGovernmentSupport(id);
+  await withGlPosting(glActor(session), () => deleteGovernmentSupport(id));
   return NextResponse.json({ ok: true });
 }

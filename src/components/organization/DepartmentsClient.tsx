@@ -7,15 +7,17 @@ import DepartmentFormModal from "@/components/organization/DepartmentFormModal";
 import { PaginationControls, useServerPagination } from "@/components/Pagination";
 import type { PaginatedResult } from "@/lib/pagination";
 import type { DepartmentRow } from "@/lib/orgDisplay";
-import { MODULE_LABELS } from "@/lib/orgModulesDisplay";
+import { MODULE_LABELS, MODULE_LEVEL_LABELS } from "@/lib/orgModulesDisplay";
 import { AnimatePresence } from "motion/react";
 
 export default function DepartmentsClient({
   initial,
   users,
+  isSuperAdmin = false,
 }: {
   initial: PaginatedResult<DepartmentRow>;
   users: { id: number; username: string }[];
+  isSuperAdmin?: boolean;
 }) {
   const router = useAppRouter();
 
@@ -117,7 +119,11 @@ export default function DepartmentsClient({
                     <td className="py-2 pr-4 text-black/60 dark:text-white/60">{d.director_username ?? "—"}</td>
                     <td className="py-2 pr-4 text-black/60 dark:text-white/60">{d.member_count}</td>
                     <td className="py-2 pr-4 text-black/60 dark:text-white/60">
-                      {d.module_keys.length > 0 ? d.module_keys.map((k) => MODULE_LABELS[k]).join(", ") : "—"}
+                      {d.module_keys.length > 0
+                        ? d.module_keys
+                            .map((k) => `${MODULE_LABELS[k]}${d.module_levels?.[k] && d.module_levels[k] !== "view" ? ` (${MODULE_LEVEL_LABELS[d.module_levels[k]!].toLowerCase()})` : ""}`)
+                            .join(", ")
+                        : "—"}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <button
@@ -145,11 +151,11 @@ export default function DepartmentsClient({
       )}
 
       <AnimatePresence>
-        {showCreate && <DepartmentFormModal users={users} onClose={() => setShowCreate(false)} onSaved={afterChange} />}
+        {showCreate && <DepartmentFormModal users={users} isSuperAdmin={isSuperAdmin} onClose={() => setShowCreate(false)} onSaved={afterChange} />}
       </AnimatePresence>
       <AnimatePresence>
         {editing && (
-          <DepartmentFormModal department={editing} users={users} onClose={() => setEditing(null)} onSaved={afterChange} />
+          <DepartmentFormModal department={editing} users={users} isSuperAdmin={isSuperAdmin} onClose={() => setEditing(null)} onSaved={afterChange} />
         )}
       </AnimatePresence>
       <AnimatePresence>

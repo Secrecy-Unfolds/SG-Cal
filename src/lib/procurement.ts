@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { del } from "@vercel/blob";
+import { publicBlobAuth } from "@/lib/privateBlob";
 import type {
   ProcurementStatus,
   RfqStatus,
@@ -8,6 +9,7 @@ import type {
   VendorDocumentRow,
 } from "@/lib/procurementDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
+import { deleteStoredFile } from "@/lib/privateBlob";
 
 // Single source of truth lives in procurementDisplay.ts (client-safe — no
 // server-only imports), so client components can use it directly without
@@ -203,7 +205,9 @@ export async function listVendors(
             ) AS products,
             COALESCE(
               (SELECT json_agg(json_build_object(
-                  'id', d.id, 'vendor_id', d.vendor_id, 'category', d.category, 'blob_url', d.blob_url,
+                  -- Never the storage address: files open through
+                  -- /api/files/vendor-document/<id> (0.5.31).
+                  'id', d.id, 'vendor_id', d.vendor_id, 'category', d.category, 'blob_url', '',
                   'file_name', d.file_name, 'mime_type', d.mime_type, 'size_bytes', d.size_bytes,
                   'uploaded_by_username', du.username, 'uploaded_at', d.uploaded_at
                 ) ORDER BY d.uploaded_at DESC)
@@ -252,7 +256,7 @@ export async function deleteVendor(id: number): Promise<void> {
     [id]
   );
   await query(`DELETE FROM procurement_vendors WHERE id = $1`, [id]);
-  await Promise.all(docs.rows.map((d) => del(d.blob_url).catch(() => {})));
+  await Promise.all(docs.rows.map((d) => deleteStoredFile(d.blob_url)));
 }
 
 export async function addVendorDocument(input: {
@@ -291,7 +295,7 @@ export async function deleteVendorDocument(id: number): Promise<void> {
   const doc = await getVendorDocument(id);
   if (!doc) return;
   await query(`DELETE FROM procurement_vendor_documents WHERE id = $1`, [id]);
-  await del(doc.blob_url).catch(() => {});
+  await deleteStoredFile(doc.blob_url);
 }
 
 export type ProductInput = {
@@ -402,7 +406,7 @@ export async function updateProduct(
     ]
   );
   if (existing?.picture_url && existing.picture_url !== input.pictureUrl) {
-    await del(existing.picture_url).catch(() => {});
+    await del(existing.picture_url, publicBlobAuth()).catch(() => {});
   }
   return getProductById(id);
 }
@@ -411,7 +415,7 @@ export async function deleteProduct(id: number): Promise<void> {
   const existing = await getProductById(id);
   await query(`DELETE FROM procurement_products WHERE id = $1`, [id]);
   if (existing?.picture_url) {
-    await del(existing.picture_url).catch(() => {});
+    await del(existing.picture_url, publicBlobAuth()).catch(() => {});
   }
 }
 

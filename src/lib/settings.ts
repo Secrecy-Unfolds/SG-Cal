@@ -166,6 +166,27 @@ export async function setBaseCurrency(currency: string): Promise<void> {
   await setValue(BASE_CURRENCY_KEY, currency);
 }
 
+// SeaGuard's VAT registration number (0.5.75, A6 part 4), printed on tax
+// invoices. Empty until a Super Admin sets it in Settings.
+const COMPANY_VATIN_KEY = "company_vatin";
+
+export async function getCompanyVatin(): Promise<string> {
+  return (await getValue(COMPANY_VATIN_KEY)) ?? "";
+}
+
+export async function setCompanyVatin(vatin: string): Promise<void> {
+  await setValue(COMPANY_VATIN_KEY, vatin);
+}
+
+// A VATIN as typed: letters, digits, spaces and hyphens, at most 30; ""
+// clears it. Upper-cased (Oman's are "OM" and digits).
+export function normalizeVatin(value: unknown): string | null {
+  if (typeof value !== "string") return "";
+  const v = value.trim().toUpperCase();
+  if (v.length > 30 || !/^[A-Z0-9 -]*$/.test(v)) return null;
+  return v;
+}
+
 export async function getStandardShiftStartTime(): Promise<string> {
   const value = await getValue(STANDARD_SHIFT_START_KEY);
   return value ?? DEFAULT_STANDARD_SHIFT_START;

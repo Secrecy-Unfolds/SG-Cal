@@ -32,7 +32,7 @@ function poCard(po: PurchaseOrderRow): string {
 }
 
 export function purchaseOrderCreatedEmail(po: PurchaseOrderRow): { subject: string; html: string } {
-  const who = po.created_by_username ? escapeHtml(po.created_by_username) : "Someone";
+  const who = po.created_by_username || "Someone";
   return {
     subject: `New purchase order: ${po.product_name}`,
     html: wrap(
@@ -44,14 +44,13 @@ export function purchaseOrderCreatedEmail(po: PurchaseOrderRow): { subject: stri
 }
 
 export function purchaseOrderStatusChangedEmail(po: PurchaseOrderRow, who: string): { subject: string; html: string } {
-  const whoSafe = escapeHtml(who);
   const label = PO_STATUS_LABELS[po.status];
   return {
     subject: `PO #${po.id} ${label}: ${po.product_name}`,
     html: wrap(
-      `${whoSafe} marked PO #${po.id} as ${label}`,
+      `${who} marked PO #${po.id} as ${label}`,
       "Purchase order updated",
-      introText(`${whoSafe} updated this purchase order's status:`) + poCard(po)
+      introText(`${who} updated this purchase order's status:`) + poCard(po)
     ),
   };
 }
@@ -67,9 +66,7 @@ export function purchaseOrderVendorEmail(po: PurchaseOrderRow, fromWho: string):
       `Purchase Order #${po.id} for "${po.product_name}"`,
       "Purchase Order",
       introText(
-        `${escapeHtml(fromWho)} is sending Purchase Order #${po.id} for ${escapeHtml(
-          po.vendor_name
-        )} — see the attached PDF for full details.`
+        `${fromWho} is sending Purchase Order #${po.id} for ${po.vendor_name} — see the attached PDF for full details.`
       ) + poCard(po)
     ),
   };
