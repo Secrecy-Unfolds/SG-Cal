@@ -26,7 +26,7 @@ describe("PDFs with a damaged logo", () => {
 
   it("every PDF type still renders, with no image in it", async () => {
     const pdfs = [...(await renderEveryPdf("Ahmed Al Balushi")), { kind: "font test", pdf: await renderFontTestPdf(SAMPLE_STAMP) }];
-    expect(pdfs).toHaveLength(6);
+    expect(pdfs).toHaveLength(7);
     for (const p of pdfs) {
       expect(p.pdf.subarray(0, 5).toString("latin1"), p.kind).toBe("%PDF-");
       expect(p.pdf.toString("latin1").includes("/Subtype /Image"), p.kind).toBe(false);

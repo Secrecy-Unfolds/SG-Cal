@@ -18,7 +18,7 @@ export default async function SalesOrderPage({ params }: { params: { id: string 
   const detail = await getSalesOrderById(id);
   if (!detail) notFound();
 
-  const [customers, departments] = await Promise.all([listCustomers(), listDepartments()]);
+  const [customers, departments] = await Promise.all([listCustomers("all"), listDepartments()]);
 
   return (
     <SalesOrderDetailClient

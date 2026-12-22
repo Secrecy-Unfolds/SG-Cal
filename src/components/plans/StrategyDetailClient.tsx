@@ -6,6 +6,7 @@ import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import { HudFrameButton } from "@/components/hud/HudFrame";
 import PlanFormModal from "@/components/plans/PlanFormModal";
+import PlanDeleteButton from "@/components/plans/PlanDeleteButton";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
 import PlanShareModal from "@/components/plans/PlanShareModal";
 import MilestoneFormModal from "@/components/plans/MilestoneFormModal";
@@ -132,6 +133,11 @@ export default function StrategyDetailClient({
                 Edit
               </button>
             </span>
+            <PlanDeleteButton
+              id={plan.id}
+              target={{ kind: "plan", name: plan.name, planType: "strategy", isStage: false }}
+              onDeleted={afterPlanDeleted}
+            />
             <span className="btn-glow inline-block">
               <button
                 onClick={() => setShowCreateMilestone(true)}

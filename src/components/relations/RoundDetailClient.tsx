@@ -53,11 +53,15 @@ type Dialog =
 export default function RoundDetailClient({
   round,
   entries,
+  capTable,
   canEdit,
   today,
 }: {
   round: RoundRow;
   entries: RoundEntryRow[];
+  // 0.5.125: an equity round's issues on the cap table, and the invested
+  // investors still waiting for shares.
+  capTable: { issues: { happened_on: string; unit_price: string | null }[]; waiting: number } | null;
   canEdit: boolean;
   today: string;
 }) {
@@ -166,6 +170,22 @@ export default function RoundDetailClient({
           {round.pre_money_valuation && <>Pre-money {money(round.pre_money_valuation)}</>}
           {totals.postMoney !== null && <> · post-money {money(totals.postMoney)} · the target buys {totals.impliedPct?.toFixed(2)}%</>}
           {round.equity_offered_pct && <> · offered: {Number(round.equity_offered_pct)}%</>}
+        </p>
+      )}
+      {capTable && (capTable.issues.length > 0 || capTable.waiting > 0) && (
+        <p className="text-xs mt-2">
+          <span className="text-black/60 dark:text-white/60">Cap table: </span>
+          {capTable.issues.length > 0 && <>shares issued {dateLabel(capTable.issues[0].happened_on)}</>}
+          {capTable.issues.length > 0 && capTable.waiting > 0 && " · "}
+          {capTable.waiting > 0 && (
+            <span className="text-amber-700 dark:text-amber-300">
+              {capTable.waiting} invested investor{capTable.waiting === 1 ? "" : "s"} waiting for shares
+            </span>
+          )}{" "}
+          ·{" "}
+          <Link href="/relations/cap-table" className="text-accent dark:text-blue-300 hover:underline">
+            Open the cap table
+          </Link>
         </p>
       )}
       {round.notes && <p className="text-sm whitespace-pre-wrap mt-3">{round.notes}</p>}

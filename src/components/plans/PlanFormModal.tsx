@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import ConfirmModal from "@/components/ConfirmModal";
+import PlanDeleteDialog from "@/components/plans/PlanDeleteDialog";
 import type { PlanRow } from "@/lib/plans";
 import { PLAN_TYPES, PLAN_TYPE_LABELS, type PlanType } from "@/lib/planDisplay";
 import { startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
@@ -56,7 +56,6 @@ export default function PlanFormModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,25 +90,6 @@ export default function PlanFormModal({
       setError("Network error — check your connection and try again.");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!plan) return;
-    setConfirmingDelete(false);
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/plans/${plan.id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Failed to delete");
-        return;
-      }
-      onDeleted();
-    } catch {
-      setError("Network error — check your connection and try again.");
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -233,10 +213,9 @@ export default function PlanFormModal({
             <button
               type="button"
               onClick={() => setConfirmingDelete(true)}
-              disabled={deleting}
-              className="text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
+              className="text-sm text-red-600 dark:text-red-400"
             >
-              <BusyLabel busy={deleting} label="Deleting...">Delete</BusyLabel>
+              Delete
             </button>
           ) : (
             <span />
@@ -266,13 +245,11 @@ export default function PlanFormModal({
 
       <AnimatePresence>
         {confirmingDelete && plan && (
-          <ConfirmModal
-            title={`Delete ${typeLabel.toLowerCase()}`}
-            message={`Delete "${plan.name}"? This also deletes its steps and their linked Calendar entries.`}
-            confirmLabel="Delete"
-            loading={deleting}
-            onConfirm={handleDelete}
+          <PlanDeleteDialog
+            id={plan.id}
+            target={{ kind: "plan", name: plan.name, planType: plan.plan_type, isStage }}
             onCancel={() => setConfirmingDelete(false)}
+            onDeleted={onDeleted}
           />
         )}
       </AnimatePresence>

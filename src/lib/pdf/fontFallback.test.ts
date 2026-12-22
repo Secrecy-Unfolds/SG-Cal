@@ -45,7 +45,7 @@ describe("with a damaged Arabic font", () => {
 
   it("every PDF type still renders, even with an Arabic name", async () => {
     const pdfs = await renderEveryPdf("أحمد البلوشي (Ahmed)");
-    expect(pdfs).toHaveLength(5);
+    expect(pdfs).toHaveLength(6);
     for (const p of pdfs) {
       expect(p.pdf.subarray(0, 5).toString("latin1"), p.kind).toBe("%PDF-");
       expect(p.pdf.toString("latin1").includes("IBMPlexSansArabic"), p.kind).toBe(false);

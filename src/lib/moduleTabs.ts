@@ -56,7 +56,17 @@ export type ProcurementTab = (typeof PROCUREMENT_TABS)[number]["key"];
 
 export const SALES_TABS = [
   { key: "orders", label: "Sales Orders", activeOn: "/sales/orders/" },
-  { key: "customers", label: "Customers" },
+  // 0.5.113: customers and prospects (Customer Relations); each one's page
+  // keeps the tab highlighted.
+  { key: "customers", label: "Customers", activeOn: "/sales/customers/" },
+  // 0.5.114: the opportunity pipeline (board and list).
+  { key: "pipeline", label: "Pipeline", activeOn: "/sales/opportunities/" },
+  // 0.5.115: open customer follow-ups.
+  { key: "followups", label: "Follow-ups" },
+  // 0.5.121: exhibitions, conferences, demo days and campaigns, and their leads.
+  { key: "events", label: "Events", activeOn: "/sales/events/" },
+  // 0.5.124: commission agents and referral partners, and their commission.
+  { key: "partners", label: "Partners" },
 ] as const satisfies readonly ModuleTab[];
 export type SalesTab = (typeof SALES_TABS)[number]["key"];
 
@@ -92,7 +102,11 @@ export const MODULE_EXTRA_PAGES: Partial<Record<ModuleKey, { key: string; label:
   sales: [{ key: "dashboard", label: "Sales Dashboard", href: "/sales/dashboard" }],
   accounting: [{ key: "books", label: "General Ledger", href: "/accounting/books", adminOnly: true }],
   // 0.5.104: Investor & Government Relations' overview.
-  relations: [{ key: "dashboard", label: "Relations Dashboard", href: "/relations/dashboard" }],
+  // 0.5.125: the cap table.
+  relations: [
+    { key: "dashboard", label: "Relations Dashboard", href: "/relations/dashboard" },
+    { key: "captable", label: "Cap table", href: "/relations/cap-table" },
+  ],
 };
 
 export function visibleModuleTabs<T extends ModuleTab>(tabs: readonly T[], isAdmin: boolean): T[] {

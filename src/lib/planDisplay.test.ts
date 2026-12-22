@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { computeStepProgress, planTypeFromParam, prerequisitesSatisfied } from "./planDisplay";
+import {
+  computeStepProgress,
+  isPlanDeleteConfirmed,
+  planDeleteMessage,
+  planDeleteTitle,
+  planTypeFromParam,
+  prerequisitesSatisfied,
+} from "./planDisplay";
 
 describe("planTypeFromParam", () => {
   it("takes a known type as is", () => {
@@ -104,5 +111,55 @@ describe("meeting steps (0.5.0)", () => {
   it("satisfy a prerequisite once Attended or Cancelled, not while Attending Now", () => {
     expect(prerequisitesSatisfied([{ status: "attended" }, { status: "cancelled" }])).toBe(true);
     expect(prerequisitesSatisfied([{ status: "attending" }])).toBe(false);
+  });
+});
+
+describe("planDeleteTitle / planDeleteMessage", () => {
+  const none = { milestones: 0, stages: 0, steps: 0, files: 0 };
+
+  it("names the plan type, or stage / milestone", () => {
+    expect(planDeleteTitle({ kind: "plan", name: "A", planType: "process", isStage: false })).toBe("Delete process");
+    expect(planDeleteTitle({ kind: "plan", name: "A", planType: "idea", isStage: false })).toBe("Delete idea");
+    expect(planDeleteTitle({ kind: "plan", name: "A", planType: "process", isStage: true })).toBe("Delete stage");
+    expect(planDeleteTitle({ kind: "milestone", name: "A" })).toBe("Delete milestone");
+  });
+
+  it("counts what goes with a strategy", () => {
+    const msg = planDeleteMessage(
+      { kind: "plan", name: "Growth", planType: "strategy", isStage: false },
+      { milestones: 2, stages: 1, steps: 5, files: 1 }
+    );
+    expect(msg).toBe(
+      'Delete "Growth"? This also deletes 2 milestones, 1 stage, 5 steps (each with its Calendar entry) and 1 deliverable file. This can\'t be undone.'
+    );
+  });
+
+  it("says when nothing else goes", () => {
+    expect(planDeleteMessage({ kind: "milestone", name: "M1" }, none)).toBe(
+      'Delete "M1"? Nothing else is under it. This can\'t be undone.'
+    );
+    expect(planDeleteMessage({ kind: "plan", name: "P", planType: "process", isStage: false }, { ...none, steps: 1 })).toContain(
+      "This also deletes 1 step (each with its Calendar entry)."
+    );
+  });
+});
+
+describe("isPlanDeleteConfirmed", () => {
+  const target = { name: "Fleet Plan" };
+  const withSteps = { milestones: 0, stages: 0, steps: 12, files: 0 };
+
+  it("needs the exact name and the number of steps", () => {
+    expect(isPlanDeleteConfirmed({ name: "Fleet Plan", steps: "12" }, target, withSteps)).toBe(true);
+    expect(isPlanDeleteConfirmed({ name: " Fleet Plan ", steps: " 12 " }, target, withSteps)).toBe(true);
+    expect(isPlanDeleteConfirmed({ name: "fleet plan", steps: "12" }, target, withSteps)).toBe(false);
+    expect(isPlanDeleteConfirmed({ name: "Fleet Plan", steps: "11" }, target, withSteps)).toBe(false);
+    expect(isPlanDeleteConfirmed({ name: "Fleet Plan", steps: "" }, target, withSteps)).toBe(false);
+    expect(isPlanDeleteConfirmed({ name: "Fleet Plan", steps: "12.0" }, target, withSteps)).toBe(false);
+  });
+
+  it("needs only the name when no steps go with it", () => {
+    const none = { milestones: 3, stages: 2, steps: 0, files: 0 };
+    expect(isPlanDeleteConfirmed({ name: "Fleet Plan", steps: "" }, target, none)).toBe(true);
+    expect(isPlanDeleteConfirmed({ name: "Fleet", steps: "" }, target, none)).toBe(false);
   });
 });

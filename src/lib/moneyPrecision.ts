@@ -54,6 +54,15 @@ export function formatAmount(value: number | string, currency: string | null | u
   return roundMoney(n, currency).toFixed(currencyDecimals(currency));
 }
 
+// The same with thousands separators, for figures read at a glance
+// (dashboards): 12,345.678 (OMR).
+export function formatGroupedAmount(value: number | string, currency: string | null | undefined): string {
+  const n = typeof value === "string" ? parseFloat(value) : value;
+  if (!Number.isFinite(n)) return "—";
+  const d = currencyDecimals(currency);
+  return roundMoney(n, currency).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
 // A money input's step, so the browser accepts the currency's decimals and
 // no more (0.5.60): "0.001" for the rial, "0.01" for the dollar, "1" for the
 // yen.

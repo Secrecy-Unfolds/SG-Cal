@@ -116,20 +116,20 @@ export const SOP_AREAS: readonly SopArea[] = [
         {
           id: "plan-create",
           question: "How do I create a strategy, process or idea?",
-          who: "Everyone",
+          who: "Admin-level (Admins and Super Admins)",
           where: `${MENU} → Plans & Strategy`,
           steps: [
             "Choose the type (Strategy, Process or Idea) and press + New Strategy (or Process, or Idea).",
             "Enter the name, description, start date and, optionally, a project.",
             "Press Save.",
           ],
-          result: "It's yours; others see it once you share it with them (Admin-level sees every plan).",
+          result: "Admin-level sees every plan; anyone else sees it only once it's shared with them.",
           related: ["plan-steps", "plan-strategy"],
         },
         {
           id: "plan-steps",
           question: "How do I add steps to a process or idea?",
-          who: "The plan's owner and the people it's shared with",
+          who: "Admin-level adds and edits steps; a step's assignee or attendees (and anyone above the assignee) can update its status",
           where: "Plans & Strategy → open the plan → + New Step",
           steps: [
             "Press + New Step and make it a task or a meeting, as on the Calendar (title, timing, assignee or attendees, deliverables).",
@@ -141,7 +141,7 @@ export const SOP_AREAS: readonly SopArea[] = [
         {
           id: "plan-strategy",
           question: "How do I build a strategy's milestones and stages?",
-          who: "The strategy's owner and the people it's shared with",
+          who: "Admin-level (Admins and Super Admins)",
           where: "Plans & Strategy → Strategy → open it",
           steps: [
             "Press + New Milestone: name, description, start date, and a prerequisite milestone if it must wait for another.",
@@ -153,14 +153,14 @@ export const SOP_AREAS: readonly SopArea[] = [
         {
           id: "plan-share",
           question: "How do I share a plan?",
-          who: "The plan's owner",
+          who: "Admin-level (Admins and Super Admins)",
           where: "Plans & Strategy → open the plan → Share",
           steps: ["Press Share, search the people to add, and press Save."],
         },
         {
           id: "plan-promote",
           question: "How do I turn an idea into a process or strategy?",
-          who: "The idea's owner",
+          who: "Admin-level (Admins and Super Admins)",
           where: "Plans & Strategy → open the idea → Promote",
           steps: [
             "Press Promote and choose Process or Strategy.",
@@ -171,7 +171,7 @@ export const SOP_AREAS: readonly SopArea[] = [
         {
           id: "plan-add-to-strategy",
           question: "How do I put a process into a strategy?",
-          who: "The process's owner",
+          who: "Admin-level (Admins and Super Admins)",
           where: "Plans & Strategy → open the process → Add to Strategy",
           steps: [
             "Choose the strategy and the milestone.",
@@ -183,9 +183,28 @@ export const SOP_AREAS: readonly SopArea[] = [
         {
           id: "plan-import",
           question: "How do I import a plan from a spreadsheet?",
-          who: "Everyone",
+          who: "Admin-level (Admins and Super Admins)",
           where: `${MENU} → Imports → Strategy, Process & Idea plans`,
           steps: ["Download the template, fill it, and check the file: the preview draws the plan's graph before anything is created. Then import."],
+        },
+        {
+          id: "plan-delete",
+          question: "How do I delete a strategy, process, idea, milestone or stage?",
+          who: "Admin-level (Admins and Super Admins)",
+          where: `${MENU} → Plans & Strategy`,
+          steps: [
+            "On the list, press Delete in the top-right corner of the plan's card. Or open the strategy, process, idea, milestone or stage and press Delete next to Edit.",
+            "The dialog counts what goes with it (milestones, stages, steps, deliverable files).",
+            "Type the name exactly as shown and, when steps go with it, how many steps it deletes. Delete stays off until both are right.",
+            "Press Delete, or Cancel to keep it.",
+          ],
+          result:
+            "It's deleted with everything under it: a process, idea or stage takes its steps; a strategy also its milestones and their stages; a milestone its stages. Each step's deliverable files and Calendar entry go too. Admin-level is emailed when a strategy, process, idea or stage is deleted.",
+          notes: [
+            "There's no undo. To keep it and change it instead, use Edit.",
+            "Delete inside the Edit dialog asks the same questions.",
+          ],
+          related: ["plan-create", "plan-strategy"],
         },
       ],
     },
@@ -279,7 +298,7 @@ export const SOP_AREAS: readonly SopArea[] = [
           steps: [
             "My HR: your position, department, documents and details (ask HR to correct anything).",
             "Leave requests: + Request leave, and Withdraw while pending.",
-            "Attendance: Check in and Check out each day.",
+            "Attendance: Check in (also from the bar at the top of any page) and Check out each day. A day you don't check out closes by itself, marked (auto).",
             "My payslips: each released month's payslip PDF.",
             "My Team (if people report to you) and My KPIs.",
           ],

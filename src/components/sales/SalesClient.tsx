@@ -11,6 +11,17 @@ import { useUrlTab } from "@/components/useUrlTab";
 import { SALES_TABS } from "@/lib/moduleTabs";
 import { useSaveKey } from "@/components/useSaveKey";
 import { formatAmount } from "@/lib/moneyPrecision";
+import CrmAccountsList from "@/components/sales/CrmAccountsList";
+import CrmPipelineClient from "@/components/sales/CrmPipelineClient";
+import CrmFollowUpsList from "@/components/sales/CrmFollowUpsList";
+import CrmEventsList from "@/components/sales/CrmEventsList";
+import CrmPartnersClient from "@/components/sales/CrmPartnersClient";
+import type { CrmCommissionRow, CrmPartnerListRow } from "@/lib/crmPartners";
+import type { CrmEventWithResults } from "@/lib/crmEvents";
+import type { CrmFollowUpRow } from "@/lib/crmActivities";
+import type { CrmAccountRow, CrmOpportunityRow, CrmOwnerOption } from "@/lib/crm";
+import type { CrmStatus } from "@/lib/crmDisplay";
+import type { PaginatedResult } from "@/lib/pagination";
 
 const TAB_KEYS = SALES_TABS.map((t) => t.key);
 
@@ -46,6 +57,18 @@ export default function SalesClient({
   departments,
   myDepartmentId,
   isAdmin,
+  crmAccounts,
+  crmCounts,
+  owners,
+  canEditCrm,
+  myId,
+  opportunities,
+  followUps,
+  events,
+  partners,
+  commissions,
+  canApproveCrm,
+  today,
 }: {
   orders: SalesOrderRow[];
   total: number;
@@ -56,11 +79,26 @@ export default function SalesClient({
   departments: DepartmentOption[];
   myDepartmentId: number | null;
   isAdmin: boolean;
+  // 0.5.113: Customer Relations' Customers tab.
+  crmAccounts: PaginatedResult<CrmAccountRow>;
+  crmCounts: Partial<Record<CrmStatus, number>>;
+  owners: CrmOwnerOption[];
+  canEditCrm: boolean;
+  myId: number;
+  // 0.5.114: the Pipeline tab.
+  opportunities: CrmOpportunityRow[];
+  // 0.5.115: the Follow-ups tab, and Muscat's today ("YYYY-MM-DD").
+  followUps: CrmFollowUpRow[];
+  // 0.5.121: the Events tab.
+  events: CrmEventWithResults[];
+  // 0.5.124: the Partners tab; Approve on Sales approves commissions.
+  partners: CrmPartnerListRow[];
+  commissions: CrmCommissionRow[];
+  canApproveCrm: boolean;
+  today: string;
 }) {
   const router = useAppRouter();
   const tab = useUrlTab(TAB_KEYS, "orders");
-  // The counts that used to sit on the in-page tab buttons, kept in the title.
-  const title = tab === "orders" ? `Sales Orders (${total})` : `Customers (${customers.length})`;
   const saveKey = useSaveKey();
   const [creating, setCreating] = useState(false);
 
@@ -82,9 +120,33 @@ export default function SalesClient({
     return null;
   }
 
+  if (tab === "partners") {
+    return <CrmPartnersClient partners={partners} commissions={commissions} today={today} canEdit={canEditCrm} canApprove={canApproveCrm} />;
+  }
+  if (tab === "events") {
+    return <CrmEventsList events={events} staff={owners} today={today} canEdit={canEditCrm} myId={myId} />;
+  }
+  if (tab === "followups") {
+    return <CrmFollowUpsList followUps={followUps} today={today} canEdit={canEditCrm} myId={myId} />;
+  }
+  if (tab === "pipeline") {
+    return (
+      <CrmPipelineClient
+        opportunities={opportunities}
+        customers={customers.map((c) => ({ id: c.id, name: c.name }))}
+        owners={owners}
+        canEdit={canEditCrm}
+        myId={myId}
+      />
+    );
+  }
+  if (tab === "customers") {
+    return <CrmAccountsList initial={crmAccounts} counts={crmCounts} owners={owners} canEdit={canEditCrm} myId={myId} />;
+  }
+
   return (
     <div>
-      <PageHeader label="SALES" title={title}>
+      <PageHeader label="SALES" title={`Sales Orders (${total})`}>
         <Link href="/sales/dashboard" className="text-xs text-accent dark:text-blue-300 hover:underline shrink-0">
           Dashboard →
         </Link>
@@ -109,7 +171,7 @@ export default function SalesClient({
           <h2 className="text-sm font-semibold mb-4">New sales order</h2>
           {customers.length === 0 ? (
             <p className="text-sm text-black/60 dark:text-white/60">
-              Add a customer first. Customers are maintained in Accounting.
+              Add a customer first (Sales → Customers).
             </p>
           ) : (
             <SalesOrderForm
@@ -170,35 +232,6 @@ export default function SalesClient({
         </div>
       )}
 
-      {tab === "customers" && (
-        <div className="rounded-2xl border border-black/5 dark:border-white/10 overflow-x-auto bg-white dark:bg-neutral-900">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wide text-black/40 dark:text-white/40">
-              <tr>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Contact</th>
-                <th className="px-4 py-3">Email</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customers.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-4 py-6 text-center text-black/50 dark:text-white/50">
-                    No customers yet. Customers are maintained in Accounting.
-                  </td>
-                </tr>
-              )}
-              {customers.map((c) => (
-                <tr key={c.id} className="border-t border-black/5 dark:border-white/10">
-                  <td className="px-4 py-3">{c.name}</td>
-                  <td className="px-4 py-3 text-black/60 dark:text-white/60">{c.contact || "—"}</td>
-                  <td className="px-4 py-3 text-black/60 dark:text-white/60">{c.email || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </div>
   );
 }

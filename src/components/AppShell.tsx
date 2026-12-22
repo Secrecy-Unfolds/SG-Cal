@@ -11,6 +11,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChartColumn,
+  ChartPie,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -60,6 +61,7 @@ import { NavTransitionContext } from "@/components/useAppRouter";
 import { isStaleWrite } from "@/lib/staleWrite";
 import { POPOVER } from "@/lib/motion";
 import type { RadarContact } from "@/lib/radar";
+import CheckInBar from "@/components/CheckInBar";
 
 // Mirrors lib/users.ts's ROLE_LABELS/role badge styling — duplicated here
 // (not imported) since that module pulls in `pg` via lib/db.ts and this is
@@ -298,7 +300,15 @@ const MODULE_SECTION_ICONS: Record<ModuleKey, Record<string, typeof Package>> = 
   procurement: { products: Package, vendors: Store, orders: ClipboardList, requisitions: ClipboardCheck },
   sales: { dashboard: ChartColumn, orders: ShoppingCart, customers: Contact },
   inventory: {},
-  relations: { dashboard: ChartColumn, investors: HandCoins, rounds: TrendingUp, government: Landmark, requests: FileText, followups: CalendarClock },
+  relations: {
+    dashboard: ChartColumn,
+    captable: ChartPie,
+    investors: HandCoins,
+    rounds: TrendingUp,
+    government: Landmark,
+    requests: FileText,
+    followups: CalendarClock,
+  },
 };
 
 // A live module's own sections (its separate pages, then its tabs), listed
@@ -488,7 +498,9 @@ function ModuleNav({
         </div>
       )}
       {groups.length === 0 && (
-        <div className="px-3 py-2 text-sm text-black/40 dark:text-white/40">No modules match &ldquo;{search}&rdquo;.</div>
+        <div className="px-3 py-2 text-sm text-black/40 dark:text-white/40">
+          {search.trim() ? <>No modules match &ldquo;{search}&rdquo;.</> : "No modules yet."}
+        </div>
       )}
       {groups.map(({ group, items }) => {
         const open = isOpen(group.key);
@@ -913,6 +925,11 @@ export default function AppShell({
             />
           </div>
           <main className="flex-1 min-w-0 px-4 sm:px-8 py-6">
+            {/* 0.5.111: Check in, until done (or hidden for the day); also
+                reports that the ERP is open, for the automatic check-out. */}
+            <div className="max-w-6xl mx-auto">
+              <CheckInBar uid={session.uid} />
+            </div>
             {/* hud-page: each page fades/rises in as it arrives (globals.css). */}
             <div className="hud-page max-w-6xl mx-auto">{children}</div>
           </main>

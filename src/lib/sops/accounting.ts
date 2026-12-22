@@ -147,7 +147,11 @@ export const ACCOUNTING_SOPS: ModuleSops = {
             "Enter the name (required), email (needed to email invoices), contact person, address, and the VAT number (VATIN) for a VAT-registered business.",
             "Press Save.",
           ],
-          notes: ["To add many at once: press Import CSV on the same tab, download the template, fill it, check the file and import (all rows or none)."],
+          notes: [
+            "To add many at once: press Import CSV on the same tab, download the template, fill it, check the file and import (all rows or none).",
+            "Customers Sales is still working on (prospects) aren't listed here until Sales sends them, or their first sales order is confirmed.",
+            "Delete on a customer Sales keeps people, a profile or a partner agreement on only takes it off this list; Sales still has it.",
+          ],
         },
         {
           id: "acc-new-invoice",

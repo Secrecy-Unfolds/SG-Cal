@@ -16,6 +16,7 @@ import {
 import type { FacilityRow } from "@/lib/orgDisplay";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
 import { formatMuscatDateTime, toMuscatDateInput } from "@/lib/time";
+import { ATTENDANCE_CHANGED_EVENT } from "@/lib/checkInBar";
 import { AnimatePresence } from "motion/react";
 import { HudLoader } from "@/components/hud/Spinner";
 import { LEAVE_TYPE_LABELS } from "@/lib/payrollDisplay";
@@ -80,6 +81,17 @@ export default function MyHRCard({ userId }: { userId: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 0.5.111: a check-in from the bar at the top of the page (CheckInBar)
+  // shows here at once.
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      if ((e as CustomEvent).detail?.source !== "my-hr") loadAll(true);
+    };
+    window.addEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(ATTENDANCE_CHANGED_EVENT, onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const todayKey = toMuscatDateInput(new Date());
   const today = attendance.find((a) => a.work_date === todayKey);
 
@@ -98,6 +110,8 @@ export default function MyHRCard({ userId }: { userId: number }) {
         return;
       }
       await loadAll();
+      // The bar at the top hides.
+      window.dispatchEvent(new CustomEvent(ATTENDANCE_CHANGED_EVENT, { detail: { source: "my-hr" } }));
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -119,6 +133,7 @@ export default function MyHRCard({ userId }: { userId: number }) {
         return;
       }
       await loadAll();
+      window.dispatchEvent(new CustomEvent(ATTENDANCE_CHANGED_EVENT, { detail: { source: "my-hr" } }));
     } catch {
       setError("Network error — check your connection and try again.");
     } finally {
@@ -359,6 +374,14 @@ export default function MyHRCard({ userId }: { userId: number }) {
                 <span>
                   {formatMuscatDateTime(new Date(a.check_in_at))}
                   {a.check_out_at ? ` – ${formatMuscatDateTime(new Date(a.check_out_at))}` : " – …"}
+                  {a.auto_checked_out && (
+                    <span
+                      className="ml-1 text-amber-600 dark:text-amber-400"
+                      title="No check-out that day: closed at the last time the ERP was open"
+                    >
+                      (auto)
+                    </span>
+                  )}
                 </span>
               </div>
             ))}

@@ -3,6 +3,11 @@ import { CalendarClock, FileCheck2, ReceiptText, ShoppingCart } from "lucide-rea
 import PageHeader from "@/components/hud/PageHeader";
 import StatTile from "@/components/hud/StatTile";
 import type { SalesDashboardData, SalesOrderStatus } from "@/lib/sales";
+import type { CrmDashboardFigures } from "@/lib/crmDashboard";
+import type { CrmFollowUpRow } from "@/lib/crmActivities";
+import CrmDashboardSection from "@/components/sales/CrmDashboardSection";
+import type { CrmOfferAgenda } from "@/lib/crmProfileDisplay";
+import type { PartnerDashboardFigures } from "@/lib/crmPartnersDisplay";
 import { formatAmount } from "@/lib/moneyPrecision";
 
 const STATUS_LABEL: Record<SalesOrderStatus, string> = {
@@ -21,7 +26,19 @@ function moneyLines(entries: { currency: string; total: number }[]): string {
   return entries.map((e) => `${formatAmount(e.total, e.currency)} ${e.currency}`).join(" · ");
 }
 
-export default function SalesDashboardView({ data }: { data: SalesDashboardData }) {
+export default function SalesDashboardView({
+  data,
+  crm,
+  agenda,
+  partners,
+}: {
+  data: SalesDashboardData;
+  crm: CrmDashboardFigures<CrmFollowUpRow>;
+  // 0.5.120: what to offer and when.
+  agenda: CrmOfferAgenda;
+  // 0.5.124: the partners' commission.
+  partners: PartnerDashboardFigures;
+}) {
   const statusCount = (s: SalesOrderStatus) =>
     data.byStatus.filter((r) => r.status === s).reduce((sum, r) => sum + r.count, 0);
   const statusTotals = (s: SalesOrderStatus) =>
@@ -48,6 +65,9 @@ export default function SalesDashboardView({ data }: { data: SalesDashboardData 
         </Link>
       </PageHeader>
 
+      <CrmDashboardSection figures={crm} agenda={agenda} partners={partners} />
+
+      <h2 className="text-xs font-semibold uppercase tracking-wider text-black/50 dark:text-white/50 mb-3">Sales orders</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
         <StatTile
           icon={ShoppingCart}

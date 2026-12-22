@@ -9,6 +9,7 @@ import { productsImport } from "@/lib/imports/productsImport";
 import { inventoryImport } from "@/lib/imports/inventoryImport";
 import { holidaysImport } from "@/lib/imports/holidaysImport";
 import { relationContactsImport, relationGovernmentImport, relationInvestorsImport } from "@/lib/imports/relationsImport";
+import { crmAccountsImport, crmContactsImport, crmLeadsImport } from "@/lib/imports/crmImport";
 
 // Every import on the Import page (/imports), in display order within each
 // group: its catalog entry (columns, which are required, what matches an
@@ -22,6 +23,11 @@ export const IMPORTS: ImportDefinition[] = [
   kpiImport,
   plansImport,
   customersImport,
+  // 0.5.119: Customer Relations (Sales → Customers) and the people there.
+  crmAccountsImport,
+  crmContactsImport,
+  // 0.5.121: the leads met at an event.
+  crmLeadsImport,
   vendorsImport,
   productsImport,
   inventoryImport,

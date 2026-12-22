@@ -1,18 +1,41 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { isAdminLevel } from "@/lib/users";
-import { canAccessModule } from "@/lib/orgModules";
+import { moduleLevel } from "@/lib/orgModules";
+import { atLeast } from "@/lib/orgModulesDisplay";
 import { getSalesDashboard } from "@/lib/sales";
+import { listCrmOpportunities } from "@/lib/crm";
+import { listOpenCrmFollowUps } from "@/lib/crmActivities";
+import { crmDashboardFigures, crmYearBefore } from "@/lib/crmDashboard";
+import { listCrmCommissions, listCrmPartners } from "@/lib/crmPartners";
+import { partnerDashboardFigures } from "@/lib/crmPartnersDisplay";
+import { listCrmOfferAgenda } from "@/lib/crmProfile";
+import { todayMuscat } from "@/lib/time";
 import SalesDashboardView from "@/components/sales/SalesDashboardView";
 
-// Same gate as the Sales page: Admin-level, or a member of a Department that
-// maps to the sales module (view-only).
+// The same gate as the Sales page (View on Sales; Admin-level has it).
+// Customer Relations' figures (0.5.118) come first, then the orders'.
+// 0.5.120: with what to offer and when, from the customers' profiles.
+// 0.5.124: and the partners' commission.
 export default async function SalesDashboardPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  const isAdmin = isAdminLevel(session.role);
-  if (!isAdmin && !(await canAccessModule(session, "sales"))) redirect("/");
+  if (!atLeast(await moduleLevel(session, "sales"), "view")) redirect("/");
 
-  const data = await getSalesDashboard();
-  return <SalesDashboardView data={data} />;
+  const today = todayMuscat();
+  const [data, opportunities, followUps, agenda, partners, commissions] = await Promise.all([
+    getSalesDashboard(),
+    listCrmOpportunities(),
+    listOpenCrmFollowUps(),
+    listCrmOfferAgenda(today),
+    listCrmPartners(),
+    listCrmCommissions(),
+  ]);
+  return (
+    <SalesDashboardView
+      data={data}
+      crm={crmDashboardFigures(opportunities, followUps, today)}
+      agenda={agenda}
+      partners={partnerDashboardFigures(partners, commissions, today, crmYearBefore(today))}
+    />
+  );
 }

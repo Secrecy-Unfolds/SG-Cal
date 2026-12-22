@@ -115,6 +115,6 @@ export const customersImport: ImportDefinition = {
   },
 
   async exportRows() {
-    return (await listCustomers()).map((c) => ({ id: c.id, name: c.name, contact: c.contact, email: c.email, address: c.address, vatin: c.vatin }));
+    return (await listCustomers("all")).map((c) => ({ id: c.id, name: c.name, contact: c.contact, email: c.email, address: c.address, vatin: c.vatin }));
   },
 };

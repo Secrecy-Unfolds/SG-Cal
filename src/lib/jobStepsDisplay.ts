@@ -44,6 +44,15 @@ export const JOB_STEPS = [
   { key: "sweep.recurring_expenses", job: "sweep", label: "Recurring expenses" },
   { key: "sweep.recurring_income", job: "sweep", label: "Recurring income" },
   { key: "sweep.gl", job: "sweep", label: "Ledger posting" },
+  // 0.5.111: days left without a check-out close at the last time the ERP
+  // was open (lib/hr.ts autoCheckOutOpenDays).
+  { key: "sweep.attendance", job: "sweep", label: "Automatic check-out" },
+  // 0.5.115: Customer Relations follow-ups due (lib/crmActivities.ts);
+  // 0.5.116: and tender submission deadlines (lib/crmTenders.ts);
+  // 0.5.120: budget windows (lib/crmProfile.ts); 0.5.121: event leads still
+  // New a week on (lib/crmEvents.ts). Label brought up to date in 0.5.123.
+  // 0.5.124: partner agreements ending within 60 days (lib/crmPartners.ts).
+  { key: "sweep.crm", job: "sweep", label: "Customer follow-ups, tender deadlines, budget windows, event leads and partner renewals" },
   { key: "nightly.digest", job: "nightly", label: "Daily digest (fallback)" },
   { key: "nightly.data_access_cleanup", job: "nightly", label: "Data access log clean-up" },
   { key: "nightly.login_cleanup", job: "nightly", label: "Sign-in attempts clean-up" },

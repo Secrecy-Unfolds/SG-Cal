@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Document, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { ReportCell, ReportColumn, ReportResult, ReportRow, ReportStatement } from "@/lib/reports/types";
 import { formatDateOnly, formatMoney } from "@/lib/procurementDisplay";
@@ -98,47 +99,57 @@ export function ReportDocument({ report, stamp }: { report: ReportResult; stamp:
         )}
 
         {report.sections.map((section, si) => (
-          <View key={si} break={section.breakBefore}>
-            {section.heading ? <Text style={styles.heading}>{section.heading}</Text> : null}
-            {section.kind !== "profile" && section.title ? (
-              <View style={styles.sectionTitleRow} wrap={false}>
-                <Text style={styles.sectionSlash}>{"//"}</Text>
-                <Text style={styles.sectionTitle}>{section.title}</Text>
-              </View>
+          <Fragment key={si}>
+            {/* 0.5.119: a heading never sits at the foot of a page with only its
+                table's column headings under it (minPresenceAhead). It's the
+                section's sibling, not its first child: react-pdf only moves an
+                element that has something before it in the same parent. */}
+            {section.heading ? (
+              <Text style={styles.heading} break={section.breakBefore} minPresenceAhead={90}>
+                {section.heading}
+              </Text>
             ) : null}
-            {section.kind === "profile" ? (
-              <ProfileSection section={section} />
-            ) : section.kind === "statement" ? (
-              <StatementLines section={section} />
-            ) : section.kind === "fields" ? (
-              <View style={{ marginTop: 4, marginBottom: 6 }}>
-                {section.fields.map((f, fi) => (
-                  <View key={fi} style={styles.fieldRow} wrap={false}>
-                    <Text style={styles.fieldLabel}>{f.label}</Text>
-                    <Text style={styles.fieldValue}>{f.value || "—"}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : section.rows.length === 0 ? (
-              <Text style={styles.empty}>{section.emptyText ?? "Nothing to show for these filters."}</Text>
-            ) : (
-              (() => {
-                const columns = pdfColumns(section.columns);
-                const total = columns.reduce((sum, c) => sum + (c.width ?? 1), 0);
-                return (
-                  <ItemizedTable
-                    columns={columns.map((c) => ({
-                      header: c.header,
-                      width: `${(((c.width ?? 1) / total) * 100).toFixed(2)}%`,
-                      align: c.type === "text" || c.type === "date" ? "left" : "right",
-                    }))}
-                    rows={section.rows.map((row) => columns.map((c) => formatCell(row[c.key] ?? null, c, row)))}
-                    columnGap={6}
-                  />
-                );
-              })()
-            )}
-          </View>
+            <View break={section.heading ? false : section.breakBefore}>
+              {section.kind !== "profile" && section.title ? (
+                <View style={styles.sectionTitleRow} wrap={false}>
+                  <Text style={styles.sectionSlash}>{"//"}</Text>
+                  <Text style={styles.sectionTitle}>{section.title}</Text>
+                </View>
+              ) : null}
+              {section.kind === "profile" ? (
+                <ProfileSection section={section} />
+              ) : section.kind === "statement" ? (
+                <StatementLines section={section} />
+              ) : section.kind === "fields" ? (
+                <View style={{ marginTop: 4, marginBottom: 6 }}>
+                  {section.fields.map((f, fi) => (
+                    <View key={fi} style={styles.fieldRow} wrap={false}>
+                      <Text style={styles.fieldLabel}>{f.label}</Text>
+                      <Text style={styles.fieldValue}>{f.value || "—"}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : section.rows.length === 0 ? (
+                <Text style={styles.empty}>{section.emptyText ?? "Nothing to show for these filters."}</Text>
+              ) : (
+                (() => {
+                  const columns = pdfColumns(section.columns);
+                  const total = columns.reduce((sum, c) => sum + (c.width ?? 1), 0);
+                  return (
+                    <ItemizedTable
+                      columns={columns.map((c) => ({
+                        header: c.header,
+                        width: `${(((c.width ?? 1) / total) * 100).toFixed(2)}%`,
+                        align: c.type === "text" || c.type === "date" ? "left" : "right",
+                      }))}
+                      rows={section.rows.map((row) => columns.map((c) => formatCell(row[c.key] ?? null, c, row)))}
+                      columnGap={6}
+                    />
+                  );
+                })()
+              )}
+            </View>
+          </Fragment>
         ))}
       </PdfPage>
     </Document>

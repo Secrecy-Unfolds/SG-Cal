@@ -15,12 +15,18 @@ import { maybeSendDailyDigest, maybeSendWeeklyDigest } from "@/lib/digests";
 import { processRecurringExpenses } from "@/lib/recurringExpenses";
 import { processRecurringIncome } from "@/lib/recurringIncome";
 import { stepOverdueEmail, stepUpcomingEmail } from "@/lib/planEmailTemplates";
-import { listExpiringDocumentsNeedingReminder, markExpiryReminderSent } from "@/lib/hr";
+import { autoCheckOutOpenDays, listExpiringDocumentsNeedingReminder, markExpiryReminderSent } from "@/lib/hr";
+import { getMuscatNowParts } from "@/lib/time";
 import { documentExpiringEmail } from "@/lib/hrEmailTemplates";
 import { processGlOutbox } from "@/lib/gl/postings";
 import { checkJobsRunning, markRun, runStep } from "@/lib/jobSteps";
 import { sendFollowUpReminders } from "@/lib/relationInteractions";
 import { sendObligationReminders } from "@/lib/relationObligations";
+import { sendCrmFollowUpReminders } from "@/lib/crmActivities";
+import { sendCrmTenderReminders } from "@/lib/crmTenders";
+import { sendCrmBudgetReminders } from "@/lib/crmProfile";
+import { sendCrmLeadReminders } from "@/lib/crmEvents";
+import { sendCrmPartnerRenewalReminders } from "@/lib/crmPartners";
 
 export const runtime = "nodejs";
 
@@ -59,6 +65,24 @@ export async function GET(req: NextRequest) {
     0
   );
 
+  // Customer Relations (0.5.115): each customer follow-up due, to the
+  // opportunity's or customer's owner (else whoever logged it), once, from
+  // 7:00 on the day it's due.
+  // 0.5.116: and each tender's submission deadline, a week ahead and on the day.
+  // 0.5.120: and a customer's budget window, 8 weeks ahead, to its account owner.
+  // 0.5.121: and an event's leads still not followed up a week after it ends.
+  // 0.5.124: and a partner agreement ending within 60 days, to its owner.
+  const crmFollowUpsNotified = await runStep(
+    "sweep.crm",
+    async () =>
+      (await sendCrmFollowUpReminders()) +
+      (await sendCrmTenderReminders()) +
+      (await sendCrmBudgetReminders()) +
+      (await sendCrmLeadReminders()) +
+      (await sendCrmPartnerRenewalReminders()),
+    0
+  );
+
   // The digests' actual configured send time (Super Admin Settings page) is
   // checked here, on every frequent external ping, rather than relying on
   // vercel.json's fixed once-a-day schedule — see src/lib/digests.ts.
@@ -81,6 +105,14 @@ export async function GET(req: NextRequest) {
   // queued or waiting (an exchange rate added since, a period reopened).
   const glPostings = await runStep("sweep.gl", () => processGlOutbox({ limit: 200 }), { synced: 0, waiting: 0 });
 
+  // 0.5.111: attendance days left open past Muscat midnight close at the last
+  // time the ERP was open that day (lib/hr.ts autoCheckOutOpenDays).
+  const autoCheckedOut = await runStep(
+    "sweep.attendance",
+    () => autoCheckOutOpenDays(getMuscatNowParts().dateKey),
+    0
+  );
+
   // The Vercel jobs ran in the last 26 hours (0.5.99); the nightly job
   // watches this sweep in turn.
   const stopped = await checkJobsRunning([
@@ -95,11 +127,13 @@ export async function GET(req: NextRequest) {
     overdueNotified,
     expiringDocumentsNotified,
     relationFollowUpsNotified,
+    crmFollowUpsNotified,
     dailyDigest,
     weeklyDigest,
     recurringExpensesPosted: recurringExpenses.posted,
     recurringIncomePosted: recurringIncome.posted,
     glPostings,
+    autoCheckedOut,
     stopped,
   });
 }

@@ -18,6 +18,7 @@ import { sendMailInBackground } from "@/lib/mailer";
 import { todayMuscat } from "@/lib/time";
 import { investorCommittedEmail } from "@/lib/relationsEmailTemplates";
 import { RelationConflictError } from "@/lib/relations";
+import { roundCapIssueCount, roundEntryOnCapTable } from "@/lib/capTable";
 import type { RoundEntryInput, RoundInput, RoundStage, RoundStatus, RoundType } from "@/lib/relationsDisplay";
 import type { InvestmentStatus, InvestmentType } from "@/lib/investorsDisplay";
 
@@ -138,9 +139,17 @@ export async function createRound(input: RoundInput, actorId: number): Promise<R
 }
 
 // The currency can't change once an investor has an amount in the round.
+// Once its shares are on the cap table (0.5.125), neither can its type, its
+// currency or its pre-money valuation: the price came from them.
 export async function updateRound(id: number, input: RoundInput): Promise<RoundRow | null> {
   const current = await getRound(id);
   if (!current) return null;
+  const preChanged = (current.pre_money_valuation === null ? null : Number(current.pre_money_valuation)) !== input.preMoneyValuation;
+  if ((current.round_type !== input.roundType || current.currency !== input.currency || preChanged) && (await roundCapIssueCount(id)) > 0) {
+    throw new RelationConflictError(
+      "This round's shares are on the cap table at its pre-money valuation: undo that entry on the cap table first to change the type, currency or valuation."
+    );
+  }
   if (current.currency !== input.currency) {
     const amounts = await query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM round_investors WHERE round_id = $1 AND (expected_amount IS NOT NULL OR committed_amount IS NOT NULL)`,
@@ -159,12 +168,16 @@ export async function updateRound(id: number, input: RoundInput): Promise<RoundR
   return res.rows[0] ?? null;
 }
 
-// Refused once anyone has committed: cancel the round instead.
+// Refused once anyone has committed: cancel the round instead. Refused too
+// while it has an issue on the cap table (0.5.125).
 export async function deleteRound(id: number): Promise<boolean> {
   const c = (
     await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM round_investors WHERE round_id = $1 AND stage IN ('committed', 'invested')`, [id])
   ).rows[0];
-  assertNothingUnder("round", [{ count: c.n, one: "committed investor (set it Cancelled instead)", many: "committed investors (set it Cancelled instead)" }]);
+  assertNothingUnder("round", [
+    { count: c.n, one: "committed investor (set it Cancelled instead)", many: "committed investors (set it Cancelled instead)" },
+    { count: await roundCapIssueCount(id), one: "entry on the cap table", many: "entries on the cap table" },
+  ]);
   const res = await query(`DELETE FROM funding_rounds WHERE id = $1`, [id]);
   return (res.rowCount ?? 0) > 0;
 }
@@ -232,11 +245,13 @@ export async function updateRoundEntry(id: number, input: RoundEntryInput): Prom
   return getRoundEntry(id);
 }
 
-// Refused while an investment is linked: unlink it first.
+// Refused while an investment is linked: unlink it first. Refused too while
+// its shares are on the cap table (0.5.125).
 export async function removeFromRound(id: number): Promise<boolean> {
   const current = await getRoundEntry(id);
   if (!current) return false;
   if (current.investment) throw new RelationConflictError("Its investment is linked: unlink it first.");
+  if (await roundEntryOnCapTable(id)) throw new RelationConflictError("Its shares are on the cap table: undo that entry there first.");
   await query(`DELETE FROM round_investors WHERE id = $1`, [id]);
   return true;
 }
@@ -332,11 +347,15 @@ export async function linkInvestment(entryId: number, investmentId: number, acto
   return getRoundEntry(entryId);
 }
 
-// Back to Committed; the investment stays in Accounting.
+// Back to Committed; the investment stays in Accounting. Refused while the
+// investor's shares from it are on the cap table (0.5.125).
 export async function unlinkInvestment(entryId: number, actorId: number): Promise<RoundEntryRow | null> {
   const current = await getRoundEntry(entryId);
   if (!current) return null;
   if (current.stage !== "invested" && !current.investment) return current;
+  if (await roundEntryOnCapTable(entryId)) {
+    throw new RelationConflictError("Its shares are on the cap table: undo that funding round entry on the cap table first.");
+  }
   await withTransaction(async (client) => {
     await client.query(
       `UPDATE round_investors SET investment_id = NULL, stage = 'committed', stage_changed_at = now(), updated_at = now() WHERE id = $1`,

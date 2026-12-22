@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/components/useAppRouter";
 import PlanFormModal from "@/components/plans/PlanFormModal";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
+import PlanDeleteButton from "@/components/plans/PlanDeleteButton";
 import type { PlanRow } from "@/lib/plans";
 import type { PlanProgress } from "@/lib/planProgress";
 import type { PaginatedResult } from "@/lib/pagination";
@@ -124,13 +125,17 @@ export default function PlansListClient({
           {pageItems.map((plan) => {
             const progress = progressByPlan[plan.id] ?? { total: 0, done: 0, progress: 0 };
             return (
+              // The card is a <button>, so Delete sits beside it (not inside:
+              // no button in a button), placed over its top-right corner.
+              // No z-index on that corner: it would trap the confirm dialog
+              // (ModalShell is position: fixed, not portaled) under later cards.
+              <div key={plan.id} className="relative">
               <HudFrameButton
-                key={plan.id}
                 corners="tl-br"
                 onClick={() => router.push(`/plans/${plan.id}`)}
-                className="text-left bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 hover:border-accent/40 card-glow"
+                className="w-full h-full text-left bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-2xl p-4 hover:border-accent/40 card-glow"
               >
-                <div className="text-sm font-medium truncate">{plan.name}</div>
+                <div className={`text-sm font-medium truncate ${isAdmin ? "pr-14" : ""}`}>{plan.name}</div>
                 <div className="text-xs text-black/50 dark:text-white/50 mt-1">
                   Start date: {formatDateOnly(plan.start_date)}
                 </div>
@@ -148,6 +153,17 @@ export default function PlansListClient({
                   <div className="text-xs text-black/40 dark:text-white/40 mt-2">Added by {plan.created_by_username}</div>
                 )}
               </HudFrameButton>
+              {isAdmin && (
+                <div className="absolute top-2.5 right-2.5">
+                  <PlanDeleteButton
+                    id={plan.id}
+                    variant="card"
+                    target={{ kind: "plan", name: plan.name, planType: plan.plan_type, isStage: false }}
+                    onDeleted={() => router.refresh(`${PLAN_TYPE_LABELS[plan.plan_type]} deleted`, "neutral")}
+                  />
+                </div>
+              )}
+              </div>
             );
           })}
         </div>

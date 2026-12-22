@@ -2,7 +2,7 @@ import { todayMuscat } from "@/lib/time";
 import { deleteStoredFile } from "@/lib/privateBlob";
 import { query, withTransaction } from "@/lib/db";
 import type { PoolClient } from "pg";
-import type { PlanType } from "@/lib/planDisplay";
+import type { PlanDeleteSummary, PlanType } from "@/lib/planDisplay";
 import { getMilestoneById, validateStagePrerequisite } from "@/lib/planMilestones";
 import { earliestStartUnderPlan, getFloorForPlanStart, getFloorForStage } from "@/lib/planStartRules";
 import { daysBetweenDates, startAfterDescendantsMessage, startBeforeFloorMessage } from "@/lib/planTiming";
@@ -181,6 +181,41 @@ export async function updatePlan(
 // Stages' own steps — but none of that reaches steps' backing events
 // either, so this collects every affected plan (the plan itself, plus any
 // Stage plans under it if it's a Strategy) before cleaning up.
+// What a Delete takes with it, counted for the delete dialog (0.5.112): a
+// plan or stage's steps; a strategy's milestones, their stages and every
+// step in them; and those steps' deliverable files (each version counts).
+// Each step is one Calendar entry. Mirrors deletePlan / deleteMilestone.
+export async function getPlanDeleteSummary(planId: number): Promise<PlanDeleteSummary> {
+  const res = await query<PlanDeleteSummary>(
+    `WITH ms AS (SELECT id FROM milestones WHERE strategy_plan_id = $1),
+          st AS (SELECT id FROM plans WHERE parent_milestone_id IN (SELECT id FROM ms)),
+          sp AS (SELECT event_id FROM steps WHERE plan_id = $1 OR plan_id IN (SELECT id FROM st))
+     SELECT (SELECT count(*) FROM ms)::int AS milestones,
+            (SELECT count(*) FROM st)::int AS stages,
+            (SELECT count(*) FROM sp)::int AS steps,
+            (SELECT count(*) FROM step_deliverable_files f
+               JOIN step_deliverable_defs d ON d.id = f.deliverable_def_id
+              WHERE d.event_id IN (SELECT event_id FROM sp))::int AS files`,
+    [planId]
+  );
+  return res.rows[0] ?? { milestones: 0, stages: 0, steps: 0, files: 0 };
+}
+
+export async function getMilestoneDeleteSummary(milestoneId: number): Promise<PlanDeleteSummary> {
+  const res = await query<PlanDeleteSummary>(
+    `WITH st AS (SELECT id FROM plans WHERE parent_milestone_id = $1),
+          sp AS (SELECT event_id FROM steps WHERE plan_id IN (SELECT id FROM st))
+     SELECT 0 AS milestones,
+            (SELECT count(*) FROM st)::int AS stages,
+            (SELECT count(*) FROM sp)::int AS steps,
+            (SELECT count(*) FROM step_deliverable_files f
+               JOIN step_deliverable_defs d ON d.id = f.deliverable_def_id
+              WHERE d.event_id IN (SELECT event_id FROM sp))::int AS files`,
+    [milestoneId]
+  );
+  return res.rows[0] ?? { milestones: 0, stages: 0, steps: 0, files: 0 };
+}
+
 export async function deletePlan(id: number): Promise<void> {
   let blobUrls: string[] = [];
   await withTransaction(async (client) => {

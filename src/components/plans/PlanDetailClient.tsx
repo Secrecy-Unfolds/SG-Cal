@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAppRouter } from "@/components/useAppRouter";
 import PageHeader from "@/components/hud/PageHeader";
 import PlanFormModal from "@/components/plans/PlanFormModal";
+import PlanDeleteButton from "@/components/plans/PlanDeleteButton";
 import PlanProgressBar from "@/components/plans/PlanProgressBar";
 import PlanShareModal from "@/components/plans/PlanShareModal";
 import PromoteIdeaModal from "@/components/plans/PromoteIdeaModal";
@@ -79,7 +80,11 @@ export default function PlanDetailClient({
   }
 
   function afterPlanDeleted() {
-    router.push(backLink ? backLink.href : "/plans", "Plan deleted", "neutral");
+    router.push(
+      backLink ? backLink.href : `/plans?type=${plan.plan_type}`,
+      isRoot ? `${PLAN_TYPE_LABELS[plan.plan_type]} deleted` : "Stage deleted",
+      "neutral"
+    );
   }
 
   function afterStepChange() {
@@ -195,6 +200,11 @@ export default function PlanDetailClient({
                 Edit
               </button>
             </span>
+            <PlanDeleteButton
+              id={plan.id}
+              target={{ kind: "plan", name: plan.name, planType: plan.plan_type, isStage: !isRoot }}
+              onDeleted={afterPlanDeleted}
+            />
             <span className="btn-glow inline-block">
               <button
                 onClick={() => setShowCreateStep(true)}

@@ -1,6 +1,6 @@
 {
   "name": "sg-erp",
-  "version": "0.5.109",
+  "version": "0.5.125",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -11,6 +11,8 @@
     "test:watch": "vitest",
     "setup": "tsx scripts/setup.ts",
     "setup:dev": "tsx scripts/setup.ts dotenv_config_path=.env.development.local",
+    "rescale:plans": "tsx scripts/rescale-plans.ts",
+    "rescale:plans:dev": "tsx scripts/rescale-plans.ts dotenv_config_path=.env.development.local",
     "fonts:embed": "node scripts/embed-pdf-fonts.cjs",
     "logo:embed": "node scripts/embed-pdf-logo.cjs"
   },
