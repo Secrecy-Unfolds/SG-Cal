@@ -55,6 +55,7 @@ export type AttendanceTally = {
   absent: number;
   hours: number;
   missingCheckout: number;
+  autoCheckout: number;
 };
 
 export function tallyAttendance(input: {
@@ -103,6 +104,8 @@ export function tallyAttendance(input: {
     absent,
     hours: Math.round(hours * 100) / 100,
     missingCheckout: mine.filter((r) => !r.check_out_at && r.work_date < today).length,
+    // 0.5.111: days closed by the automatic check-out (no check-out that day).
+    autoCheckout: mine.filter((r) => r.auto_checked_out).length,
   };
 }
 
@@ -116,6 +119,7 @@ const SUMMARY_COLUMNS: ReportColumn[] = [
   { key: "absent", header: "Absent", type: "integer" },
   { key: "hours", header: "Hours worked", type: "number" },
   { key: "missing_checkout", header: "No check-out", type: "integer" },
+  { key: "auto_checkout", header: "Auto check-out", type: "integer" },
 ];
 
 const DAILY_COLUMNS: ReportColumn[] = [
@@ -203,6 +207,7 @@ export const attendanceReport: ReportDefinition = {
         absent: tally.absent,
         hours: tally.hours,
         missing_checkout: tally.missingCheckout,
+        auto_checkout: tally.autoCheckout,
       };
     });
 
@@ -229,7 +234,7 @@ export const attendanceReport: ReportDefinition = {
             username: r.username,
             department: person?.department || null,
             check_in: toMuscatTimeInput(checkIn),
-            check_out: checkOut ? toMuscatTimeInput(checkOut) : null,
+            check_out: checkOut ? `${toMuscatTimeInput(checkOut)}${r.auto_checked_out ? " (auto)" : ""}` : null,
             hours: checkOut ? Math.round(((checkOut.getTime() - checkIn.getTime()) / 3_600_000) * 100) / 100 : null,
             facility: r.facility_name,
             edited_by: r.edited_by_username,

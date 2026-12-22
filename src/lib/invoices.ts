@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
-import { getCustomerById } from "@/lib/customers";
+import { getAccountingCustomerById } from "@/lib/customers";
 import { lineAmounts, paymentVatPart, vatRateFor, type InvoiceStatus, type VatType } from "@/lib/invoicesDisplay";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { scopeWhereClause, type RecordScope } from "@/lib/orgScope";
@@ -195,7 +195,8 @@ export async function insertInvoice(client: PoolClient, input: InvoiceInput): Pr
 }
 
 export async function createInvoice(input: InvoiceInput): Promise<IssuedInvoiceRow> {
-  const customer = await getCustomerById(input.customerId);
+  // A prospect Sales hasn't handed over can't be invoiced from Accounting (0.5.113).
+  const customer = await getAccountingCustomerById(input.customerId);
   if (!customer) throw new Error("Customer not found");
 
   const id = await withTransaction((client) => insertInvoice(client, input));

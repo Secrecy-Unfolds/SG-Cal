@@ -42,11 +42,14 @@ function filenameFrom(res: Response, fallback: string): string {
 export default function ReportsClient({
   reports,
   options,
+  initialKey = null,
 }: {
   reports: ReportCatalogEntry[];
   options: Partial<Record<ReportOptionSource, ReportOption[]>>;
+  // 0.5.119: the report to open with (?report=), else the first.
+  initialKey?: string | null;
 }) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(reports[0]?.key ?? null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(initialKey ?? reports[0]?.key ?? null);
   const selected = reports.find((r) => r.key === selectedKey) ?? null;
   const [values, setValues] = useState<Record<string, string>>(() => (selected ? initialValues(selected) : {}));
   // What's being built: "pdf", "csv", or "part-2" for one part of a PDF.

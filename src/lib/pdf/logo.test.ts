@@ -62,7 +62,7 @@ describe("every PDF", () => {
   // also watermarked, went in 0.5.50: statements are reports now.)
   it("draws the logo, embedded once, and the watermark on reports only", async () => {
     const pdfs = await renderEveryPdf("Ahmed Al Balushi");
-    expect(pdfs).toHaveLength(5);
+    expect(pdfs).toHaveLength(6);
     const watermarked = ["report"];
     for (const p of pdfs) expect(imageObjects(p.pdf), p.kind).toBe(watermarked.includes(p.kind) ? 4 : 2);
   });

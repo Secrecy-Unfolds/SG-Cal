@@ -11,6 +11,9 @@ import { procurementPeriodReport } from "@/lib/reports/periodReports";
 import { ageingReport } from "@/lib/reports/ageingReport";
 import { vatReturnReport } from "@/lib/reports/vatReturnReport";
 import { relationsPipelineReport } from "@/lib/reports/relationsReport";
+import { capTableReport } from "@/lib/reports/capTableReport";
+import { crmPipelineReport } from "@/lib/reports/crmPipelineReport";
+import { crmCommissionReport } from "@/lib/reports/crmCommissionReport";
 import {
   glBalanceSheetReport,
   glGeneralLedgerReport,
@@ -39,11 +42,17 @@ export const REPORTS: ReportDefinition[] = [
   // The quarterly VAT return (0.5.76), Admin-level.
   vatReturnReport,
   salesReport,
+  // 0.5.119: Customer Relations' pipeline, for the CEO or the board.
+  crmPipelineReport,
+  // 0.5.124: commission owed to agents and referral partners.
+  crmCommissionReport,
   procurementPeriodReport,
   inventoryReport,
   kpiReport,
   // 0.5.109: Investor & Government Relations' pipeline, for the CEO or the board.
   relationsPipelineReport,
+  // 0.5.125: the cap table.
+  capTableReport,
 ];
 
 export function reportByKey(key: string): ReportDefinition | null {

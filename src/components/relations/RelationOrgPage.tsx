@@ -6,6 +6,8 @@ import { getRelationOrg, listOwnerOptions, listRelationContacts } from "@/lib/re
 import { isAdminLevel } from "@/lib/users";
 import { listInteractions } from "@/lib/relationInteractions";
 import { listEntriesForOrg } from "@/lib/fundingRounds";
+import { getCapHolderForOrg } from "@/lib/capTable";
+import { holderStake, holdingsOf } from "@/lib/capTableDisplay";
 import { listRequests } from "@/lib/governmentRequests";
 import { listObligationsForOrg } from "@/lib/relationObligations";
 import { todayMuscat } from "@/lib/time";
@@ -26,20 +28,24 @@ export default async function RelationOrgPage({ kind, idParam }: { kind: Relatio
   const org = await getRelationOrg(id);
   if (!org || org.kind !== kind) notFound();
 
-  const [contacts, interactions, owners, roundEntries, requests, obligations] = await Promise.all([
+  const [contacts, interactions, owners, roundEntries, requests, obligations, capHolder] = await Promise.all([
     listRelationContacts(id),
     listInteractions(id),
     listOwnerOptions(),
     kind === "investor" ? listEntriesForOrg(id) : Promise.resolve(null),
     kind === "government" ? listRequests({ orgId: id }) : Promise.resolve(null),
     listObligationsForOrg(id),
+    kind === "investor" ? getCapHolderForOrg(id) : Promise.resolve(null),
   ]);
+  // 0.5.125: its stake on the cap table, if it holds anything.
+  const capStake = capHolder ? holderStake(holdingsOf(capHolder.lines), capHolder.holderId) : null;
   return (
     <RelationOrgDetailClient
       org={org}
       contacts={contacts}
       interactions={interactions}
       roundEntries={roundEntries}
+      capStake={capStake ? { issuedPct: capStake.issuedPct, fdPct: capStake.fdPct } : null}
       requests={requests}
       obligations={obligations}
       owners={owners}

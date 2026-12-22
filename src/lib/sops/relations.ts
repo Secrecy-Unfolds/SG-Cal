@@ -1,14 +1,15 @@
 import type { ModuleSops } from "@/lib/sops/types";
 
 // Investor & Government Relations SOPs (0.5.106), as the module stands at
-// 0.5.105. Labels are the app's own; keep them in step when screens change.
+// 0.5.105; the cap table added 0.5.125. Labels are the app's own; keep them
+// in step when screens change.
 
 const WHERE = "Sidebar → Governance → Investor & Government Relations";
 
 export const RELATIONS_SOPS: ModuleSops = {
   moduleKey: "relations",
   intro:
-    "Investors and government bodies, the people we deal with there, every meeting and follow-up, funding rounds, government requests, and what we owe in return. Accounting sees an investor or body only once it's sent there, and then only its name, type and contact line.",
+    "Investors and government bodies, the people we deal with there, every meeting and follow-up, funding rounds, the cap table, government requests, and what we owe in return. Accounting sees an investor or body only once it's sent there, and then only its name, type and contact line.",
   topics: [
     {
       title: "Getting started",
@@ -40,7 +41,7 @@ export const RELATIONS_SOPS: ModuleSops = {
           steps: [
             "An investor or government body added here is not in Accounting. Accounting staff (even Admins on the Accounting page) don't see it.",
             "It goes to Accounting when: you press Send to Accounting on its page, an investor in a funding round is marked Committed, or a government request is marked Approved with an amount.",
-            "Even then, Accounting sees only the name, type and contact line. Status, people, notes, meetings, rounds and requests stay in this module.",
+            "Even then, Accounting sees only the name, type and contact line. Status, people, notes, meetings, rounds, requests and the cap table stay in this module.",
           ],
           notes: [
             "If Accounting deletes an investor or body the team is working on, it only leaves Accounting's list. Everything here stays.",
@@ -189,6 +190,7 @@ export const RELATIONS_SOPS: ModuleSops = {
           ],
           notes: [
             "Refused while Accounting has investments or support recorded against it.",
+            "Refused while the investor holds anything on the cap table (an entry, or a SAFE or note).",
             "Prefer setting the status to Not pursuing over deleting: the history stays.",
           ],
         },
@@ -283,7 +285,8 @@ export const RELATIONS_SOPS: ModuleSops = {
             },
             "Press Save. The round's page opens.",
           ],
-          related: ["rel-round-investors"],
+          notes: ["Once the round's shares are on the cap table, its type, currency and pre-money valuation are fixed (the share price came from them)."],
+          related: ["rel-round-investors", "rel-cap-table-round"],
         },
         {
           id: "rel-round-investors",
@@ -325,7 +328,9 @@ export const RELATIONS_SOPS: ModuleSops = {
           notes: [
             "If nothing shows to link, Accounting hasn't recorded it yet.",
             "Unlink sends it back to Committed; the investment stays in Accounting. While linked, the stage can't change and it can't be removed.",
+            "Once the investor's shares from it are on the cap table, Unlink is refused until that cap table entry is undone.",
           ],
+          related: ["rel-cap-table-round"],
         },
         {
           id: "rel-declined",
@@ -341,7 +346,203 @@ export const RELATIONS_SOPS: ModuleSops = {
           who: "Edit on Investor & Government Relations",
           where: "The round's page → Edit",
           steps: ["Press Edit, set Status to Closed (finished) or Cancelled, and press Save."],
-          notes: ["A round with committed or invested investors can't be deleted: set it Cancelled instead."],
+          notes: ["A round with committed or invested investors, or with shares issued on the cap table, can't be deleted: set it Cancelled instead."],
+        },
+      ],
+    },
+    {
+      // 0.5.125 (item 12): the cap table.
+      title: "Cap table",
+      sops: [
+        {
+          id: "rel-cap-table",
+          question: "What does the cap table show?",
+          who: "View or Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table`,
+          steps: [
+            "The badge says whether it's Percent-based (each holding as a %) or Share-based (whole shares).",
+            "Tiles: holders, what's issued, options granted, and the option pool not granted yet.",
+            "Ownership: each holder, what they hold in each class, their % of the issued shares and their % fully diluted (shares, options and the pool together).",
+            "Share classes, Funding rounds (each equity round's place on the cap table), Dilution by round (each holder's % after the opening and after every round), SAFEs and convertible notes, and Entries (everything recorded, newest first).",
+          ],
+          notes: [
+            "A holding is never typed in directly: it's the sum of its entries. Only the latest entry can be undone, so the record reads as it happened.",
+            "An investor linked to Relations links to its page, and its page shows its stake.",
+          ],
+          related: ["rel-cap-table-setup", "rel-cap-table-export"],
+        },
+        {
+          id: "rel-cap-table-setup",
+          question: "How do I set up the cap table (the opening holdings)?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Record the opening holdings`,
+          steps: [
+            "Press Record the opening holdings (shown until the cap table has them).",
+            "Choose Percent-based (each holder's %) or Share-based (each holder's number of shares).",
+            {
+              text: "On each line:",
+              sub: [
+                "Holder: New holder… (type the name and pick Founder, Investor, Employee or Other) or one already on the list.",
+                "The class (Ordinary to start) and the % or the number of shares.",
+                "+ Add a line for each holder; ✕ removes a line.",
+              ],
+            },
+            "Option pool (optional): its % or shares. As of: the date it's true. Note: e.g. per the commercial register.",
+            "Percent-based lines must add up to 100.000% (the line under the form shows the total). Press Record.",
+          ],
+          result: "The tiles, Ownership and Dilution by round fill in, and the entry buttons appear.",
+          notes: ["To start over, Undo the opening entry (it's the latest while nothing else is recorded)."],
+          related: ["rel-cap-table-entry", "rel-cap-table-shares"],
+        },
+        {
+          id: "rel-cap-table-holders",
+          question: "How do I add or change a holder?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Ownership → + Add a holder`,
+          steps: [
+            "Press + Add a holder. Pick the kind: Founder, Investor, Employee or Other.",
+            "For an investor, pick it in Investor in Relations to link it (its name then comes from Relations, and its funding rounds issue to this holder). Otherwise type the name.",
+            "Add notes if useful and press Save. The holder holds nothing until an entry gives them something.",
+            "To change one, press Edit under its name (in Ownership, or in the Holding nothing yet line).",
+          ],
+          notes: [
+            "Delete shows only for a holder that holds nothing and has no SAFE or note.",
+            "An investor added to the cap table by a funding round gets its holder made and linked automatically.",
+          ],
+        },
+        {
+          id: "rel-cap-table-classes",
+          question: "How do I add a share class, such as preferred shares?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Share classes → + Add a class`,
+          steps: [
+            "Press + Add a class and name it, e.g. Series A preferred.",
+            "Kind: Ordinary or Preferred. For preferred: the liquidation preference as a multiple of the money paid (1 = the money back first) and whether it's participating (also shares what's left).",
+            "Add notes (e.g. voting rights, anti-dilution) and press Save.",
+          ],
+          notes: ["A class can be deleted only while no shares are in it, and the cap table always keeps at least one class."],
+        },
+        {
+          id: "rel-cap-table-entry",
+          question: "How do I record new shares, a transfer, the option pool or options?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → the buttons above Ownership`,
+          steps: [
+            {
+              text: "Press the button for what happened:",
+              sub: [
+                "New shares: who gets them and the class. Percent-based: their % after the issue (everyone else is diluted); share-based: the number of new shares. Amount paid is optional.",
+                "Transfer: from, to and the class. Percent-based: the percentage points that change hands; share-based: the number of shares. Price paid is optional.",
+                "Option pool: percent-based: the pool not granted as a % after the change (everyone is diluted, or un-diluted if it shrinks); share-based: shares to add (negative takes them off).",
+                "Grant options (from the pool to a person), Exercise options (a person's options become shares in a class), Return options (back to the pool).",
+              ],
+            },
+            "Set the date (not in the future, and not before the latest entry) and a note, e.g. the board resolution.",
+            "Check the before → after box: each holder whose fully diluted % changes. Press Record.",
+          ],
+          result: "The entry is added to Entries and every figure on the page updates.",
+          notes: [
+            "Taking (nearly) all of a holding takes exactly all of it.",
+            "An exercise price per share for options needs the cap table share-based.",
+            "A funding round's shares are issued from the Funding rounds section instead.",
+          ],
+          related: ["rel-cap-table-round", "rel-cap-table-undo"],
+        },
+        {
+          id: "rel-cap-table-round",
+          question: "How do I put a funding round's shares on the cap table?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Funding rounds → Issue shares…`,
+          steps: [
+            "First: the round is Equity with its pre-money valuation, and its investors are Invested (their investment from Accounting linked on the round's page).",
+            "On the Cap table, the round's row says how many invested investors are waiting for shares. Press Issue shares….",
+            "Pick the class the shares go into (e.g. a preferred class), tick the SAFEs and notes that convert with it, and set the date and a note.",
+            "Check the price (the pre-money valuation ÷ everything fully diluted before the round), each investor's money and shares, and the before → after box. Press Issue the shares.",
+          ],
+          result:
+            "Each investor gets shares for the money Accounting recorded, at the round's price; the SAFEs and notes ticked convert. The round's page says when its shares were issued.",
+          notes: [
+            "Investors who become Invested later are issued from the same button at the same price and into the same class. SAFEs and notes convert at the round's first issue only.",
+            "Share-based: whole shares, rounded down. Money in a different currency from the round is skipped (the dialog says so).",
+            "Once issued, the round's type, currency and pre-money valuation can't change, and an investor's investment can't be unlinked or removed from the round, until the entry is undone.",
+            "A round whose first issue came before the switch to shares can't issue more: record the rest as New shares.",
+          ],
+          related: ["rel-invested", "rel-cap-table-what-if", "rel-cap-table-convertibles"],
+        },
+        {
+          id: "rel-cap-table-what-if",
+          question: "How do I see what a round would do to ownership before it closes?",
+          who: "View or Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Funding rounds → What if…`,
+          steps: [
+            "Press What if… on a planned or open round.",
+            "Amounts: Committed and invested, or Also the pipeline's expected amounts. Tick or untick the SAFEs and notes that would convert.",
+            "Read the price, each investor's share of the company after the round, and the before → after box. Press Close.",
+          ],
+          notes: ["Nothing is saved. It needs the round's pre-money valuation (or an earlier issue's price)."],
+        },
+        {
+          id: "rel-cap-table-convertibles",
+          question: "How do I record a SAFE or convertible note?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → SAFEs and convertible notes → + Add a SAFE or note`,
+          steps: [
+            "Press + Add a SAFE or note and pick the holder (add them as a holder first if needed).",
+            "Kind: SAFE or Convertible note. The amount and currency, the valuation cap (read as a pre-money cap), the discount %, and for a note the interest % a year (simple).",
+            "Signed on, maturity (optional) and notes. Press Save. It shows as Outstanding.",
+          ],
+          result:
+            "When a funding round's shares are issued with it ticked, it converts at the lowest of the round's price, that price less its discount, and its cap ÷ everything fully diluted before the round. A note adds its interest up to the date. It then shows as Converted.",
+          notes: [
+            "It converts only in a round of the same currency.",
+            "Edit and Delete work until it has converted. To keep it on record without it converting, Edit it and tick Cancelled.",
+          ],
+        },
+        {
+          id: "rel-cap-table-shares",
+          question: "How do I switch the cap table from percentages to shares?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Switch to shares…`,
+          steps: [
+            "Press Switch to shares… (shown while the cap table is percent-based).",
+            "Enter the total number of shares, fully diluted (issued shares, options and the pool together).",
+            "Check the In shares box: each holder's shares and %. Press Switch.",
+          ],
+          result: "Every holding is now whole shares out of that total, each as close to its % as whole shares allow. From then on, entries are typed in shares.",
+          notes: [
+            "It's recorded as an entry: Undo it while it's the latest to go back to percent-based.",
+            "If a holding would be less than one share, enter a larger total.",
+          ],
+        },
+        {
+          id: "rel-cap-table-undo",
+          question: "How do I correct a mistake on the cap table?",
+          who: "Edit on Investor & Government Relations",
+          where: `${WHERE} → Cap table → Entries → Undo`,
+          steps: [
+            "Press Undo on the latest entry (the top row of Entries) and confirm.",
+            "To reach an older entry, undo the later ones first, newest to oldest.",
+            "Record the correct entries again.",
+          ],
+          result: "Every holding goes back to what it was before the entry.",
+          notes: [
+            "Undoing a funding round's issue puts its investors back to waiting for shares and any SAFE or note it converted back to Outstanding.",
+            "Undoing the switch to shares makes the cap table percent-based again.",
+          ],
+        },
+        {
+          id: "rel-cap-table-export",
+          question: "How do I export the cap table?",
+          who: "View or Edit on Investor & Government Relations",
+          where: "Account menu → Reports → Investor & Government Relations → Cap table",
+          steps: [
+            "Open Reports and choose Cap table.",
+            "CSV contents (for the CSV only): Ownership (one row per holder), Every entry, or Dilution by round.",
+            "Press Download PDF for the board pack or an investor's due diligence, or Download CSV for Excel.",
+          ],
+          result:
+            "The PDF (landscape, marked Confidential) has the headline figures, ownership, the share classes, dilution by round, the SAFEs and notes, and every entry.",
+          notes: ["Every download is logged (the Super Admin's Data access page shows who downloaded it)."],
         },
       ],
     },

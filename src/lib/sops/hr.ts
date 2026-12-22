@@ -172,11 +172,19 @@ export const HR_SOPS: ModuleSops = {
           id: "hr-check-in",
           question: "How do I check in and out?",
           who: "Everyone",
-          where: "Account menu → Profile → My HR → Attendance",
+          where: "The bar at the top of any page, or Account menu → Profile → My HR → Attendance",
           steps: [
-            "When you arrive, choose the facility (your usual one is picked) and press Check in.",
-            "When you leave, press Check out. It then says Done for today.",
+            "When you open the ERP and haven't checked in today, a bar at the top says \"You haven't checked in today.\" Choose the facility (your usual one is picked) and press Check in. Or do the same on Profile → My HR → Attendance.",
+            "× on the bar hides it until tomorrow on that browser. It doesn't show on a day of approved leave.",
+            "When you leave, press Check out on Profile → My HR → Attendance. It then says Done for today.",
           ],
+          result:
+            "If you don't check out, the day is closed by itself after midnight at the last time you had the ERP open that day (the check-in time if you didn't open it again), marked (auto).",
+          notes: [
+            "While you're checked in and not out, the ERP notes when you have it open: each page you open, and every few minutes while it's on screen.",
+            "HR can correct an automatic check-out; their edit removes the (auto) mark.",
+          ],
+          related: ["hr-attendance-admin"],
         },
         {
           id: "hr-attendance-admin",
@@ -188,6 +196,11 @@ export const HR_SOPS: ModuleSops = {
             "Choose the employee, the date, and the check-in and check-out times, and press Save.",
             "Remove deletes a wrong record.",
           ],
+          notes: [
+            "Auto next to a check-out: the person didn't check out, so the day was closed at the last time they had the ERP open (or at the check-in time). Editing the record removes the mark.",
+            "Reports → Attendance shows each person's automatic check-outs (Auto check-out), and (auto) on those days in the daily view.",
+          ],
+          related: ["hr-check-in"],
         },
         {
           id: "hr-holidays",

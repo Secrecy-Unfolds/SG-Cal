@@ -64,6 +64,7 @@ export default function RelationOrgDetailClient({
   contacts,
   interactions,
   roundEntries,
+  capStake = null,
   requests,
   obligations,
   owners,
@@ -77,6 +78,8 @@ export default function RelationOrgDetailClient({
   interactions: InteractionRow[];
   // 0.5.102: an investor's funding rounds (null for a government body).
   roundEntries: RoundEntryRow[] | null;
+  // 0.5.125: an investor's stake on the cap table (null: holds nothing).
+  capStake?: { issuedPct: number; fdPct: number } | null;
   // 0.5.103: a government body's requests (null for an investor), and what
   // we owe either kind.
   requests: RequestRow[] | null;
@@ -315,7 +318,7 @@ export default function RelationOrgDetailClient({
         </HudFrame>
       </div>
 
-      {roundEntries && <OrgRoundsCard entries={roundEntries} />}
+      {roundEntries && <OrgRoundsCard entries={roundEntries} capStake={capStake} />}
       {requests && (
         <HudFrame corners="tl-br" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-xl p-5 mt-4">
           <RequestsList requests={requests} owners={owners} canEdit={canEdit} org={{ id: org.id, name: org.name }} embedded />

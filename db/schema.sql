@@ -3390,3 +3390,623 @@ CREATE TABLE IF NOT EXISTS relation_obligations (
 );
 CREATE INDEX IF NOT EXISTS relation_obligations_org_idx ON relation_obligations (org_id);
 CREATE INDEX IF NOT EXISTS relation_obligations_open_idx ON relation_obligations (due_on) WHERE done_at IS NULL AND due_on IS NOT NULL;
+
+-- 0.5.111: the check-in bar and the automatic check-out
+-- (docs/erp-v6-roadmap.md, "The user's list of 2026-12-15"). last_seen_at:
+-- the last time this person had the ERP open while checked in and not yet
+-- out (their open pages report it, at most once a minute). A day still open
+-- after Muscat midnight is closed at that time (the check-in time when
+-- nothing came after) with auto_checked_out = true. An Admin's edit of the
+-- record clears the flag: a person set the time then.
+ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS auto_checked_out BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS attendance_records_open_idx ON attendance_records (work_date) WHERE check_out_at IS NULL;
+
+-- 0.5.113: Customer Relations, part 1 (docs/erp-v6-roadmap.md, "The user's
+-- list of 2026-12-15", item 3; the user's answers "1 1 1 1", confirmed in the
+-- terminal): Sales & CRM keeps customers AND prospects in the one `customers`
+-- list, with each one's relationship profile (crm_accounts, one per
+-- customer, made by the trigger below) and the people there (crm_contacts).
+-- Accounting sees a customer only once it's in_accounting: every customer it
+-- added, and a prospect once Sales hands it over ("Send to Accounting", or
+-- its first sales order is confirmed). lib/customers.ts's Accounting reads
+-- filter on it.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS in_accounting BOOLEAN NOT NULL DEFAULT true;
+
+CREATE TABLE IF NOT EXISTS crm_accounts (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  org_type TEXT NOT NULL DEFAULT 'other',
+  country TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  website TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_accounts DROP CONSTRAINT IF EXISTS crm_accounts_org_type_check;
+ALTER TABLE crm_accounts ADD CONSTRAINT crm_accounts_org_type_check
+  CHECK (org_type IN ('navy', 'coast_guard', 'port_authority', 'government', 'commercial', 'partner', 'other'));
+ALTER TABLE crm_accounts DROP CONSTRAINT IF EXISTS crm_accounts_status_check;
+ALTER TABLE crm_accounts ADD CONSTRAINT crm_accounts_status_check
+  CHECK (status IN ('prospect', 'active', 'former', 'lost'));
+CREATE INDEX IF NOT EXISTS crm_accounts_owner_idx ON crm_accounts (owner_id);
+CREATE INDEX IF NOT EXISTS crm_accounts_status_idx ON crm_accounts (status);
+
+CREATE TABLE IF NOT EXISTS crm_contacts (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  decision_role TEXT NOT NULL DEFAULT 'other',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  is_primary BOOLEAN NOT NULL DEFAULT false,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_contacts DROP CONSTRAINT IF EXISTS crm_contacts_decision_role_check;
+ALTER TABLE crm_contacts ADD CONSTRAINT crm_contacts_decision_role_check
+  CHECK (decision_role IN ('decision_maker', 'influencer', 'technical', 'user', 'procurement', 'other'));
+CREATE INDEX IF NOT EXISTS crm_contacts_customer_idx ON crm_contacts (customer_id);
+CREATE UNIQUE INDEX IF NOT EXISTS crm_contacts_one_primary_idx ON crm_contacts (customer_id) WHERE is_primary;
+
+-- Every customer has its profile: one Accounting adds is a customer
+-- ("active"); one Sales adds starts as a prospect.
+CREATE OR REPLACE FUNCTION crm_account_for_customer() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO crm_accounts (customer_id, status)
+    VALUES (NEW.id, CASE WHEN NEW.in_accounting THEN 'active' ELSE 'prospect' END)
+    ON CONFLICT (customer_id) DO NOTHING;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS customers_crm_account ON customers;
+CREATE TRIGGER customers_crm_account AFTER INSERT ON customers
+  FOR EACH ROW EXECUTE FUNCTION crm_account_for_customer();
+
+-- The customers that already exist are customers.
+INSERT INTO crm_accounts (customer_id, status) SELECT id, 'active' FROM customers ON CONFLICT (customer_id) DO NOTHING;
+
+-- The Sales Department does the work: Sales at Edit (was View). Orders stay
+-- Admin-level, as before; Edit is for customers, people and (later) the
+-- pipeline. The Super Admin can change it in Organization.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM one_time_migrations WHERE key = 'crm_sales_edit_seed') THEN
+    INSERT INTO department_modules (department_id, module_key, level)
+      SELECT id, 'sales', 'edit' FROM departments WHERE lower(name) = 'sales'
+    ON CONFLICT (department_id, module_key) DO UPDATE SET level = 'edit' WHERE department_modules.level = 'view';
+    INSERT INTO one_time_migrations (key) VALUES ('crm_sales_edit_seed');
+  END IF;
+END $$;
+
+-- 0.5.114: Customer Relations, part 2: the opportunity pipeline. A possible
+-- deal with a customer or prospect: what's offered, its stage, value and
+-- currency, probability (a default per stage, editable), expected close
+-- date, owner, where it came from, and why it was lost. Won and Lost close
+-- it (closed_on). Deleting the customer (only a prospect Accounting hasn't
+-- got) takes its opportunities with it.
+CREATE TABLE IF NOT EXISTS crm_opportunities (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  offering TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT 'identified',
+  value NUMERIC(15, 3) NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  probability INTEGER NOT NULL DEFAULT 10,
+  expected_close_on DATE,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  source TEXT NOT NULL DEFAULT 'direct',
+  lost_reason TEXT NOT NULL DEFAULT '',
+  closed_on DATE,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_stage_check;
+ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_stage_check
+  CHECK (stage IN ('identified', 'qualified', 'proposal', 'negotiation', 'won', 'lost', 'on_hold'));
+ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_source_check;
+ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_source_check
+  CHECK (source IN ('direct', 'tender', 'referral', 'exhibition', 'partner', 'other'));
+ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_probability_check;
+ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_probability_check CHECK (probability BETWEEN 0 AND 100);
+ALTER TABLE crm_opportunities DROP CONSTRAINT IF EXISTS crm_opportunities_value_check;
+ALTER TABLE crm_opportunities ADD CONSTRAINT crm_opportunities_value_check CHECK (value >= 0);
+CREATE INDEX IF NOT EXISTS crm_opportunities_customer_idx ON crm_opportunities (customer_id);
+CREATE INDEX IF NOT EXISTS crm_opportunities_stage_idx ON crm_opportunities (stage);
+CREATE INDEX IF NOT EXISTS crm_opportunities_owner_idx ON crm_opportunities (owner_id);
+
+-- 0.5.115: Customer Relations, part 3: activities and follow-ups. Every
+-- meeting, call, email, demo, site visit or exhibition with a customer or
+-- prospect (optionally about one of its opportunities), who took part on
+-- each side, notes, the next step and a follow-up date. The follow-up is
+-- for the opportunity's owner, else the customer's owner, else whoever
+-- logged it: emailed on the morning it's due (the reminder sweep's
+-- "sweep.crm" step) and listed under Sales → Follow-ups until marked done.
+-- A future meeting, call, demo or site visit can go on the Calendar for our
+-- side (calendar_event_id), the same way Investor & Government Relations
+-- does it.
+CREATE TABLE IF NOT EXISTS crm_activities (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  opportunity_id INTEGER REFERENCES crm_opportunities(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL,
+  happened_at TIMESTAMPTZ NOT NULL,
+  duration_minutes INTEGER,
+  subject TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  next_step TEXT NOT NULL DEFAULT '',
+  follow_up_on DATE,
+  follow_up_done_at TIMESTAMPTZ,
+  follow_up_done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  follow_up_reminded_at TIMESTAMPTZ,
+  calendar_event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_activities DROP CONSTRAINT IF EXISTS crm_activities_kind_check;
+ALTER TABLE crm_activities ADD CONSTRAINT crm_activities_kind_check
+  CHECK (kind IN ('meeting', 'call', 'email', 'demo', 'site_visit', 'exhibition', 'other'));
+ALTER TABLE crm_activities DROP CONSTRAINT IF EXISTS crm_activities_duration_check;
+ALTER TABLE crm_activities ADD CONSTRAINT crm_activities_duration_check
+  CHECK (duration_minutes IS NULL OR duration_minutes BETWEEN 5 AND 1440);
+CREATE INDEX IF NOT EXISTS crm_activities_customer_idx ON crm_activities (customer_id, happened_at DESC);
+CREATE INDEX IF NOT EXISTS crm_activities_open_follow_up_idx ON crm_activities (follow_up_on)
+  WHERE follow_up_on IS NOT NULL AND follow_up_done_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS crm_activity_users (
+  activity_id INTEGER NOT NULL REFERENCES crm_activities(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (activity_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS crm_activity_contacts (
+  activity_id INTEGER NOT NULL REFERENCES crm_activities(id) ON DELETE CASCADE,
+  contact_id INTEGER NOT NULL REFERENCES crm_contacts(id) ON DELETE CASCADE,
+  PRIMARY KEY (activity_id, contact_id)
+);
+
+-- 0.5.116: Customer Relations, item 4: tenders, bid / no-bid. A tender
+-- opportunity's details (one row per opportunity): the reference, who issues
+-- it (the Tender Board's Esnad, or the Ministry of Defence's, the Royal Oman
+-- Police's or another body's own tender board), the submission and
+-- clarification deadlines, the bid bond, and the go / no-go decision with a
+-- 1-5 scorecard (capability fit, competition, cost to bid, strategic value)
+-- and who decided. No bid closes the opportunity as Lost. The owner is
+-- reminded a week before the submission deadline and on the day (the sweep's
+-- "sweep.crm" step); a new deadline is reminded again.
+CREATE TABLE IF NOT EXISTS crm_tenders (
+  opportunity_id INTEGER PRIMARY KEY REFERENCES crm_opportunities(id) ON DELETE CASCADE,
+  reference TEXT NOT NULL DEFAULT '',
+  issuing_body TEXT NOT NULL DEFAULT '',
+  submission_deadline TIMESTAMPTZ,
+  clarification_deadline DATE,
+  bid_bond_required BOOLEAN NOT NULL DEFAULT false,
+  bid_bond_amount NUMERIC(15, 3),
+  bid_bond_currency TEXT NOT NULL DEFAULT 'OMR',
+  notes TEXT NOT NULL DEFAULT '',
+  decision TEXT NOT NULL DEFAULT 'pending',
+  score_fit SMALLINT,
+  score_competition SMALLINT,
+  score_cost SMALLINT,
+  score_strategic SMALLINT,
+  decision_note TEXT NOT NULL DEFAULT '',
+  decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  decided_at TIMESTAMPTZ,
+  week_reminded_at TIMESTAMPTZ,
+  day_reminded_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_tenders DROP CONSTRAINT IF EXISTS crm_tenders_decision_check;
+ALTER TABLE crm_tenders ADD CONSTRAINT crm_tenders_decision_check CHECK (decision IN ('pending', 'bid', 'no_bid'));
+ALTER TABLE crm_tenders DROP CONSTRAINT IF EXISTS crm_tenders_scores_check;
+ALTER TABLE crm_tenders ADD CONSTRAINT crm_tenders_scores_check CHECK (
+  (score_fit IS NULL OR score_fit BETWEEN 1 AND 5) AND (score_competition IS NULL OR score_competition BETWEEN 1 AND 5)
+  AND (score_cost IS NULL OR score_cost BETWEEN 1 AND 5) AND (score_strategic IS NULL OR score_strategic BETWEEN 1 AND 5));
+ALTER TABLE crm_tenders DROP CONSTRAINT IF EXISTS crm_tenders_bond_check;
+ALTER TABLE crm_tenders ADD CONSTRAINT crm_tenders_bond_check CHECK (bid_bond_amount IS NULL OR bid_bond_amount >= 0);
+CREATE INDEX IF NOT EXISTS crm_tenders_deadline_idx ON crm_tenders (submission_deadline) WHERE decision <> 'no_bid';
+
+-- 0.5.117: Customer Relations, item 5: quotations. Versions per opportunity
+-- (1, 2, …; numbered QT-<opportunity>-<version>), each with lines
+-- (quantity, unit price, discount %, VAT type as invoices have it), a
+-- validity date, terms and notes. Draft → Sent → Accepted or Rejected;
+-- sending a newer version marks the older open ones Superseded; a sent one
+-- past its validity date shows as Expired and can't be accepted. Accepting
+-- makes a draft sales order with its lines (net unit prices), marks the
+-- opportunity Won and hands the customer to Accounting.
+CREATE TABLE IF NOT EXISTS crm_quotes (
+  id SERIAL PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES crm_opportunities(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  quote_number TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  quote_date DATE NOT NULL,
+  valid_until DATE,
+  terms TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  sent_at TIMESTAMPTZ,
+  decided_at TIMESTAMPTZ,
+  decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reject_reason TEXT NOT NULL DEFAULT '',
+  sales_order_id INTEGER REFERENCES sales_orders(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (opportunity_id, version)
+);
+ALTER TABLE crm_quotes DROP CONSTRAINT IF EXISTS crm_quotes_status_check;
+ALTER TABLE crm_quotes ADD CONSTRAINT crm_quotes_status_check
+  CHECK (status IN ('draft', 'sent', 'accepted', 'rejected', 'superseded'));
+CREATE INDEX IF NOT EXISTS crm_quotes_opportunity_idx ON crm_quotes (opportunity_id);
+-- One accepted quotation per opportunity.
+CREATE UNIQUE INDEX IF NOT EXISTS crm_quotes_one_accepted_idx ON crm_quotes (opportunity_id) WHERE status = 'accepted';
+
+CREATE TABLE IF NOT EXISTS crm_quote_items (
+  id SERIAL PRIMARY KEY,
+  quote_id INTEGER NOT NULL REFERENCES crm_quotes(id) ON DELETE CASCADE,
+  description TEXT NOT NULL,
+  quantity NUMERIC(12, 2) NOT NULL DEFAULT 1,
+  unit_price NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  discount_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+  vat_type TEXT NOT NULL DEFAULT 'standard',
+  vat_rate NUMERIC(5, 2) NOT NULL DEFAULT 0,
+  line_amount NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  vat_amount NUMERIC(13, 3) NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+ALTER TABLE crm_quote_items DROP CONSTRAINT IF EXISTS crm_quote_items_check;
+ALTER TABLE crm_quote_items ADD CONSTRAINT crm_quote_items_check CHECK (
+  quantity > 0 AND unit_price >= 0 AND discount_pct >= 0 AND discount_pct <= 100
+  AND vat_type IN ('standard', 'zero_rated', 'exempt', 'out_of_scope'));
+CREATE INDEX IF NOT EXISTS crm_quote_items_quote_idx ON crm_quote_items (quote_id);
+
+-- 0.5.120: Customer Relations item 8 (docs/erp-v6-roadmap.md, "The user's
+-- list of 2026-12-15", item 3 → 8; the user's "all recommended options" on
+-- Telegram, 2026-12-17): the customer's profile, what to offer and when.
+-- Their budget cycle (the months their fiscal year starts, budget requests
+-- are prepared and the budget is approved) and the sea areas and ports they
+-- operate in sit on crm_accounts; their fleet and assets and their mission
+-- needs are lists of their own. The account owner is emailed 8 weeks before
+-- the preparation month (the sweep's "sweep.crm" step); budget_reminded_for
+-- is the first day of the window last reminded, so it's once a year.
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS fiscal_year_start_month SMALLINT;
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS budget_prep_month SMALLINT;
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS budget_approval_month SMALLINT;
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS budget_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS operating_areas TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE crm_accounts ADD COLUMN IF NOT EXISTS budget_reminded_for DATE;
+ALTER TABLE crm_accounts DROP CONSTRAINT IF EXISTS crm_accounts_budget_months_check;
+ALTER TABLE crm_accounts ADD CONSTRAINT crm_accounts_budget_months_check CHECK (
+  (fiscal_year_start_month IS NULL OR fiscal_year_start_month BETWEEN 1 AND 12)
+  AND (budget_prep_month IS NULL OR budget_prep_month BETWEEN 1 AND 12)
+  AND (budget_approval_month IS NULL OR budget_approval_month BETWEEN 1 AND 12));
+
+CREATE TABLE IF NOT EXISTS crm_assets (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  asset_type TEXT NOT NULL DEFAULT 'other',
+  model TEXT NOT NULL DEFAULT '',
+  quantity INTEGER NOT NULL DEFAULT 1,
+  maker TEXT NOT NULL DEFAULT '',
+  is_ours BOOLEAN NOT NULL DEFAULT false,
+  in_service_year SMALLINT,
+  replacement_year SMALLINT,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_assets DROP CONSTRAINT IF EXISTS crm_assets_check;
+ALTER TABLE crm_assets ADD CONSTRAINT crm_assets_check CHECK (
+  asset_type IN ('patrol_boat', 'interceptor', 'rhib', 'radar_sensor', 'other')
+  AND quantity >= 1
+  AND (in_service_year IS NULL OR in_service_year BETWEEN 1950 AND 2100)
+  AND (replacement_year IS NULL OR replacement_year BETWEEN 1950 AND 2100)
+  AND (in_service_year IS NULL OR replacement_year IS NULL OR replacement_year >= in_service_year));
+CREATE INDEX IF NOT EXISTS crm_assets_customer_idx ON crm_assets (customer_id);
+CREATE INDEX IF NOT EXISTS crm_assets_replacement_idx ON crm_assets (replacement_year) WHERE replacement_year IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS crm_needs (
+  id SERIAL PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  need TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'medium',
+  -- The opportunity that answers it (one of this customer's); without one,
+  -- or with a lost one, it's something to chase.
+  opportunity_id INTEGER REFERENCES crm_opportunities(id) ON DELETE SET NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_needs DROP CONSTRAINT IF EXISTS crm_needs_priority_check;
+ALTER TABLE crm_needs ADD CONSTRAINT crm_needs_priority_check CHECK (priority IN ('high', 'medium', 'low'));
+CREATE INDEX IF NOT EXISTS crm_needs_customer_idx ON crm_needs (customer_id);
+
+-- 0.5.121: Customer Relations item 10 (docs/erp-v6-roadmap.md, "The user's
+-- list of 2026-12-15", item 3 → 10; the user's "go with all recommended
+-- options", 2026-12-19): exhibitions, conferences, demo days and campaigns
+-- (crm_events, with our team going in crm_event_staff and a Calendar
+-- meeting for them), and the leads captured there (crm_leads). A lead is
+-- converted into a customer's person (a new prospect or an existing
+-- customer), optionally with an opportunity linked back to the event
+-- (crm_opportunities.event_id). A lead still New a week after its event
+-- ends is emailed to its owner once (reminded_at; the sweep's "sweep.crm").
+CREATE TABLE IF NOT EXISTS crm_events (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'exhibition',
+  starts_on DATE NOT NULL,
+  ends_on DATE NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  cost NUMERIC(13, 3),
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  goal TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  calendar_event_id INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_events DROP CONSTRAINT IF EXISTS crm_events_check;
+ALTER TABLE crm_events ADD CONSTRAINT crm_events_check CHECK (
+  kind IN ('exhibition', 'conference', 'demo_day', 'campaign') AND ends_on >= starts_on AND (cost IS NULL OR cost >= 0));
+CREATE INDEX IF NOT EXISTS crm_events_starts_idx ON crm_events (starts_on DESC);
+
+CREATE TABLE IF NOT EXISTS crm_event_staff (
+  event_id INTEGER NOT NULL REFERENCES crm_events(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (event_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS crm_leads (
+  id SERIAL PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES crm_events(id) ON DELETE CASCADE,
+  person_name TEXT NOT NULL,
+  organization TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  interest TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'new',
+  status_changed_at TIMESTAMPTZ,
+  customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  contact_id INTEGER REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  opportunity_id INTEGER REFERENCES crm_opportunities(id) ON DELETE SET NULL,
+  reminded_at TIMESTAMPTZ,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_leads DROP CONSTRAINT IF EXISTS crm_leads_status_check;
+ALTER TABLE crm_leads ADD CONSTRAINT crm_leads_status_check CHECK (status IN ('new', 'contacted', 'converted', 'discarded'));
+CREATE INDEX IF NOT EXISTS crm_leads_event_idx ON crm_leads (event_id);
+CREATE INDEX IF NOT EXISTS crm_leads_new_idx ON crm_leads (event_id) WHERE status = 'new' AND reminded_at IS NULL;
+
+ALTER TABLE crm_opportunities ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES crm_events(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS crm_opportunities_event_idx ON crm_opportunities (event_id) WHERE event_id IS NOT NULL;
+
+-- 0.5.124: Customer Relations item 11 (docs/erp-v6-roadmap.md, "The user's
+-- list of 2026-12-15", item 3 → 11; the user's answers in the terminal,
+-- 2026-12-21): local partners, i.e. commission agents and referral partners,
+-- and their commission. A partner is a customer-list entry of type Partner
+-- with an agreement (crm_partners, one per customer): agent or referral, the
+-- countries it covers, the customer types it covers, exclusive or not, its
+-- usual commission (a % of a deal's value before VAT, or a fixed fee), its
+-- dates and the Oman commercial agency registration number; and its due
+-- diligence: three checks, then Approve on Sales, before it can go on a
+-- deal. crm_commissions puts a partner on an opportunity with the terms for
+-- that deal: expected while the deal is open, earned once it's Won.
+-- Approving (Approve on Sales) fixes the amount; marking it paid records the
+-- date and reference. An approved or paid commission is never deleted (the
+-- trigger below backs up the app's own checks). The account owner is emailed
+-- 60 days before an agreement ends (renewal_reminded_for is the end date last
+-- reminded; the sweep's "sweep.crm").
+CREATE TABLE IF NOT EXISTS crm_partners (
+  customer_id INTEGER PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'agent',
+  territories TEXT[] NOT NULL DEFAULT '{}',
+  customer_types TEXT[] NOT NULL DEFAULT '{}',
+  exclusive BOOLEAN NOT NULL DEFAULT false,
+  commission_basis TEXT NOT NULL DEFAULT 'percent',
+  commission_percent NUMERIC(6, 3),
+  commission_amount NUMERIC(15, 3),
+  commission_currency TEXT NOT NULL DEFAULT 'OMR',
+  starts_on DATE,
+  ends_on DATE,
+  registration_no TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  dd_background BOOLEAN NOT NULL DEFAULT false,
+  dd_no_officials BOOLEAN NOT NULL DEFAULT false,
+  dd_anti_bribery BOOLEAN NOT NULL DEFAULT false,
+  dd_notes TEXT NOT NULL DEFAULT '',
+  dd_decision TEXT NOT NULL DEFAULT 'pending',
+  dd_decision_note TEXT NOT NULL DEFAULT '',
+  dd_decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  dd_decided_at TIMESTAMPTZ,
+  renewal_reminded_for DATE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE crm_partners DROP CONSTRAINT IF EXISTS crm_partners_check;
+ALTER TABLE crm_partners ADD CONSTRAINT crm_partners_check CHECK (
+  kind IN ('agent', 'referral')
+  AND commission_basis IN ('percent', 'fixed')
+  AND dd_decision IN ('pending', 'approved', 'rejected')
+  AND (commission_percent IS NULL OR (commission_percent > 0 AND commission_percent <= 100))
+  AND (commission_amount IS NULL OR commission_amount > 0)
+  AND (starts_on IS NULL OR ends_on IS NULL OR ends_on >= starts_on)
+  AND (dd_decision <> 'approved' OR (dd_background AND dd_no_officials AND dd_anti_bribery)));
+
+CREATE TABLE IF NOT EXISTS crm_commissions (
+  id SERIAL PRIMARY KEY,
+  opportunity_id INTEGER NOT NULL REFERENCES crm_opportunities(id) ON DELETE CASCADE,
+  partner_id INTEGER NOT NULL REFERENCES crm_partners(customer_id) ON DELETE CASCADE,
+  basis TEXT NOT NULL DEFAULT 'percent',
+  -- percent: of the deal's value before VAT, in the deal's currency;
+  -- fixed: fixed_amount in currency.
+  percent NUMERIC(6, 3),
+  fixed_amount NUMERIC(15, 3),
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  customer_paid BOOLEAN NOT NULL DEFAULT false,
+  customer_paid_on DATE,
+  approved_amount NUMERIC(15, 3),
+  approved_currency TEXT,
+  approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  approved_at TIMESTAMPTZ,
+  paid_on DATE,
+  paid_reference TEXT NOT NULL DEFAULT '',
+  paid_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  paid_at TIMESTAMPTZ,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (opportunity_id, partner_id)
+);
+ALTER TABLE crm_commissions DROP CONSTRAINT IF EXISTS crm_commissions_check;
+ALTER TABLE crm_commissions ADD CONSTRAINT crm_commissions_check CHECK (
+  basis IN ('percent', 'fixed')
+  AND (basis <> 'percent' OR (percent IS NOT NULL AND percent > 0 AND percent <= 100))
+  AND (basis <> 'fixed' OR (fixed_amount IS NOT NULL AND fixed_amount > 0))
+  AND (approved_at IS NULL OR (approved_amount IS NOT NULL AND approved_amount >= 0 AND approved_currency IS NOT NULL))
+  AND (paid_on IS NULL OR approved_at IS NOT NULL));
+CREATE INDEX IF NOT EXISTS crm_commissions_opportunity_idx ON crm_commissions (opportunity_id);
+CREATE INDEX IF NOT EXISTS crm_commissions_partner_idx ON crm_commissions (partner_id);
+
+CREATE OR REPLACE FUNCTION crm_commissions_keep_settled() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.approved_at IS NOT NULL THEN
+    RAISE EXCEPTION 'An approved or paid commission (id %) can''t be deleted', OLD.id USING ERRCODE = '23503';
+  END IF;
+  RETURN OLD;
+END $$;
+DROP TRIGGER IF EXISTS crm_commissions_keep_settled ON crm_commissions;
+CREATE TRIGGER crm_commissions_keep_settled BEFORE DELETE ON crm_commissions
+  FOR EACH ROW EXECUTE FUNCTION crm_commissions_keep_settled();
+
+-- 0.5.125 (docs/erp-v6-roadmap.md "Investor & Government Relations" item 12;
+-- the user's answers 2026-12-22): the cap table, in Investor & Government
+-- Relations (View sees it, Edit changes it; Accounting never reads it).
+-- "Include both options because right now it's just percent based equity
+-- but we will move to shares as well very soon": one ledger of units.
+--   - Percent-based (the start): 100% at the opening is 1,000,000 units
+--     (lib/capTableDisplay.ts PERCENT_UNITS) and every entry is typed as a %;
+--   - Share-based: the units are whole shares. "Switch to shares" is a
+--     ledger entry (kind 'rebase') that scales every holding to the total
+--     the user types, in whole shares, without changing anyone's %.
+-- Holdings are never stored: they are the sum of cap_lines. Only the latest
+-- entry can be undone, so the record reads as it happened.
+CREATE TABLE IF NOT EXISTS cap_settings (
+  id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+  basis TEXT NOT NULL DEFAULT 'percent' CHECK (basis IN ('percent', 'shares')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO cap_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+-- Share classes: ordinary, or preferred with its liquidation preference
+-- noted (a multiple of the money paid, and whether it also participates).
+CREATE TABLE IF NOT EXISTS cap_classes (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('ordinary', 'preferred')),
+  liquidation_multiple NUMERIC(6, 2) CHECK (liquidation_multiple IS NULL OR liquidation_multiple > 0),
+  participating BOOLEAN NOT NULL DEFAULT false,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (kind = 'preferred' OR (liquidation_multiple IS NULL AND participating = false))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cap_classes_name_idx ON cap_classes (lower(name));
+INSERT INTO cap_classes (name, kind)
+  SELECT 'Ordinary', 'ordinary' WHERE NOT EXISTS (SELECT 1 FROM cap_classes WHERE kind = 'ordinary');
+
+-- Who holds: founders, investors (linked to their Relations profile, so a
+-- funding round issues to the same holder), employees, others, and the one
+-- option pool (made when the pool is first set).
+CREATE TABLE IF NOT EXISTS cap_holders (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('founder', 'investor', 'employee', 'pool', 'other')),
+  org_id INTEGER UNIQUE REFERENCES relation_orgs(id) ON DELETE SET NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (kind <> 'pool' OR org_id IS NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cap_holders_one_pool_idx ON cap_holders ((kind)) WHERE kind = 'pool';
+
+-- One ledger entry: the opening, a share issue, a funding round's issue
+-- (round_id; unit_price is the round's price per share, or per unit while
+-- percent-based), a transfer, an option pool change, options granted,
+-- exercised or forfeited, or the switch to shares.
+CREATE TABLE IF NOT EXISTS cap_events (
+  id SERIAL PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('opening', 'issue', 'round', 'transfer', 'pool', 'grant', 'exercise', 'forfeit', 'rebase')),
+  happened_on DATE NOT NULL,
+  basis TEXT NOT NULL CHECK (basis IN ('percent', 'shares')),
+  round_id INTEGER REFERENCES funding_rounds(id) ON DELETE RESTRICT,
+  unit_price NUMERIC(24, 9) CHECK (unit_price IS NULL OR unit_price > 0),
+  currency TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((kind = 'round') = (round_id IS NOT NULL)),
+  CHECK (unit_price IS NULL OR currency IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS cap_events_round_idx ON cap_events (round_id);
+
+-- SAFEs and convertible notes. Converted = a funding round's issue has a
+-- line for it (cap_lines.convertible_id); otherwise outstanding or cancelled.
+CREATE TABLE IF NOT EXISTS cap_convertibles (
+  id SERIAL PRIMARY KEY,
+  holder_id INTEGER NOT NULL REFERENCES cap_holders(id) ON DELETE RESTRICT,
+  kind TEXT NOT NULL CHECK (kind IN ('safe', 'note')),
+  currency TEXT NOT NULL DEFAULT 'OMR',
+  amount NUMERIC(15, 3) NOT NULL CHECK (amount > 0),
+  valuation_cap NUMERIC(15, 3) CHECK (valuation_cap IS NULL OR valuation_cap > 0),
+  discount_pct NUMERIC(6, 3) CHECK (discount_pct IS NULL OR (discount_pct > 0 AND discount_pct < 100)),
+  interest_pct NUMERIC(6, 3) CHECK (interest_pct IS NULL OR (interest_pct > 0 AND interest_pct <= 100)),
+  issued_on DATE NOT NULL,
+  maturity_on DATE,
+  cancelled BOOLEAN NOT NULL DEFAULT false,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (kind = 'note' OR interest_pct IS NULL),
+  CHECK (maturity_on IS NULL OR maturity_on >= issued_on)
+);
+CREATE INDEX IF NOT EXISTS cap_convertibles_holder_idx ON cap_convertibles (holder_id);
+
+-- Each holder's change in one entry: shares (in a class), options granted,
+-- or the unallocated option pool. amount is the money paid for them, in the
+-- entry's currency (a round's investor, a converted SAFE, a paid issue).
+CREATE TABLE IF NOT EXISTS cap_lines (
+  id SERIAL PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES cap_events(id) ON DELETE CASCADE,
+  holder_id INTEGER NOT NULL REFERENCES cap_holders(id) ON DELETE RESTRICT,
+  instrument TEXT NOT NULL CHECK (instrument IN ('shares', 'options', 'pool')),
+  class_id INTEGER REFERENCES cap_classes(id) ON DELETE RESTRICT,
+  units NUMERIC(24, 6) NOT NULL CHECK (units <> 0),
+  amount NUMERIC(15, 3) CHECK (amount IS NULL OR amount > 0),
+  round_investor_id INTEGER REFERENCES round_investors(id) ON DELETE SET NULL,
+  convertible_id INTEGER REFERENCES cap_convertibles(id) ON DELETE RESTRICT,
+  CHECK ((instrument = 'shares') = (class_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS cap_lines_event_idx ON cap_lines (event_id);
+CREATE INDEX IF NOT EXISTS cap_lines_holder_idx ON cap_lines (holder_id);
+CREATE UNIQUE INDEX IF NOT EXISTS cap_lines_round_investor_idx ON cap_lines (round_investor_id) WHERE round_investor_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS cap_lines_convertible_idx ON cap_lines (convertible_id) WHERE convertible_id IS NOT NULL;

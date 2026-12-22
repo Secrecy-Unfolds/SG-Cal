@@ -706,12 +706,18 @@ export type AttendanceRecordRow = {
   // no Facility existed yet, or none was picked.
   facility_id: number | null;
   facility_name: string | null;
+  // 0.5.111: the last time the ERP was open while this day was checked in
+  // and not out; and whether the day was closed by the automatic check-out
+  // at that time (see autoCheckOutOpenDays) rather than by a person.
+  last_seen_at: Date | null;
+  auto_checked_out: boolean;
 };
 
 const ATTENDANCE_SELECT = `
   SELECT a.id, a.user_id, u.username, a.work_date, a.check_in_at, a.check_out_at,
          a.edited_by, eu.username AS edited_by_username, a.edited_at,
-         a.facility_id, f.name AS facility_name
+         a.facility_id, f.name AS facility_name,
+         a.last_seen_at, a.auto_checked_out
   FROM attendance_records a
   JOIN users u ON u.id = a.user_id
   LEFT JOIN users eu ON eu.id = a.edited_by
@@ -749,6 +755,58 @@ export async function checkOut(userId: number, workDate: string): Promise<Attend
     [userId, workDate]
   );
   return getAttendanceForDate(userId, workDate);
+}
+
+// 0.5.111: the ERP is open. Notes the time on today's record while it's
+// checked in and not out, at most once a minute (every open tab reports
+// every few minutes; the bar's own calls come on top).
+export async function recordAttendancePresence(userId: number, workDate: string): Promise<void> {
+  await query(
+    `UPDATE attendance_records SET last_seen_at = now()
+     WHERE user_id = $1 AND work_date = $2 AND check_out_at IS NULL
+       AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute')`,
+    [userId, workDate]
+  );
+}
+
+// 0.5.111: every day before `today` (Muscat) still without a check-out is
+// closed at the last time the ERP was open that day, or at the check-in time
+// when nothing came after it, and marked auto_checked_out. The reminder
+// sweep runs it for everyone; opening the ERP runs it for that person, so
+// their own list is right even if the sweep hasn't run yet. Returns how many
+// days it closed.
+export async function autoCheckOutOpenDays(today: string, userId?: number): Promise<number> {
+  const res = await query(
+    `UPDATE attendance_records
+        SET check_out_at = GREATEST(check_in_at, COALESCE(last_seen_at, check_in_at)),
+            auto_checked_out = true
+      WHERE check_out_at IS NULL AND work_date < $1::date
+        AND ($2::int IS NULL OR user_id = $2)`,
+    [today, userId ?? null]
+  );
+  return res.rowCount ?? 0;
+}
+
+// The facility the check-in bar picks first: the person's usual one (HR),
+// null when none is set or they have no employee record.
+export async function getUsualFacilityId(userId: number): Promise<number | null> {
+  const res = await query<{ usual_facility_id: number | null }>(
+    `SELECT usual_facility_id FROM employee_details WHERE user_id = $1`,
+    [userId]
+  );
+  return res.rows[0]?.usual_facility_id ?? null;
+}
+
+// Whether this person has approved leave covering `date` (the check-in bar
+// stays away on those days).
+export async function isOnApprovedLeave(userId: number, date: string): Promise<boolean> {
+  const res = await query(
+    `SELECT 1 FROM leave_requests
+      WHERE user_id = $1 AND status = 'approved' AND start_date <= $2::date AND end_date >= $2::date
+      LIMIT 1`,
+    [userId, date]
+  );
+  return (res.rowCount ?? 0) > 0;
 }
 
 export async function listAttendanceForUser(userId: number): Promise<AttendanceRecordRow[]> {
@@ -871,7 +929,10 @@ export async function adminUpdateAttendance(
   if (timeError) return { ok: false, error: timeError };
 
   await query(
-    `UPDATE attendance_records SET check_in_at = $1, check_out_at = $2, edited_by = $3, edited_at = now() WHERE id = $4`,
+    // An Admin setting the times means a person chose them: no longer "auto".
+    `UPDATE attendance_records SET check_in_at = $1, check_out_at = $2, edited_by = $3, edited_at = now(),
+            auto_checked_out = false
+     WHERE id = $4`,
     [input.checkInAt, input.checkOutAt, input.editedBy, id]
   );
   const record = await getAttendanceById(id);

@@ -45,7 +45,14 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!access.ok) return access.response;
   const id = parseId(params.id);
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  const entry = await unlinkInvestment(id, access.session.uid);
-  if (!entry) return NextResponse.json({ error: GONE }, { status: 404 });
-  return NextResponse.json({ entry });
+  try {
+    const entry = await unlinkInvestment(id, access.session.uid);
+    if (!entry) return NextResponse.json({ error: GONE }, { status: 404 });
+    return NextResponse.json({ entry });
+  } catch (err) {
+    // 0.5.125: refused while its shares are on the cap table
+    const conflict = relationsConflict(err);
+    if (conflict) return conflict;
+    throw err;
+  }
 }

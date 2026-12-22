@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { moduleLevel } from "@/lib/orgModules";
 import { atLeast } from "@/lib/orgModulesDisplay";
 import { getRound, listRoundEntries } from "@/lib/fundingRounds";
+import { roundCapSummary } from "@/lib/capTable";
 import { todayMuscat } from "@/lib/time";
 import RoundDetailClient from "@/components/relations/RoundDetailClient";
 
@@ -17,6 +18,6 @@ export default async function FundingRoundPage({ params }: { params: { id: strin
   if (!Number.isInteger(id) || id <= 0) notFound();
   const round = await getRound(id);
   if (!round) notFound();
-  const entries = await listRoundEntries(id);
-  return <RoundDetailClient round={round} entries={entries} canEdit={atLeast(level, "edit")} today={todayMuscat()} />;
+  const [entries, capTable] = await Promise.all([listRoundEntries(id), round.round_type === "equity" ? roundCapSummary(id) : null]);
+  return <RoundDetailClient round={round} entries={entries} capTable={capTable} canEdit={atLeast(level, "edit")} today={todayMuscat()} />;
 }

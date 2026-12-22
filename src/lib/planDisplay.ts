@@ -95,3 +95,54 @@ export function computeStepProgress(steps: { status: StepStatus; requires_delive
   const doneWeight = counted.filter((s) => isDoneStatus(s.status)).reduce((sum, s) => sum + weight(s), 0);
   return Math.round((doneWeight / totalWeight) * 100);
 }
+
+// What a Delete takes with it, said in its confirm dialog (2026-12-15).
+// Mirrors lib/plans.ts deletePlan() and lib/planMilestones.ts
+// deleteMilestone(): a plan or stage loses its steps; a strategy also its
+// milestones and their stages; a milestone its stages. Every step takes its
+// deliverable files and its Calendar entry with it.
+export type PlanDeleteTarget =
+  | { kind: "plan"; name: string; planType: PlanType; isStage: boolean }
+  | { kind: "milestone"; name: string };
+
+export function planDeleteTitle(target: PlanDeleteTarget): string {
+  if (target.kind === "milestone") return "Delete milestone";
+  if (target.isStage) return "Delete stage";
+  return `Delete ${PLAN_TYPE_LABELS[target.planType].toLowerCase()}`;
+}
+
+// What goes with it, counted by GET /api/plans/[id]/delete-summary (or the
+// milestone one): 0.5.112.
+export type PlanDeleteSummary = { milestones: number; stages: number; steps: number; files: number };
+
+function countLabel(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function planDeleteMessage(target: PlanDeleteTarget, summary: PlanDeleteSummary): string {
+  const parts: string[] = [];
+  if (summary.milestones > 0) parts.push(countLabel(summary.milestones, "milestone", "milestones"));
+  if (summary.stages > 0) parts.push(countLabel(summary.stages, "stage", "stages"));
+  if (summary.steps > 0) {
+    parts.push(`${countLabel(summary.steps, "step", "steps")} (each with its Calendar entry)`);
+  }
+  if (summary.files > 0) parts.push(countLabel(summary.files, "deliverable file", "deliverable files"));
+  const what =
+    parts.length === 0
+      ? "Nothing else is under it."
+      : `This also deletes ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`}.`;
+  return `Delete "${target.name}"? ${what} This can't be undone.`;
+}
+
+// The delete stays off until the exact name is typed (spaces at the ends
+// ignored) and, when steps go with it, their number: the user asked
+// (2026-12-15) that a plan can't be deleted by mistake.
+export function isPlanDeleteConfirmed(
+  typed: { name: string; steps: string },
+  target: { name: string },
+  summary: PlanDeleteSummary
+): boolean {
+  if (typed.name.trim() !== target.name.trim()) return false;
+  if (summary.steps === 0) return true;
+  return /^\d+$/.test(typed.steps.trim()) && Number(typed.steps.trim()) === summary.steps;
+}

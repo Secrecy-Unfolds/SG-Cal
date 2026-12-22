@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import ConfirmModal from "@/components/ConfirmModal";
+import PlanDeleteDialog from "@/components/plans/PlanDeleteDialog";
 import type { MilestoneRow } from "@/lib/planMilestones";
 import { defaultStartDate, startBeforeFloorMessage, type StartFloor } from "@/lib/planTiming";
 import { FormError } from "@/components/FormError";
@@ -41,7 +41,6 @@ export default function MilestoneFormModal({
   const [startDate, setStartDate] = useState(isEdit ? milestone?.start_date ?? "" : defaultStartDate(startFloor));
   const [prerequisiteId, setPrerequisiteId] = useState<number | null>(milestone?.prerequisite_milestone_id ?? null);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,25 +73,6 @@ export default function MilestoneFormModal({
       setError("Network error — check your connection and try again.");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!milestone || !onDeleted) return;
-    setConfirmingDelete(false);
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/plans/milestones/${milestone.id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Failed to delete milestone");
-        return;
-      }
-      onDeleted();
-    } catch {
-      setError("Network error — check your connection and try again.");
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -172,10 +152,9 @@ export default function MilestoneFormModal({
             <button
               type="button"
               onClick={() => setConfirmingDelete(true)}
-              disabled={deleting}
-              className="text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
+              className="text-sm text-red-600 dark:text-red-400"
             >
-              <BusyLabel busy={deleting} label="Deleting...">Delete</BusyLabel>
+              Delete
             </button>
           ) : (
             <span />
@@ -204,14 +183,12 @@ export default function MilestoneFormModal({
       </ModalShell>
 
       <AnimatePresence>
-        {confirmingDelete && milestone && (
-          <ConfirmModal
-            title="Delete milestone"
-            message={`Delete "${milestone.name}"? This also deletes its stages, their steps, and linked Calendar entries.`}
-            confirmLabel="Delete"
-            loading={deleting}
-            onConfirm={handleDelete}
+        {confirmingDelete && milestone && onDeleted && (
+          <PlanDeleteDialog
+            id={milestone.id}
+            target={{ kind: "milestone", name: milestone.name }}
             onCancel={() => setConfirmingDelete(false)}
+            onDeleted={onDeleted}
           />
         )}
       </AnimatePresence>

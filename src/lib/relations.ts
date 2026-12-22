@@ -252,7 +252,19 @@ export async function deleteRelationOrg(id: number): Promise<boolean> {
   if (!current) return false;
   if (current.kind === "investor") {
     const c = (await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM investments WHERE investor_id = $1`, [current.ref_id])).rows[0];
-    assertNothingUnder("investor", [{ count: c.n, one: "investment recorded in Accounting", many: "investments recorded in Accounting" }]);
+    // 0.5.125: its shares, options and SAFEs on the cap table stay too.
+    const cap = (
+      await query<{ entries: number; convertibles: number }>(
+        `SELECT (SELECT COUNT(DISTINCT l.event_id)::int FROM cap_lines l JOIN cap_holders h ON h.id = l.holder_id WHERE h.org_id = $1) AS entries,
+                (SELECT COUNT(*)::int FROM cap_convertibles c JOIN cap_holders h ON h.id = c.holder_id WHERE h.org_id = $1) AS convertibles`,
+        [id]
+      )
+    ).rows[0];
+    assertNothingUnder("investor", [
+      { count: c.n, one: "investment recorded in Accounting", many: "investments recorded in Accounting" },
+      { count: cap.entries, one: "entry on the cap table", many: "entries on the cap table" },
+      { count: cap.convertibles, one: "SAFE or note on the cap table", many: "SAFEs or notes on the cap table" },
+    ]);
     await query(`DELETE FROM investors WHERE id = $1`, [current.ref_id]);
   } else {
     const c = (await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM government_support WHERE supporter_id = $1`, [current.ref_id])).rows[0];
@@ -268,7 +280,7 @@ export async function deleteRelationOrg(id: number): Promise<boolean> {
 // body beyond the bare row: Accounting's delete then only takes it off
 // Accounting's list (lib/investors.ts, lib/governmentSupport.ts), so the
 // team's work isn't lost. Meetings (0.5.101), rounds (0.5.102), requests and
-// obligations (0.5.103) count too.
+// obligations (0.5.103), and a holder on the cap table (0.5.125) count too.
 export async function relationsHoldData(kind: RelationKind, refId: number): Promise<boolean> {
   const column = kind === "investor" ? "investor_id" : "supporter_id";
   const res = await query<{ held: boolean }>(
@@ -278,7 +290,8 @@ export async function relationsHoldData(kind: RelationKind, refId: number): Prom
              OR EXISTS (SELECT 1 FROM relation_interactions x WHERE x.org_id = o.id)
              OR EXISTS (SELECT 1 FROM round_investors r WHERE r.org_id = o.id)
              OR EXISTS (SELECT 1 FROM government_requests g WHERE g.org_id = o.id)
-             OR EXISTS (SELECT 1 FROM relation_obligations b WHERE b.org_id = o.id)) AS held
+             OR EXISTS (SELECT 1 FROM relation_obligations b WHERE b.org_id = o.id)
+             OR EXISTS (SELECT 1 FROM cap_holders ch WHERE ch.org_id = o.id)) AS held
      FROM relation_orgs o WHERE o.${column} = $1`,
     [refId]
   );

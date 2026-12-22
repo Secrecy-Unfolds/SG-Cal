@@ -126,6 +126,14 @@ export default function AttendanceAdminClient({
                     </td>
                     <td className="py-2 pr-4 text-black/60 dark:text-white/60">
                       {r.check_out_at ? formatMuscatDateTime(new Date(r.check_out_at)) : "—"}
+                      {r.auto_checked_out && (
+                        <span
+                          className="ml-2 text-[10px] font-semibold uppercase tracking-wide rounded-full px-2 py-0.5 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          title="No check-out that day: closed at the last time the ERP was open"
+                        >
+                          Auto
+                        </span>
+                      )}
                     </td>
                     {!readOnly && (
                       <td className="py-2 text-right whitespace-nowrap">

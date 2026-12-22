@@ -16,7 +16,9 @@ import ReportsClient from "@/components/reports/ReportsClient";
 // The Reports page (docs/erp-v6-roadmap.md, "Reports: PDF and CSV exports"):
 // every report this viewer may run (each report's canRun, the same rule as
 // the page that holds that data), each downloadable as PDF or CSV.
-export default async function ReportsPage() {
+// 0.5.119: ?report=<key> opens with that report chosen (the Pipeline's
+// Export link), when this viewer may run it.
+export default async function ReportsPage({ searchParams }: { searchParams: { report?: string } }) {
   const session = await getSession();
   if (!session) redirect("/login");
 
@@ -77,5 +79,6 @@ export default async function ReportsPage() {
       }),
   ]);
 
-  return <ReportsClient reports={reports} options={options} />;
+  const initialKey = reports.some((r) => r.key === searchParams.report) ? searchParams.report! : null;
+  return <ReportsClient reports={reports} options={options} initialKey={initialKey} />;
 }

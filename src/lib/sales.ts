@@ -4,6 +4,7 @@ import { query, withTransaction } from "@/lib/db";
 import { DEFAULT_PAGE_SIZE, fromWindowedRows, toLimitOffset, type PaginatedResult } from "@/lib/pagination";
 import { insertInvoice } from "@/lib/invoices";
 import { getCustomerById } from "@/lib/customers";
+import { handOverCustomerOfOrder } from "@/lib/crm";
 import { roundMoney } from "@/lib/moneyPrecision";
 
 // Sales module: sales orders over the existing customers and issued invoices.
@@ -205,12 +206,19 @@ export async function updateSalesOrderDraft(
 // racing Cancel could un-cancel it.
 export async function applySalesOrderAction(id: number, action: SalesOrderAction, userId: number): Promise<void> {
   if (action === "confirm") {
-    const res = await query(
-      `UPDATE sales_orders o SET status = 'confirmed', updated_at = now()
-       WHERE o.id = $1 AND o.status = 'draft' AND EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = o.id)`,
-      [id]
-    );
-    if (res.rowCount === 0) throw new Error(await whyStepRefused(id));
+    // 0.5.113: a confirmed order is real business, so a prospect becomes a
+    // customer Accounting can see (lib/crm.ts), in the same transaction.
+    const confirmed = await withTransaction(async (client) => {
+      const res = await client.query(
+        `UPDATE sales_orders o SET status = 'confirmed', updated_at = now()
+         WHERE o.id = $1 AND o.status = 'draft' AND EXISTS (SELECT 1 FROM sales_order_items i WHERE i.order_id = o.id)`,
+        [id]
+      );
+      if (res.rowCount === 0) return false;
+      await handOverCustomerOfOrder(client, id);
+      return true;
+    });
+    if (!confirmed) throw new Error(await whyStepRefused(id));
     return;
   }
 

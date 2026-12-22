@@ -4,10 +4,18 @@ import Link from "next/link";
 import { HudFrame } from "@/components/hud/HudFrame";
 import type { RoundEntryRow } from "@/lib/fundingRounds";
 import { ROUND_STAGE_BADGE_CLASS, ROUND_STAGE_LABELS, groupedAmount } from "@/lib/relationsDisplay";
+import { formatPct } from "@/lib/capTableDisplay";
 
 // An investor's funding rounds on its page (0.5.102): where it stands in
 // each, with what it committed. Rounds are run from the round's own page.
-export default function OrgRoundsCard({ entries }: { entries: RoundEntryRow[] }) {
+// 0.5.125: its stake on the cap table, when it holds anything.
+export default function OrgRoundsCard({
+  entries,
+  capStake = null,
+}: {
+  entries: RoundEntryRow[];
+  capStake?: { issuedPct: number; fdPct: number } | null;
+}) {
   return (
     <HudFrame corners="tl-br" className="bg-white dark:bg-neutral-900 border border-black/5 dark:border-white/10 rounded-xl p-5 mt-4">
       <div className="flex items-center justify-between gap-2 mb-3">
@@ -16,6 +24,15 @@ export default function OrgRoundsCard({ entries }: { entries: RoundEntryRow[] })
           All rounds →
         </Link>
       </div>
+      {capStake && (
+        <p className="text-sm mb-3">
+          On the cap table: <strong className="tabular-nums">{formatPct(capStake.fdPct)}</strong> fully diluted
+          {capStake.issuedPct > 0 && <span className="tabular-nums"> · {formatPct(capStake.issuedPct)} of the issued shares</span>} ·{" "}
+          <Link href="/relations/cap-table" className="text-accent dark:text-blue-300 hover:underline">
+            Cap table
+          </Link>
+        </p>
+      )}
       {entries.length === 0 ? (
         <p className="text-sm text-black/50 dark:text-white/50">Not in any round yet. Add it from a round&apos;s page.</p>
       ) : (
